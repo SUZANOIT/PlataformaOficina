@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard, Building2, Truck, CheckSquare, Wrench,
-  Paperclip, IdCard, KeyRound, LogOut, Menu, X,
+  Paperclip, IdCard, KeyRound, LogOut, Menu, X, Eye, ArrowLeft,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { formatCnpj } from './ui';
@@ -24,6 +24,7 @@ export function PortalLayout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const empresa = user?.cliente?.empresa || user?.cliente?.nome || user?.nome;
+  const impersonating = !!user?.impersonatedBy;
 
   const nav = (
     <nav aria-label="Portal do Gestor de Frota" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
@@ -64,13 +65,26 @@ export function PortalLayout() {
         onClick={() => logout()}
         className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
       >
-        <LogOut size={17} aria-hidden="true" /> Sair
+        {impersonating
+          ? <><ArrowLeft size={17} aria-hidden="true" /> Voltar ao sistema</>
+          : <><LogOut size={17} aria-hidden="true" /> Sair</>}
       </button>
     </div>
   );
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      {impersonating && (
+        <div role="status" className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-amber-500/40 bg-amber-100 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100 lg:pl-64">
+          <span className="inline-flex items-center gap-2">
+            <Eye size={16} aria-hidden="true" />
+            Você está visualizando o portal como <strong>{empresa}</strong> (somente leitura).
+          </span>
+          <button type="button" onClick={() => logout()} className="inline-flex items-center gap-1 rounded-md border border-amber-600/40 px-2 py-0.5 font-medium hover:bg-amber-200 dark:hover:bg-amber-900">
+            <ArrowLeft size={14} aria-hidden="true" /> Voltar ao sistema
+          </button>
+        </div>
+      )}
       {/* Sidebar desktop */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-border bg-card lg:flex">
         {brand}

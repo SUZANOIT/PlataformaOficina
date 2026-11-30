@@ -16,10 +16,11 @@ const loginSchema = z.object({
   companyId: z.string().optional(),
 });
 
-function portalUserPayload(user: any) {
+function portalUserPayload(user: any, impersonatedBy?: string) {
   const client = user.client;
   const company = user.company;
   return {
+    ...(impersonatedBy ? { impersonatedBy } : {}),
     id: user.id,
     nome: user.name,
     name: user.name,
@@ -127,7 +128,7 @@ export const PortalGestorAuthController = {
         include: { client: true, company: true },
       });
       if (!user) return res.status(404).json({ error: 'User not found' });
-      return res.json(portalUserPayload(user));
+      return res.json(portalUserPayload(user, (req as any).portalScope?.impersonatedBy));
     } catch (error) {
       return handlePortalError(res, error, 'me');
     }
@@ -241,6 +242,40 @@ export const PortalAccessController = {
       return res.status(existing ? 200 : 201).json({ ...accessView(user), senhaInicial: PORTAL_INITIAL_PASSWORD });
     } catch (error) {
       return handlePortalError(res, error, 'access.createOrReset');
+    }
+  },
+
+  /**
+   * POST /registry/clients/:id/portal-access/impersonate
+   * Administrador da oficina abre o portal como o cliente (somente leitura, 1h).
+   * O token carrega o admin (impersonatedBy) e a versão de sessão dele (atv), que o
+   * authMiddleware revalida a cada requisição.
+   */
+  async impersonate(req: Request, res: Response) {
+    try {
+      if (!requireAdmin(req, res)) return;
+      const client = await loadTenantClient(req);
+      if (!client) return res.status(404).json({ error: 'Cliente não encontrado' });
+      if (client.status === 'INATIVO') {
+        return res.status(403).json({ error: 'Cliente inativo. Reative o cadastro para acessar o portal.' });
+      }
+      const portalUser = await basePrisma.user.findFirst({
+        where: { clientId: client.id, companyId: client.companyId },
+        include: { client: true, company: true },
+      });
+      if (!portalUser) {
+        return res.status(404).json({ error: 'Este cliente ainda não possui acesso ao portal. Gere o acesso primeiro.' });
+      }
+      if (portalUser.status !== 'ATIVO') {
+        return res.status(403).json({ error: 'O acesso deste cliente ao portal está bloqueado. Reative-o para visualizar.' });
+      }
+      const adminId = (req as any).userId as string;
+      const admin = await basePrisma.user.findUnique({ where: { id: adminId }, select: { tokenVersion: true } });
+      const token = signUserToken(portalUser, { portal: true, impersonatedBy: adminId, atv: admin?.tokenVersion || 0 }, '1h');
+      AuditLogger.log(adminId, client.companyId, 'PORTAL_GESTOR_IMPERSONATE', `Administrador acessou o portal como cliente ${client.id}`, 'SUCCESS');
+      return res.json({ token, user: portalUserPayload(portalUser, adminId) });
+    } catch (error) {
+      return handlePortalError(res, error, 'access.impersonate');
     }
   },
 
