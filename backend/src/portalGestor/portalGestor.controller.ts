@@ -770,7 +770,11 @@ export const PortalGestorController = {
       const scope = getPortalScope(req);
       const drivers = await basePrisma.fleetDriver.findMany({
         where: { clientId: scope.clientId, companyId: scope.companyId },
-        include: { vehicle: { select: { id: true, placa: true, marca: true, modelo: true } } },
+        include: {
+          vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
+          // Situação do acesso ao App Motorista (nunca o hash da senha)
+          credencial: { select: { ativo: true, mustChangePassword: true, ultimoAcessoEm: true } },
+        },
         orderBy: { nome: 'asc' },
       });
       return res.json(drivers.map(({ companyId, clientId, ...d }) => d));

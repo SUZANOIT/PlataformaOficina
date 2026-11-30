@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { PortalGestorController as C } from './portalGestor.controller';
 import { requirePortalUser } from './portalGestor.scope';
 import { ManutencaoPortalController as M } from '../manutencao/manutencao.controller';
+import { AppMotoristaPortalController as AM } from '../appMotorista/appMotorista.portal.controller';
 
 /**
  * Portal do Gestor de Frota — montado em /portal-gestor com authMiddleware.
@@ -39,6 +40,11 @@ portalGestorRoutes.get('/motoristas', C.listDrivers);
 portalGestorRoutes.post('/motoristas', C.createDriver);
 portalGestorRoutes.put('/motoristas/:id', C.updateDriver);
 portalGestorRoutes.delete('/motoristas/:id', C.deleteDriver);
+
+// Acesso do motorista ao App Motorista
+portalGestorRoutes.get('/motoristas/:id/acesso-app', AM.getAcesso);
+portalGestorRoutes.post('/motoristas/:id/acesso-app', AM.gerarAcesso);
+portalGestorRoutes.put('/motoristas/:id/acesso-app/status', AM.setStatus);
 
 // Manutenção: solicitação de orçamento -> orçamento da oficina -> OS
 portalGestorRoutes.get('/solicitacoes', M.listar);

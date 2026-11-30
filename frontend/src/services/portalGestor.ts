@@ -33,6 +33,10 @@ export const portalGestorApi = {
   criarMotorista: async (data: any) => (await api.post('/portal-gestor/motoristas', data)).data,
   atualizarMotorista: async (id: string, data: any) => (await api.put(`/portal-gestor/motoristas/${id}`, data)).data,
   excluirMotorista: async (id: string) => api.delete(`/portal-gestor/motoristas/${id}`),
+  // Acesso do motorista ao App Motorista
+  acessoApp: (id: string) => get<any>(`/motoristas/${id}/acesso-app`),
+  gerarAcessoApp: async (id: string) => (await api.post(`/portal-gestor/motoristas/${id}/acesso-app`)).data,
+  statusAcessoApp: async (id: string, ativo: boolean) => (await api.put(`/portal-gestor/motoristas/${id}/acesso-app/status`, { ativo })).data,
 
   // Manutenção: solicitação de orçamento -> orçamento -> OS
   solicitacoes: () => get<any[]>('/solicitacoes'),

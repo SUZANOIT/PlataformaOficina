@@ -657,11 +657,73 @@ model FleetDriver {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  // App Motorista (acesso por CPF)
+  credencial  FleetDriverCredential?
+  sessoes     FleetDriverSession[]
+
   @@unique([clientId, cpf])
   @@index([companyId])
   @@index([clientId])
   @@index([vehicleId])
   @@map("fleet_drivers")
+}
+
+// App Motorista: credencial de acesso do motorista (separada de fleet_drivers
+// para que o hash da senha nunca seja devolvido pelas telas do portal)
+model FleetDriverCredential {
+  driverId           String      @id @map("driver_id")
+  driver             FleetDriver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  senhaHash          String      @map("senha_hash")
+  // Senha provisória gerada pelo gestor: troca obrigatória no primeiro acesso
+  mustChangePassword Boolean     @default(true) @map("must_change_password")
+  // Acesso ao app liberado pelo gestor (independe do status do cadastro do motorista)
+  ativo              Boolean     @default(true)
+  // Incrementado ao trocar/redefinir a senha ou bloquear: invalida todos os tokens
+  tokenVersion       Int         @default(0) @map("token_version")
+  ultimoAcessoEm     DateTime?   @map("ultimo_acesso_em")
+  senhaAlteradaEm    DateTime?   @map("senha_alterada_em")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  @@map("fleet_driver_credentials")
+}
+
+// App Motorista: sessões (refresh token rotativo, guardado apenas como hash)
+model FleetDriverSession {
+  id          String      @id @default(uuid())
+  driverId    String      @map("driver_id")
+  driver      FleetDriver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  refreshHash String      @unique @map("refresh_hash")
+  dispositivo String?
+  ip          String?
+  expiraEm    DateTime    @map("expira_em")
+  revogadaEm  DateTime?   @map("revogada_em")
+  ultimoUsoEm DateTime?   @map("ultimo_uso_em")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@index([driverId])
+  @@map("fleet_driver_sessions")
+}
+
+// Trilha de auditoria persistida do App Motorista (acessos, envios, avaliações)
+model AppAuditoria {
+  id        String   @id @default(uuid())
+  companyId String?  @map("empresa_id")
+  clientId  String?  @map("cliente_id")
+  driverId  String?  @map("driver_id")
+  userId    String?  @map("usuario_id")
+  acao      String
+  resultado String // SUCESSO, FALHA, BLOQUEADO
+  detalhes  String?  @db.Text
+  ip        String?
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([companyId])
+  @@index([driverId])
+  @@index([acao])
+  @@index([createdAt])
+  @@map("app_auditoria")
 }
 
 model Collaborator {
