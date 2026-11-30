@@ -9,6 +9,7 @@ import {
   btnDanger, btnPrimary, btnSecondary, formatCurrency, formatDate, inputClass, useLoad,
 } from './ui';
 import { splitOsItems } from './osFilters';
+import { WarrantyDetails } from '../../components/WarrantyInfo';
 
 /**
  * Detalhe do orçamento/OS no portal: visualizar, imprimir (PDF), aprovar ou recusar.
@@ -133,7 +134,6 @@ export function QuoteDetailModal({ id, onClose, onChanged, initialMode = 'view' 
             <div><p className="text-xs text-muted-foreground">Validade</p><p className="mt-1 font-medium">{q.validade || '—'}</p></div>
             <div><p className="text-xs text-muted-foreground">Pagamento</p><p className="mt-1 font-medium">{q.condicaoPagamento}{q.parcelas ? ` · ${q.parcelas}x` : ''}</p></div>
             <div><p className="text-xs text-muted-foreground">Prazo de execução</p><p className="mt-1 font-medium">{q.prazoExecucao || '—'}</p></div>
-            <div><p className="text-xs text-muted-foreground">Garantia</p><p className="mt-1 font-medium">{q.garantia || '—'}</p></div>
             <div><p className="text-xs text-muted-foreground">Oficina executora</p><p className="mt-1 font-medium">{q.oficina?.nome || '—'}</p></div>
           </div>
 
@@ -153,6 +153,8 @@ export function QuoteDetailModal({ id, onClose, onChanged, initialMode = 'view' 
               <span className="text-muted-foreground">Subtotal <strong className="ml-2 text-foreground">{formatCurrency(q.subtotal)}</strong></span>
               <span className="text-muted-foreground">Total <strong className="ml-2 text-base text-foreground">{formatCurrency(q.total)}</strong></span>
             </div>
+            {/* Garantia junto ao valor total (mesmo cálculo do sistema da oficina) */}
+            <WarrantyDetails garantia={q.garantiaInfo} className="m-4 mt-0" />
           </Card>
 
           {q.observacao && <p className="whitespace-pre-line rounded-lg bg-muted/50 p-3 text-sm">{q.observacao}</p>}

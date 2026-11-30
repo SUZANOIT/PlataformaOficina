@@ -14,6 +14,7 @@ import { ModalFooterActions } from '../components/ui/ModalFooterActions';
 import { calculateTaxes } from '../utils/taxCalculator';
 import { calculateMargin } from '../utils/marginCalculator';
 import { api } from '../services/api';
+import { WarrantyDetails, type GarantiaInfo } from '../components/WarrantyInfo';
 
 type QuoteFormValues = {
   companyId: string;
@@ -215,6 +216,8 @@ export function CreateQuote() {
   const solicitacaoId = searchParams.get('solicitacao');
   const [solicitacaoInfo, setSolicitacaoInfo] = useState<{ protocolo: number; cliente: string; placa: string } | null>(null);
   const isViewing = window.location.pathname.includes('/quotes/view/');
+  // Garantia calculada pelo backend (mesma fonte do Portal do Cliente)
+  const [garantiaInfo, setGarantiaInfo] = useState<GarantiaInfo | null>(null);
   const isEditing = !!id && !isViewing;
   const isCloned = !!cloneId || isClonedQuote;
 
@@ -387,6 +390,7 @@ export function CreateQuote() {
 
         reset(buildFormDataFromQuote(data));
         isInitialStatusEffect.current = true;
+        setGarantiaInfo(isEditing || isViewing ? data.garantiaInfo || null : null);
         
         if (data.history && data.history.length > 0) {
           setLastHistoryEvent(data.history[0]);
@@ -699,6 +703,8 @@ ${bankingText}`;
       if (isEditing && id) {
         savedData = await quoteService.updateQuote(id, payload);
         reset(buildFormDataFromQuote(savedData));
+        // Status pode ter mudado para "Pago": recarrega a garantia calculada pelo backend
+        quoteService.getQuote(id).then(d => setGarantiaInfo(d.garantiaInfo || null)).catch(() => undefined);
         isInitialStatusEffect.current = true;
         if (savedData.plataformaGestao) {
           setSelectedPlatform(savedData.plataformaGestao);
@@ -1603,6 +1609,7 @@ ${bankingText}`;
               
               <p className="text-muted-foreground text-sm font-medium">Total Geral</p>
               <p className="text-3xl font-bold text-primary">{formatCurrency(total)}</p>
+              {(isEditing || isViewing) && <WarrantyDetails garantia={garantiaInfo} className="mt-3 md:ml-auto md:max-w-md" />}
             </div>
           </div>
         </div>
