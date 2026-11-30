@@ -10,7 +10,7 @@ const ALLOWED_MIME_TYPES = {
   'NF_PECA': ['application/pdf', 'text/xml', 'application/xml'],
   'NF_SERVICO': ['application/pdf', 'text/xml', 'application/xml'],
   'COMPROVANTE_POS': ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'],
-  // Boleto de cobrança da OS (pode haver mais de um, ex.: parcelas; valor não precisa bater com o total)
+  // Boleto de cobrança da OS (sem valor: o saldo da OS é dividido em parcelas em Contas a Receber)
   'BOLETO': ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg']
 };
 
@@ -20,6 +20,30 @@ export function parseDueDate(value: unknown): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
   const d = new Date(`${v}T12:00:00.000Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : d;
+}
+
+export const MAX_BOLETO_PARCELAS = 24;
+
+/** Vencimento mensal da parcela i (0 = primeira), mantendo o dia ou o último dia do mês. */
+function addMonths(base: Date, months: number) {
+  const y = base.getUTCFullYear();
+  const m = base.getUTCMonth() + months;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(base.getUTCDate(), lastDay), 12));
+}
+
+/**
+ * Divide o saldo em parcelas mensais a partir do primeiro vencimento. Os centavos
+ * que sobram da divisão vão para a última parcela (soma sempre igual ao saldo).
+ */
+export function buildBoletoInstallments(saldo: number, parcelas: number, primeiroVencimento: Date) {
+  const totalCents = Math.round(saldo * 100);
+  const base = Math.floor(totalCents / parcelas);
+  return Array.from({ length: parcelas }, (_, i) => ({
+    numero: i + 1,
+    valor: (i === parcelas - 1 ? totalCents - base * (parcelas - 1) : base) / 100,
+    vencimento: addMonths(primeiroVencimento, i),
+  }));
 }
 
 /** Status de conta a receber que ainda podem ser cancelados junto com o boleto. */
@@ -52,8 +76,10 @@ export const AttachmentController = {
       const vencimento = isBoleto ? parseDueDate(req.body.vencimento) : null;
       // Boleto entra em Contas a Receber, salvo se a oficina desmarcar a opção
       const lancarReceber = isBoleto && String(req.body.lancarReceber ?? 'true') !== 'false';
+      const parcelas = isBoleto ? Number(req.body.parcelas ?? 1) : 1;
       const file = req.file;
-      const parsedValor = valor ? parseFloat(valor.toString().replace(',', '.')) : null;
+      // Boleto não tem valor informado: o valor vem do saldo da OS dividido nas parcelas
+      const parsedValor = !isBoleto && valor ? parseFloat(valor.toString().replace(',', '.')) : null;
 
       if (!file) {
         return res.status(400).json({ error: 'Nenhum arquivo enviado.' });
@@ -76,21 +102,23 @@ export const AttachmentController = {
         return res.status(404).json({ error: 'Orçamento não encontrado.' });
       }
 
+      let installments: ReturnType<typeof buildBoletoInstallments> = [];
       if (isBoleto) {
         if (!vencimento) {
-          return res.status(400).json({ error: 'Informe a data de vencimento do boleto.' });
+          return res.status(400).json({ error: 'Informe a data do 1º vencimento do boleto.' });
         }
-        if (parsedValor === null || !(parsedValor > 0)) {
-          return res.status(400).json({ error: 'Informe o valor do boleto.' });
+        if (!Number.isInteger(parcelas) || parcelas < 1 || parcelas > MAX_BOLETO_PARCELAS) {
+          return res.status(400).json({ error: `Informe de 1 a ${MAX_BOLETO_PARCELAS} parcelas.` });
         }
         if (lancarReceber) {
           const saldo = await quoteReceivableBalance(quote.id, quote.total);
-          if (parsedValor > saldo + 0.01) {
+          if (saldo < 0.01) {
             return res.status(400).json({
-              error: `O valor do boleto (R$ ${parsedValor.toFixed(2).replace('.', ',')}) é maior que o saldo da OS ainda não lançado em Contas a Receber (R$ ${saldo.toFixed(2).replace('.', ',')}). Ajuste o valor ou desmarque "Lançar em Contas a Receber".`,
+              error: 'Esta OS já está toda lançada em Contas a Receber. Desmarque "Lançar em Contas a Receber" para anexar só o boleto.',
               code: 'SALDO_INSUFICIENTE',
             });
           }
+          installments = buildBoletoInstallments(saldo, parcelas, vencimento);
         }
       }
 
@@ -163,7 +191,8 @@ export const AttachmentController = {
         bucket: uploadResult.bucket,
         contentType: uploadResult.contentType,
         tamanho: uploadResult.size,
-        valor: parsedValor,
+        // Boleto: total lançado nas parcelas (sem lançamento, fica sem valor)
+        valor: isBoleto ? (installments.length ? installments.reduce((s, p) => s + p.valor, 0) : null) : parsedValor,
         comentario: comentario || null,
         vencimento,
         etag: uploadResult.etag,
@@ -172,9 +201,13 @@ export const AttachmentController = {
       let anexo;
       try {
         anexo = await prisma.$transaction(async (tx) => {
-          let receivableId: string | null = null;
-          if (lancarReceber && vencimento && parsedValor) {
-            const clienteNome = quote.client?.empresa || quote.client?.nome || 'Cliente';
+          const created = await tx.anexoNF.create({ data: anexoData });
+          if (!installments.length) return created;
+
+          const clienteNome = quote.client?.empresa || quote.client?.nome || 'Cliente';
+          const total = installments.length;
+          let firstId: string | null = null;
+          for (const parcela of installments) {
             const receivable = await tx.financialReceivable.create({
               data: {
                 companyId: quote.companyId,
@@ -182,24 +215,25 @@ export const AttachmentController = {
                 origem_tipo: 'CLIENTE',
                 origem_id: quote.clientId,
                 categoria: 'Serviços Oficina',
-                descricao: `Boleto - OS #${quote.numeroOrcamento ?? ''} - ${clienteNome}`,
-                valor: parsedValor,
+                descricao: `Boleto${total > 1 ? ` - Parcela ${parcela.numero}/${total}` : ''} - OS #${quote.numeroOrcamento ?? ''} - ${clienteNome}`,
+                valor: parcela.valor,
                 dataEmissao: new Date(),
-                vencimento,
+                vencimento: parcela.vencimento,
                 formaRecebimento: 'Boleto',
                 responsavel: userName,
                 observacoes: [comentario, `Boleto anexado na OS: ${file.originalname}`].filter(Boolean).join(' | '),
                 status: 'PENDENTE',
                 quoteId: quote.id,
+                boletoAnexoId: created.id,
                 responsavel_lancamento_id: userId !== 'Sistema' ? userId : null,
                 responsavel_lancamento_nome: userName,
                 data_criacao: new Date(),
-                linkedQuotes: { create: [{ quoteId: quote.id, valorVinculado: parsedValor }] },
+                linkedQuotes: { create: [{ quoteId: quote.id, valorVinculado: parcela.valor }] },
               },
             });
-            receivableId = receivable.id;
+            firstId = firstId || receivable.id;
           }
-          return tx.anexoNF.create({ data: { ...anexoData, receivableId } });
+          return tx.anexoNF.update({ where: { id: created.id }, data: { receivableId: firstId } });
         });
       } catch (dbError) {
         // Não deixa arquivo órfão no storage se o lançamento falhar
@@ -215,7 +249,7 @@ export const AttachmentController = {
           userId,
           userName,
           action: 'ANEXO_ADICIONADO',
-          description: `Anexo ${tipo} adicionado: ${file.originalname} (${uploadResult.key}). Tamanho: ${uploadResult.size} bytes.${anexo.receivableId ? ` Lançado em Contas a Receber (vencimento ${vencimento!.toISOString().slice(0, 10)}).` : ''} IP: ${ip}`,
+          description: `Anexo ${tipo} adicionado: ${file.originalname} (${uploadResult.key}). Tamanho: ${uploadResult.size} bytes.${installments.length ? ` Lançado em Contas a Receber: ${installments.length} parcela(s), total R$ ${installments.reduce((s, p) => s + p.valor, 0).toFixed(2)}, 1º vencimento ${vencimento!.toISOString().slice(0, 10)}.` : ''} IP: ${ip}`,
         }
       });
 
@@ -250,20 +284,22 @@ export const AttachmentController = {
       // Deleta do S3
       await S3Service.deleteFile(anexo.arquivo);
 
+      // Boleto excluído: cancela as parcelas em aberto lançadas com ele (antes de apagar o vínculo)
+      let receivableNote = '';
+      if (anexo.tipo === 'BOLETO') {
+        const linked = { OR: [{ boletoAnexoId: anexo.id }, ...(anexo.receivableId ? [{ id: anexo.receivableId }] : [])] };
+        const [cancelled, total] = await Promise.all([
+          prisma.financialReceivable.updateMany({ where: { ...linked, status: { in: OPEN_RECEIVABLE_STATUSES } }, data: { status: 'CANCELADA' } }),
+          prisma.financialReceivable.count({ where: linked }),
+        ]);
+        if (total) {
+          receivableNote = ` Contas a receber do boleto: ${cancelled.count} de ${total} cancelada(s)` +
+            (cancelled.count < total ? ' (as já baixadas ou alteradas no financeiro foram mantidas).' : '.');
+        }
+      }
+
       // Remove do Banco
       await prisma.anexoNF.delete({ where: { id: attachmentId } });
-
-      // Boleto excluído: cancela a conta a receber lançada com ele, se ainda estiver em aberto
-      let receivableNote = '';
-      if (anexo.receivableId) {
-        const cancelled = await prisma.financialReceivable.updateMany({
-          where: { id: anexo.receivableId, status: { in: OPEN_RECEIVABLE_STATUSES } },
-          data: { status: 'CANCELADA' },
-        });
-        receivableNote = cancelled.count
-          ? ' Conta a receber do boleto cancelada.'
-          : ' Conta a receber do boleto mantida (já baixada ou alterada no financeiro).';
-      }
 
       const quote = await prisma.quote.findUnique({ where: { id: quoteId } });
       const userId = (req as any).userId || 'Sistema';
@@ -302,7 +338,13 @@ export const AttachmentController = {
       const anexos = await prisma.anexoNF.findMany({
         where: { quoteId },
         orderBy: { createdAt: 'desc' },
-        include: { receivable: { select: { id: true, numeroRecebimento: true, status: true } } },
+        include: {
+          receivable: { select: { id: true, numeroRecebimento: true, status: true } },
+          parcelasReceber: {
+            select: { id: true, numeroRecebimento: true, status: true, valor: true, vencimento: true },
+            orderBy: { vencimento: 'asc' },
+          },
+        },
       });
 
       const anexosComUrl = await Promise.all(anexos.map(async (anexo) => {

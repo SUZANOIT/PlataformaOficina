@@ -10,6 +10,7 @@ import { buildApprovalReceivables, isPendingQuoteStatus, resolveQuoteStatus, PEN
 import { buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/vehicleDetails.service';
 import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_STATUS_TODAS, isCancelledStatus, isReceivedStatus, isServiceOrderStatus, itemCategories, partItemWhere, computeVehicleMonthlySpend, spendMonths, parseMonthRange, type SpendPeriod, type FinPeriod } from './portalGestor.financials';
 import { S3Service } from '../services/s3.service';
+import { summarizeBoleto } from './portalGestor.boletos';
 import { onClienteDecidiuOrcamento } from '../manutencao/manutencao.service';
 import {
   clientHistoryWhere, findScopedQuote, findScopedVehicle, getClientVehicleIds, getPortalScope,
@@ -649,47 +650,46 @@ export const PortalGestorController = {
         select: { id: true, numeroOrcamento: true, veiculoPlaca: true, status: true },
       });
       const byId = new Map(quotes.map(q => [q.id, q]));
+      const parcelaSelect = { valor: true, vencimento: true, status: true, dataRecebimento: true } as const;
       const anexos = quotes.length ? await basePrisma.anexoNF.findMany({
         where: { quoteId: { in: quotes.map(q => q.id) }, tipo: 'BOLETO' },
         select: {
           id: true, nomeOriginal: true, valor: true, comentario: true, createdAt: true, quoteId: true, vencimento: true,
-          receivable: { select: { status: true, vencimento: true, dataRecebimento: true } },
+          // Boletos novos: parcelas (boletoAnexoId); anteriores: uma conta (receivableId)
+          parcelasReceber: { select: parcelaSelect },
+          receivable: { select: parcelaSelect },
         },
-        orderBy: [{ vencimento: 'asc' }, { createdAt: 'desc' }],
+        orderBy: { createdAt: 'desc' },
       }) : [];
 
       const boletos = anexos.map(a => {
         const q = byId.get(a.quoteId);
-        // Situação vem da conta a receber (baixa feita no financeiro da oficina)
-        const vencimento = a.receivable?.vencimento || a.vencimento;
-        const statusReceber = a.receivable?.status || null;
-        const pago = !!statusReceber && isReceivedStatus(statusReceber);
-        const cancelado = !!statusReceber && isCancelledStatus(statusReceber);
-        const situacao = pago ? 'PAGO' : cancelado ? 'CANCELADO'
-          : vencimento && new Date(vencimento) < new Date() ? 'VENCIDO' : 'EM_ABERTO';
+        const rows = a.parcelasReceber.length ? a.parcelasReceber : a.receivable ? [a.receivable] : [];
         return {
           id: a.id,
           nome: a.nomeOriginal,
-          valor: a.valor,
           observacao: a.comentario,
           data: a.createdAt,
-          vencimento,
-          situacao,
-          dataPagamento: pago ? a.receivable?.dataRecebimento ?? null : null,
+          ...summarizeBoleto(a, rows),
           os: q?.numeroOrcamento ?? null,
           statusOs: q?.status ?? null,
           placa: q?.veiculoPlaca || null,
           downloadPath: `/portal-gestor/documentos/os/${a.id}/download`,
         };
       });
-      const soma = (lista: typeof boletos) => lista.reduce((acc, b) => acc + (Number(b.valor) || 0), 0);
+      // Em aberto/vencidos primeiro, pelo próximo vencimento
+      const ordem = { VENCIDO: 0, EM_ABERTO: 1, PAGO: 2, CANCELADO: 3 } as const;
+      boletos.sort((x, y) => ordem[x.situacao] - ordem[y.situacao]
+        || (x.vencimento ? new Date(x.vencimento).getTime() : Infinity) - (y.vencimento ? new Date(y.vencimento).getTime() : Infinity));
+
+      const soma = (f: (b: typeof boletos[number]) => number) => Math.round(boletos.reduce((acc, b) => acc + f(b), 0) * 100) / 100;
       const ativos = boletos.filter(b => b.situacao !== 'CANCELADO');
       return res.json({
         boletos,
         quantidade: ativos.length,
-        valorTotal: soma(ativos),
-        valorEmAberto: soma(ativos.filter(b => b.situacao === 'EM_ABERTO' || b.situacao === 'VENCIDO')),
-        valorVencido: soma(ativos.filter(b => b.situacao === 'VENCIDO')),
+        valorTotal: soma(b => (b.situacao === 'CANCELADO' ? 0 : Number(b.valor) || 0)),
+        valorEmAberto: soma(b => b.valorEmAberto),
+        valorVencido: soma(b => b.valorVencido),
       });
     } catch (error) {
       return handlePortalError(res, error, 'listBoletos');

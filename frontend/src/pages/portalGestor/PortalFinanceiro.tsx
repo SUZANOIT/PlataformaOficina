@@ -46,7 +46,7 @@ export function PortalFinanceiro() {
             </div>
             <Card>
               {data.boletos.length === 0 ? <EmptyState message="Nenhum boleto disponível." /> : (
-                <Table head={['Boleto', 'OS', 'Veículo', 'Valor', 'Vencimento', 'Situação', '']}>
+                <Table head={['Boleto', 'OS', 'Veículo', 'Valor', 'Próximo vencimento', 'Situação', '']}>
                   {data.boletos.map((b: any) => (
                     <tr key={b.id}>
                       <td className="px-4 py-2.5 font-medium">
@@ -58,7 +58,22 @@ export function PortalFinanceiro() {
                         {b.statusOs && <span className="mt-1 block"><StatusBadge status={b.statusOs} /></span>}
                       </td>
                       <td className="px-4 py-2.5">{b.placa || '—'}</td>
-                      <td className="px-4 py-2.5 tabular-nums">{formatCurrency(b.valor)}</td>
+                      <td className="px-4 py-2.5 tabular-nums">
+                        {b.valor === null ? '—' : formatCurrency(b.valor)}
+                        {b.totalParcelas > 1 && (
+                          <details className="mt-1 text-xs text-muted-foreground">
+                            <summary className="cursor-pointer select-none">{b.totalParcelas} parcelas • {b.parcelasPagas} paga{b.parcelasPagas === 1 ? '' : 's'}</summary>
+                            <ul className="mt-1 space-y-0.5">
+                              {b.parcelas.map((p: { numero: number; valor: number; vencimento: string; situacao: string }) => (
+                                <li key={p.numero} className="flex items-center gap-2 whitespace-nowrap">
+                                  {p.numero}/{b.parcelas.length} • {formatCurrency(p.valor)} • {formatDate(p.vencimento)}
+                                  <SituacaoBadge situacao={p.situacao} />
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                      </td>
                       <td className="px-4 py-2.5 tabular-nums">{formatDate(b.vencimento)}</td>
                       <td className="px-4 py-2.5">
                         <SituacaoBadge situacao={b.situacao} />

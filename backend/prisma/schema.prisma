@@ -299,7 +299,9 @@ model AnexoNF {
   // Boleto: data de vencimento e conta a receber lançada junto com o anexo
   vencimento    DateTime?
   receivableId  String?              @map("receivable_id")
-  receivable    FinancialReceivable? @relation(fields: [receivableId], references: [id], onDelete: SetNull)
+  receivable    FinancialReceivable? @relation("BoletoReceivable", fields: [receivableId], references: [id], onDelete: SetNull)
+  // Parcelas em Contas a Receber geradas a partir deste boleto
+  parcelasReceber FinancialReceivable[] @relation("BoletoParcelas")
   etag          String?
   usuarioUpload String   @map("usuario_upload")
   createdAt     DateTime @default(now()) @map("created_at")
@@ -417,7 +419,11 @@ model FinancialReceivable {
   attachments  FinancialAttachment[]
   audits       FinancialAudit[]
   linkedQuotes ReceivableQuoteLink[]
-  anexosBoleto AnexoNF[]
+  anexosBoleto AnexoNF[] @relation("BoletoReceivable")
+
+  // Parcela gerada ao anexar um boleto na OS (anexos_nf)
+  boletoAnexoId String?
+  boletoAnexo   AnexoNF? @relation("BoletoParcelas", fields: [boletoAnexoId], references: [id], onDelete: SetNull)
 
   responsavel_lancamento_id   String?
   responsavel_lancamento_nome String?
@@ -428,6 +434,7 @@ model FinancialReceivable {
 
   @@index([companyId])
   @@index([quoteId])
+  @@index([boletoAnexoId])
 }
 
 model FinancialAttachment {

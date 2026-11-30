@@ -14,6 +14,7 @@ interface AnexoNF {
   comentario?: string | null;
   vencimento?: string | null;
   receivable?: { id: string; numeroRecebimento: number; status: string } | null;
+  parcelasReceber?: { id: string; numeroRecebimento: number; status: string; valor: number; vencimento: string }[];
   usuarioUpload: string;
   createdAt: string;
   url: string;
@@ -38,7 +39,7 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
   const [comentarioServico, setComentarioServico] = useState<string>('');
   const [valorPOS, setValorPOS] = useState<string>('');
   const [comentarioPOS, setComentarioPOS] = useState<string>('');
-  const [valorBoleto, setValorBoleto] = useState<string>('');
+  const [parcelasBoleto, setParcelasBoleto] = useState<number>(1);
   const [comentarioBoleto, setComentarioBoleto] = useState<string>('');
   const [vencimentoBoleto, setVencimentoBoleto] = useState<string>('');
   const [lancarReceber, setLancarReceber] = useState(true);
@@ -75,30 +76,32 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
     }
   }, [quoteId]);
 
-  const handleUpload = async (file: File, tipo: string, valor?: string, comentario?: string, boleto?: { vencimento: string; lancarReceber: boolean }) => {
+  const handleUpload = async (file: File, tipo: string, valor?: string, comentario?: string, boleto?: { vencimento: string; lancarReceber: boolean; parcelas: number }) => {
     if (file.size > 20 * 1024 * 1024) {
       toast.error('O arquivo deve ter no máximo 20MB.');
       return;
     }
 
-    if (!valor || parseFloat(valor.replace(',', '.')) <= 0) {
+    // Boleto não tem valor: o saldo da OS é dividido nas parcelas
+    if (!boleto && (!valor || parseFloat(valor.replace(',', '.')) <= 0)) {
       toast.error('Por favor, informe o Valor R$ antes de anexar.');
       return;
     }
 
     if (boleto && !boleto.vencimento) {
-      toast.error('Informe a data de vencimento do boleto antes de anexar.');
+      toast.error('Informe a data do 1º vencimento antes de anexar o boleto.');
       return;
     }
 
     const formData = new FormData();
     formData.append('file', file);
     formData.append('tipo', tipo);
-    formData.append('valor', valor);
+    if (!boleto && valor) formData.append('valor', valor);
     if (comentario) formData.append('comentario', comentario);
     if (boleto) {
       formData.append('vencimento', boleto.vencimento);
       formData.append('lancarReceber', String(boleto.lancarReceber));
+      formData.append('parcelas', String(boleto.parcelas));
     }
 
     try {
@@ -120,7 +123,9 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
 
       xhr.onload = () => {
         if (xhr.status === 201) {
-          toast.success(boleto?.lancarReceber ? 'Boleto anexado e lançado em Contas a Receber.' : 'Upload concluído com sucesso!');
+          toast.success(boleto?.lancarReceber
+            ? `Boleto anexado e lançado em Contas a Receber (${boleto.parcelas} parcela${boleto.parcelas > 1 ? 's' : ''}).`
+            : 'Upload concluído com sucesso!');
           fetchAnexos();
         } else {
           try {
@@ -197,12 +202,22 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
         <div className="flex flex-col overflow-hidden">
           <span className="text-sm font-medium truncate" title={anexo.nomeOriginal}>{anexo.nomeOriginal}</span>
           <span className="text-xs text-muted-foreground font-semibold text-emerald-600">
-            {anexo.valor !== null && anexo.valor !== undefined ? formatCurrency(anexo.valor) : 'Sem valor'}
+            {anexo.valor !== null && anexo.valor !== undefined ? formatCurrency(anexo.valor) : anexo.tipo === 'BOLETO' ? 'Sem lançamento em Contas a Receber' : 'Sem valor'}
           </span>
           <span className="text-[10px] text-muted-foreground">
             {formatSize(anexo.tamanho)} • Enviado por {anexo.usuarioUpload} em {new Date(anexo.createdAt).toLocaleDateString()}
           </span>
-          {anexo.vencimento && (
+          {anexo.parcelasReceber && anexo.parcelasReceber.length > 0 ? (
+            <ul className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
+              {anexo.parcelasReceber.map((p, i, all) => (
+                <li key={p.id}>
+                  {all.length > 1 ? `Parcela ${i + 1}/${all.length}` : 'Parcela única'}: <strong className="text-foreground">{formatCurrency(p.valor)}</strong>
+                  {' '}• venc. {new Date(p.vencimento).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                  {' '}• Contas a Receber #{p.numeroRecebimento} ({p.status})
+                </li>
+              ))}
+            </ul>
+          ) : anexo.vencimento && (
             <span className="text-xs text-muted-foreground">
               Vencimento: <strong className="text-foreground">{new Date(anexo.vencimento).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</strong>
               {anexo.receivable && <> • Contas a Receber #{anexo.receivable.numeroRecebimento} ({anexo.receivable.status})</>}
@@ -386,26 +401,28 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           </div>
           {!readOnly && (
             <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">R$</span>
-                <input
-                  type="text"
-                  value={valorBoleto}
-                  onChange={(e) => setValorBoleto(e.target.value.replace(/[^0-9,.]/g, ''))}
-                  placeholder="0,00"
-                  aria-label="Valor do boleto"
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-background text-sm"
-                />
-              </div>
               <div className="flex-1 min-w-[140px]">
                 <input
                   type="date"
                   value={vencimentoBoleto}
                   onChange={(e) => setVencimentoBoleto(e.target.value)}
-                  aria-label="Data de vencimento do boleto"
-                  title="Data de vencimento"
+                  aria-label="Data do 1º vencimento do boleto"
+                  title="1º vencimento"
                   className="w-full px-3 py-1.5 rounded-lg border border-border bg-background text-sm"
                 />
+              </div>
+              <div className="w-28">
+                <select
+                  value={parcelasBoleto}
+                  onChange={(e) => setParcelasBoleto(Number(e.target.value))}
+                  aria-label="Número de parcelas"
+                  title="Número de parcelas (mensais)"
+                  className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-sm"
+                >
+                  {Array.from({ length: 24 }, (_, i) => i + 1).map(n => (
+                    <option key={n} value={n}>{n === 1 ? 'À vista' : `${n}x`}</option>
+                  ))}
+                </select>
               </div>
               <div className="flex-1 min-w-[150px]">
                 <input
@@ -423,15 +440,14 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
                   type="file"
                   className="hidden"
                   accept="application/pdf, image/png, image/jpeg, image/jpg"
-                  multiple
                   onChange={(e) => {
-                    if (e.target.files) {
-                      Array.from(e.target.files).forEach(file => {
-                        handleUpload(file, 'BOLETO', valorBoleto, comentarioBoleto, { vencimento: vencimentoBoleto, lancarReceber });
-                      });
-                      setValorBoleto('');
+                    // Um arquivo por vez: cada boleto lança o saldo da OS nas parcelas escolhidas
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      handleUpload(file, 'BOLETO', undefined, comentarioBoleto, { vencimento: vencimentoBoleto, lancarReceber, parcelas: parcelasBoleto });
                       setComentarioBoleto('');
                       setVencimentoBoleto('');
+                      setParcelasBoleto(1);
                     }
                     e.target.value = '';
                   }}
@@ -442,7 +458,7 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           {!readOnly && (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input type="checkbox" checked={lancarReceber} onChange={(e) => setLancarReceber(e.target.checked)} className="h-4 w-4 rounded border-border" />
-              Lançar em Contas a Receber (forma de recebimento: Boleto)
+              Lançar em Contas a Receber: divide o saldo da OS ainda não lançado nas parcelas mensais, a partir do 1º vencimento
             </label>
           )}
           <div className="space-y-2">
@@ -456,11 +472,11 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           </div>
         </div>
 
-        {/* Comprovante POS */}
+        {/* Comprovante */}
         <div className="space-y-4">
           <div className="flex justify-between items-end border-b border-border pb-2">
             <div>
-              <h4 className="font-semibold text-foreground">Comprovante POS</h4>
+              <h4 className="font-semibold text-foreground">Comprovante</h4>
               {quoteDetails && <span className="text-xs text-muted-foreground">Esperado: <strong className="text-emerald-600">{formatCurrency(totalQuote)}</strong></span>}
             </div>
           </div>
