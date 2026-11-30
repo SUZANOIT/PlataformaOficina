@@ -1,5 +1,5 @@
 import React, { createContext, useState, useEffect, useCallback } from 'react';
-import { authStorage, IMPERSONATION_BACKUP_KEY } from '../utils/auth';
+import { authStorage } from '../utils/auth';
 import type { UserProfile } from '../utils/auth';
 import { AUTH_EXPIRED_EVENT } from '../services/api';
 import { toast } from 'sonner';
@@ -23,14 +23,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const logout = useCallback((expired: boolean = false) => {
-    // Saindo da visualização do portal como cliente: volta para a sessão do administrador
-    if (authStorage.getUser()?.impersonatedBy || localStorage.getItem(IMPERSONATION_BACKUP_KEY)) {
-      authStorage.removeToken();
-      authStorage.removeUser();
-      if (authStorage.endImpersonation()) {
-        window.location.href = '/clients';
-        return;
-      }
+    // Aba de visualização do portal pelo admin: encerra só esta aba
+    if (authStorage.isImpersonating()) {
+      authStorage.endImpersonation();
+      return;
     }
     authStorage.clearSession();
     setTokenState(null);
@@ -49,7 +45,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback((newToken: string, newUser: UserProfile) => {
-    localStorage.removeItem(IMPERSONATION_BACKUP_KEY);
     authStorage.setToken(newToken);
     authStorage.setUser(newUser);
     setTokenState(newToken);
