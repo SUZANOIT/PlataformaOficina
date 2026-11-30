@@ -638,6 +638,44 @@ export const PortalGestorController = {
     }
   },
 
+  // ---------------- Financeiro: boletos ----------------
+  /** GET /portal-gestor/boletos — boletos anexados pela oficina às OS da empresa. */
+  async listBoletos(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const vehicleIds = await getClientVehicleIds(scope);
+      const quotes = await basePrisma.quote.findMany({
+        where: quoteWhere(scope, vehicleIds),
+        select: { id: true, numeroOrcamento: true, veiculoPlaca: true, status: true },
+      });
+      const byId = new Map(quotes.map(q => [q.id, q]));
+      const anexos = quotes.length ? await basePrisma.anexoNF.findMany({
+        where: { quoteId: { in: quotes.map(q => q.id) }, tipo: 'BOLETO' },
+        select: { id: true, nomeOriginal: true, valor: true, comentario: true, createdAt: true, quoteId: true },
+        orderBy: { createdAt: 'desc' },
+      }) : [];
+
+      const boletos = anexos.map(a => {
+        const q = byId.get(a.quoteId);
+        return {
+          id: a.id,
+          nome: a.nomeOriginal,
+          valor: a.valor,
+          observacao: a.comentario,
+          data: a.createdAt,
+          os: q?.numeroOrcamento ?? null,
+          statusOs: q?.status ?? null,
+          placa: q?.veiculoPlaca || null,
+          downloadPath: `/portal-gestor/documentos/os/${a.id}/download`,
+        };
+      });
+      const valorTotal = boletos.reduce((acc, b) => acc + (Number(b.valor) || 0), 0);
+      return res.json({ boletos, quantidade: boletos.length, valorTotal });
+    } catch (error) {
+      return handlePortalError(res, error, 'listBoletos');
+    }
+  },
+
   // ---------------- Documentos ----------------
   async listDocuments(req: Request, res: Response) {
     try {
