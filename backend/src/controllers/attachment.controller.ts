@@ -9,7 +9,9 @@ const ALLOWED_MIME_TYPES = {
   'COMPROVANTE_CIELO': ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'],
   'NF_PECA': ['application/pdf', 'text/xml', 'application/xml'],
   'NF_SERVICO': ['application/pdf', 'text/xml', 'application/xml'],
-  'COMPROVANTE_POS': ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg']
+  'COMPROVANTE_POS': ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'],
+  // Boleto de cobrança da OS (pode haver mais de um, ex.: parcelas; valor não precisa bater com o total)
+  'BOLETO': ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg']
 };
 
 export const AttachmentController = {
