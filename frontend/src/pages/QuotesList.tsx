@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { QUOTE_STATUS_OPTIONS } from '../utils/constants';
 import { AttachmentsUpload } from '../components/AttachmentsUpload';
 import { ReportPrintHeader } from '../components/ReportPrintHeader';
+import { WarrantyBadge } from '../components/WarrantyInfo';
 
 // Anexos de NF (peças e serviço) e comprovantes: liberados a partir de "Aguardando Pagamento"
 const canAttach = (status: string) => status === 'Aguardando Pagamento' || status === 'Pago';
@@ -559,8 +560,9 @@ export function QuotesList() {
                   <td className="p-4 font-semibold text-indigo-600 text-sm truncate">
                     {formatCurrency(quote.condicaoPagamento === 'Parcelado' ? Math.max(0, quote.total - (quote.valorEntrada || 0)) : 0)}
                   </td>
-                  <td className="p-4 font-bold text-emerald-600 text-sm truncate">
-                    {formatCurrency(quote.total)}
+                  <td className="p-4 text-sm">
+                    <span className="block truncate font-bold text-emerald-600">{formatCurrency(quote.total)}</span>
+                    <WarrantyBadge garantia={quote.garantiaInfo} className="mt-1" />
                   </td>
                   <td className="p-4 no-print">
                     <div className="flex gap-1.5 justify-center lg:justify-start items-center">

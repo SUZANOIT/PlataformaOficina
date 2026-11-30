@@ -7,6 +7,7 @@ import { Card, EmptyState, Loadable, PageHeader, StatusBadge, Table, VehicleFilt
 import { QuoteDetailModal } from './QuoteDetailModal';
 import { canApproveOs, statusFilterOptions } from './osFilters';
 import { TablePagination } from '../../components/ui/TablePagination';
+import { WarrantyBadge } from '../../components/WarrantyInfo';
 
 // ---------------- Ordens de Serviço (consulta unificada de orçamentos e OS) ----------------
 const SERVICO_OPTIONS = [
@@ -113,7 +114,10 @@ export function PortalOrdensServico() {
                     <td className="whitespace-nowrap px-4 py-2.5">{os.servicos?.length ? os.servicos.join(', ') : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">{formatDate(os.createdAt)}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">{formatDate(os.updatedAt)}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">{formatCurrency(os.total)}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="block whitespace-nowrap tabular-nums">{formatCurrency(os.total)}</span>
+                      <WarrantyBadge garantia={os.garantiaInfo} className="mt-1" />
+                    </td>
                     <td className="px-4 py-2.5"><StatusBadge status={os.status} /></td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-3">

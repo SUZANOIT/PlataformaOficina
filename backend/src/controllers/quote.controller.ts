@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { computeWarranty } from '../services/warranty.service';
 import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
 import { prisma, basePrisma } from '../lib/prisma';
@@ -170,7 +171,7 @@ export const QuoteController = {
         },
         orderBy: { createdAt: 'desc' }
       });
-      return res.json(quotes);
+      return res.json(quotes.map(q => ({ ...q, garantiaInfo: computeWarranty(q) })));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.list:', error.code, error.message);
@@ -670,7 +671,7 @@ export const QuoteController = {
         return res.status(404).json({ error: 'Quote not found' });
       }
 
-      return res.json(quote);
+      return res.json({ ...quote, garantiaInfo: computeWarranty(quote) });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.show:', error.code, error.message);

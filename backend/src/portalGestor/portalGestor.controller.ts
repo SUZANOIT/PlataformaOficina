@@ -11,6 +11,7 @@ import { buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/ve
 import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_STATUS_TODAS, isCancelledStatus, isReceivedStatus, isServiceOrderStatus, itemCategories, partItemWhere, computeVehicleMonthlySpend, spendMonths, parseMonthRange, type SpendPeriod, type FinPeriod } from './portalGestor.financials';
 import { S3Service } from '../services/s3.service';
 import { summarizeBoleto } from './portalGestor.boletos';
+import { computeWarranty } from '../services/warranty.service';
 import { onClienteDecidiuOrcamento } from '../manutencao/manutencao.service';
 import {
   clientHistoryWhere, findScopedQuote, findScopedVehicle, getClientVehicleIds, getPortalScope,
@@ -36,7 +37,7 @@ const isServiceOrder = (q: { status: string }) => isServiceOrderStatus(q.status)
 const quoteListSelect = {
   id: true, numeroOrcamento: true, status: true, createdAt: true, updatedAt: true,
   subtotal: true, total: true, condicaoPagamento: true, parcelas: true, valorParcela: true, valorEntrada: true,
-  validade: true, garantia: true, prazoExecucao: true, observacao: true, osExterna: true,
+  validade: true, garantia: true, dataPagamento: true, prazoExecucao: true, observacao: true, osExterna: true,
   veiculoId: true, veiculoPlaca: true, veiculoMarca: true, veiculoModelo: true, veiculoPrefixo: true, veiculoFrota: true, veiculoSubfrota: true,
   oficina: { select: { id: true, nome: true } },
 } as const;
@@ -387,7 +388,7 @@ export const PortalGestorController = {
         select: { ...quoteListSelect, items: { select: { descricao: true, tipo: true } } },
         orderBy: { createdAt: 'desc' },
       });
-      return res.json(quotes.map(q => ({ ...q, aguardandoAprovacao: isPendingQuoteStatus(q.status) })));
+      return res.json(quotes.map(q => ({ ...q, aguardandoAprovacao: isPendingQuoteStatus(q.status), garantiaInfo: computeWarranty(q) })));
     } catch (error) {
       return handlePortalError(res, error, 'listQuotes');
     }
@@ -424,6 +425,8 @@ export const PortalGestorController = {
         company,
         history,
         aguardandoAprovacao: isPendingQuoteStatus(quote.status),
+        // Mesmo cálculo do sistema da oficina (services/warranty.service.ts)
+        garantiaInfo: computeWarranty(quote),
       });
     } catch (error) {
       return handlePortalError(res, error, 'getQuote');
@@ -602,6 +605,7 @@ export const PortalGestorController = {
           plataforma: plataformaGestao ? (plataformaGestao.nomeFantasia || plataformaGestao.razaoSocial) : null,
           servicos: itemCategories(items),
           aguardandoAprovacao: isPendingQuoteStatus(rest.status),
+          garantiaInfo: computeWarranty(rest),
         })),
         total,
         // Soma do valor de todas as OS do filtro (todas as páginas)
