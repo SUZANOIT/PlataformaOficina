@@ -1,0 +1,99 @@
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '../../auth/AuthProvider';
+import { formatarKm } from '../../lib/km';
+import { useSelecao } from '../../selecao/SelecaoProvider';
+import { Aviso, Botao, Carregando, Cartao, estilos } from '../../ui/componentes';
+import { cores, espaco, fonte } from '../../ui/theme';
+import { useVeiculos } from '../../ui/useVeiculos';
+import { Situacao, VeiculoResumo } from '../../ui/VeiculoResumo';
+
+function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: espaco.md }}>
+      <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>{rotulo}</Text>
+      <Text style={{ fontSize: fonte.normal, color: cores.texto, fontWeight: '700', flexShrink: 1, textAlign: 'right' }}>{valor}</Text>
+    </View>
+  );
+}
+
+export default function Inicio() {
+  const { motorista } = useAuth();
+  const { selecao, carregada, atualizarVeiculo, limpar } = useSelecao();
+  const { dados, erro, carregando, recarregar } = useVeiculos();
+
+  // Ao voltar para o início, confere de novo os vínculos no servidor
+  useFocusEffect(useCallback(() => { recarregar(); }, [recarregar]));
+
+  const vinculado = selecao && dados ? dados.veiculos.find(v => v.id === selecao.veiculo.id) : undefined;
+
+  // Mantém os dados do caminhão atualizados e descarta a escolha se o gestor desvinculou
+  useEffect(() => {
+    if (!selecao || !dados) return;
+    if (vinculado) atualizarVeiculo(vinculado);
+    else limpar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dados]);
+
+  if (!carregada || (carregando && !dados && !erro)) return <Carregando />;
+
+  // Sem conexão e sem dados: mostra o que está salvo, com aviso
+  if (erro && !dados) {
+    return (
+      <SafeAreaView style={{ flex: 1 }} edges={['bottom']}>
+        <ScrollView contentContainerStyle={estilos.conteudo}>
+          <Aviso tipo={erro.semConexao ? 'alerta' : 'erro'}>{erro.message}</Aviso>
+          {selecao ? <Cartao><VeiculoResumo veiculo={selecao.veiculo} /><Text style={{ color: cores.textoSuave }}>Dados salvos neste aparelho.</Text></Cartao> : null}
+          <Botao titulo="Tentar de novo" onPress={recarregar} />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (dados && dados.veiculos.length === 0) {
+    return (
+      <SafeAreaView style={{ flex: 1 }} edges={['bottom']}>
+        <ScrollView contentContainerStyle={estilos.conteudo} refreshControl={<RefreshControl refreshing={carregando} onRefresh={recarregar} />}>
+          <Text style={estilos.titulo}>Olá, {motorista?.nome?.split(' ')[0] || 'motorista'}</Text>
+          <Aviso tipo="alerta">{dados.mensagem || 'Não existe caminhão vinculado ao seu cadastro. Entre em contato com o gestor da sua frota.'}</Aviso>
+          <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>O checklist fica bloqueado até o gestor vincular um caminhão ao seu cadastro. Puxe a tela para baixo para atualizar.</Text>
+          <Botao variante="secundario" titulo="Atualizar" carregando={carregando} onPress={recarregar} />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (!selecao || (dados && !vinculado)) return <Redirect href="/veiculos" />;
+
+  const veiculo = vinculado || selecao.veiculo;
+  const podeChecklist = !!dados?.podeIniciarChecklist;
+
+  return (
+    <SafeAreaView style={{ flex: 1 }} edges={['bottom']}>
+      <ScrollView contentContainerStyle={estilos.conteudo} refreshControl={<RefreshControl refreshing={carregando} onRefresh={recarregar} />}>
+        <Text style={{ fontSize: fonte.grande, color: cores.texto }}>Olá, <Text style={{ fontWeight: '800' }}>{motorista?.nome?.split(' ')[0] || 'motorista'}</Text></Text>
+
+        <Cartao style={{ borderLeftWidth: 6, borderLeftColor: cores.marca }}>
+          <Text style={{ fontSize: fonte.pequena, fontWeight: '700', color: cores.textoSuave }}>CAMINHÃO SELECIONADO</Text>
+          <VeiculoResumo veiculo={veiculo} grande />
+          <Situacao veiculo={veiculo} />
+          <View style={{ height: 1, backgroundColor: cores.bordaSuave, marginVertical: espaco.xs }} />
+          <Linha rotulo="Quilometragem" valor={formatarKm(selecao.km)} />
+          <Linha rotulo="Último checklist" valor="Nenhum registrado" />
+          <Botao variante="texto" titulo="Trocar caminhão ou KM" onPress={() => router.push('/veiculos')} />
+        </Cartao>
+
+        {/* Checklist pré-viagem e de retorno chegam nas Fases 5 e 6; o vínculo já bloqueia quem não tem caminhão */}
+        <Botao titulo="NOVO CHECKLIST" subtitulo={podeChecklist ? 'Disponível na próxima versão do app' : 'Sem caminhão vinculado'} desabilitado onPress={() => undefined} />
+        <Botao variante="secundario" titulo="CHECKLIST DE RETORNO" subtitulo="Disponível na próxima versão do app" desabilitado onPress={() => undefined} />
+        <View style={{ flexDirection: 'row', gap: espaco.md }}>
+          <Botao style={{ flex: 1 }} variante="secundario" titulo="HISTÓRICO" subtitulo="Em breve" desabilitado onPress={() => undefined} />
+          <Botao style={{ flex: 1 }} variante="secundario" titulo="OCORRÊNCIAS" subtitulo="Em breve" desabilitado onPress={() => undefined} />
+        </View>
+        {erro ? <Aviso tipo="alerta">{erro.message}</Aviso> : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
