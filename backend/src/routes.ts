@@ -222,7 +222,7 @@ const authMiddleware = async (req: Request, res: Response, next: NextFunction) =
   }
 };
 
-// Rota pública /debug/run-migrate removida: o schema é aplicado no start do deploy (prisma db push).
+// Rota pública /debug/run-migrate removida: as migrations são aplicadas no start do deploy (prisma migrate deploy).
 
 // Auth
 routes.post('/auth/register', authRateLimit(null), AuthController.register);
