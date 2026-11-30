@@ -62,10 +62,13 @@ export function PortalAccessModal({ client, onClose }: Props) {
     setBusy(true);
     try {
       const { data } = await api.post(`/registry/clients/${client.id}/portal-access/impersonate`);
-      authStorage.startImpersonation(data.token, data.user);
-      window.location.href = '/portal';
+      authStorage.openImpersonationTab(data.token, data.user);
+      toast.success('Portal do cliente aberto em uma nova aba.');
     } catch (e: any) {
-      toast.error(e?.response?.data?.error || 'Não foi possível acessar o portal do cliente.');
+      toast.error(e?.message === 'POPUP_BLOCKED'
+        ? 'O navegador bloqueou a nova aba. Permita pop-ups deste site e tente de novo.'
+        : e?.response?.data?.error || 'Não foi possível acessar o portal do cliente.');
+    } finally {
       setBusy(false);
     }
   };
@@ -105,7 +108,7 @@ export function PortalAccessModal({ client, onClose }: Props) {
             </button>
           )}
           {access?.hasAccess && access.status === 'ATIVO' && (
-            <button type="button" disabled={busy} onClick={openPortal} className={`${btn} border border-border hover:bg-muted`} title="Visualizar o portal como este cliente (somente leitura)">
+            <button type="button" disabled={busy} onClick={openPortal} className={`${btn} border border-border hover:bg-muted`} title="Abre o portal deste cliente em uma nova aba (somente leitura)">
               <ExternalLink size={15} /> Acessar portal
             </button>
           )}

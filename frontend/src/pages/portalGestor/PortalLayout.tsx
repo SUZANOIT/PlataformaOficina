@@ -66,7 +66,7 @@ export function PortalLayout() {
         className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
       >
         {impersonating
-          ? <><ArrowLeft size={17} aria-hidden="true" /> Voltar ao sistema</>
+          ? <><ArrowLeft size={17} aria-hidden="true" /> Fechar visualização</>
           : <><LogOut size={17} aria-hidden="true" /> Sair</>}
       </button>
     </div>
@@ -81,7 +81,7 @@ export function PortalLayout() {
             Você está visualizando o portal como <strong>{empresa}</strong> (somente leitura).
           </span>
           <button type="button" onClick={() => logout()} className="inline-flex items-center gap-1 rounded-md border border-amber-600/40 px-2 py-0.5 font-medium hover:bg-amber-200 dark:hover:bg-amber-900">
-            <ArrowLeft size={14} aria-hidden="true" /> Voltar ao sistema
+            <ArrowLeft size={14} aria-hidden="true" /> Fechar visualização
           </button>
         </div>
       )}
