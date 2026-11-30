@@ -115,9 +115,29 @@ const authMiddleware = async (req: Request, res: Response, next: NextFunction) =
       if (!isPortalAllowedPath(path)) {
         return res.status(403).json({ error: 'Acesso restrito ao Portal do Gestor de Frota.', code: 'PORTAL_ONLY' });
       }
+      // Administrador da oficina visualizando o portal como o cliente: somente leitura
+      // e válido apenas enquanto o administrador continuar ativo e admin da mesma oficina.
+      let impersonatedBy: string | undefined;
+      if (decoded.impersonatedBy) {
+        const admin = await prisma.user.findUnique({
+          where: { id: String(decoded.impersonatedBy) },
+          select: { companyId: true, roleAdmin: true, status: true, clientId: true, tokenVersion: true },
+        });
+        if (
+          !admin || !admin.roleAdmin || admin.clientId || admin.status !== 'ATIVO' ||
+          admin.companyId !== user.companyId ||
+          (Number(decoded.atv) || 0) !== (admin.tokenVersion || 0)
+        ) {
+          return res.status(401).json({ error: 'Sessão de visualização encerrada.', code: 'TOKEN_REVOKED' });
+        }
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          return res.status(403).json({ error: 'Visualização do portal pelo administrador é somente leitura.', code: 'PORTAL_READ_ONLY' });
+        }
+        impersonatedBy = String(decoded.impersonatedBy);
+      }
       (req as any).companyId = user.companyId;
       (req as any).roles = {};
-      (req as any).portalScope = { userId: decoded.id, companyId: user.companyId, clientId: user.clientId };
+      (req as any).portalScope = { userId: decoded.id, companyId: user.companyId, clientId: user.clientId, impersonatedBy };
       const { tenantContext } = require('./lib/tenant-context');
       return tenantContext.run({ companyId: user.companyId, userId: decoded.id }, () => next());
     }
@@ -315,6 +335,7 @@ routes.delete('/registry/clients/:id', RegistryController.deleteClient);
 routes.get('/registry/clients/:id/portal-access', PortalAccessController.get);
 routes.post('/registry/clients/:id/portal-access', PortalAccessController.createOrReset);
 routes.put('/registry/clients/:id/portal-access/status', PortalAccessController.setStatus);
+routes.post('/registry/clients/:id/portal-access/impersonate', PortalAccessController.impersonate);
 
 routes.get('/registry/suppliers', RegistryController.listSuppliers);
 routes.post('/registry/suppliers', RegistryController.createSupplier);

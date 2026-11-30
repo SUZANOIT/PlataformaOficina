@@ -13,7 +13,8 @@ import {
   User,
   Briefcase,
   DollarSign,
-  KeyRound
+  KeyRound,
+  Car
 } from 'lucide-react';
 import { PortalAccessModal } from '../components/PortalAccessModal';
 import { useNavigate } from 'react-router-dom';
@@ -393,6 +394,7 @@ export function Clients() {
                 <th className="p-4 w-4/12 lg:w-2/12">Contato</th>
                 <th className="p-4 hidden xl:table-cell w-2/12">Localização</th>
                 <th className="p-4 hidden md:table-cell w-2/12">Receita Total</th>
+                <th className="p-4 hidden md:table-cell w-1/12 text-center">Total de Veículos</th>
                 <th className="p-4 w-3/12 lg:w-1/12 text-right">Ações</th>
               </tr>
             </thead>
@@ -468,6 +470,15 @@ export function Clients() {
                         </span>
                       ) : (
                         <span className="text-muted-foreground italic">-</span>
+                      )}
+                    </td>
+                    <td className="p-4 text-xs hidden md:table-cell text-center tabular-nums">
+                      {client.totalVeiculos > 0 ? (
+                        <span className="inline-flex items-center gap-1 font-bold text-foreground bg-muted px-2.5 py-1 rounded-md">
+                          <Car size={13} className="text-muted-foreground" aria-hidden="true" /> {client.totalVeiculos}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground italic">0</span>
                       )}
                     </td>
                     <td className="p-4 text-right">
