@@ -650,7 +650,10 @@ export const PortalGestorController = {
         select: { id: true, numeroOrcamento: true, veiculoPlaca: true, status: true },
       });
       const byId = new Map(quotes.map(q => [q.id, q]));
-      const parcelaSelect = { valor: true, vencimento: true, status: true, dataRecebimento: true } as const;
+      const parcelaSelect = {
+        valor: true, vencimento: true, status: true, dataRecebimento: true,
+        linkedQuotes: { select: { quoteId: true } },
+      } as const;
       const anexos = quotes.length ? await basePrisma.anexoNF.findMany({
         where: { quoteId: { in: quotes.map(q => q.id) }, tipo: 'BOLETO' },
         select: {
@@ -665,6 +668,10 @@ export const PortalGestorController = {
       const boletos = anexos.map(a => {
         const q = byId.get(a.quoteId);
         const rows = a.parcelasReceber.length ? a.parcelasReceber : a.receivable ? [a.receivable] : [];
+        // OS cobradas pelo boleto (um boleto pode juntar várias OS do cliente)
+        const osIds = [...new Set([a.quoteId, ...rows.flatMap(r => r.linkedQuotes.map(l => l.quoteId))])]
+          .filter((id): id is string => !!id && byId.has(id));
+        const osNumeros = osIds.map(id => byId.get(id)!.numeroOrcamento).filter((n): n is number => n != null).sort((x, y) => x - y);
         return {
           id: a.id,
           nome: a.nomeOriginal,
@@ -672,6 +679,7 @@ export const PortalGestorController = {
           data: a.createdAt,
           ...summarizeBoleto(a, rows),
           os: q?.numeroOrcamento ?? null,
+          osNumeros,
           statusOs: q?.status ?? null,
           placa: q?.veiculoPlaca || null,
           downloadPath: `/portal-gestor/documentos/os/${a.id}/download`,

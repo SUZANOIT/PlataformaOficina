@@ -54,7 +54,7 @@ export function PortalFinanceiro() {
                         {b.observacao && <span className="block text-xs text-muted-foreground">{b.observacao}</span>}
                       </td>
                       <td className="px-4 py-2.5">
-                        {b.os ? `OS #${b.os}` : '—'}
+                        {b.osNumeros?.length ? b.osNumeros.map((n: number) => `OS #${n}`).join(', ') : b.os ? `OS #${b.os}` : '—'}
                         {b.statusOs && <span className="mt-1 block"><StatusBadge status={b.statusOs} /></span>}
                       </td>
                       <td className="px-4 py-2.5">{b.placa || '—'}</td>

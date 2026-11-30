@@ -391,6 +391,7 @@ routes.post('/quotes/:id/send-email', EmailController.sendQuote);
 
 // Rotas de Anexos S3
 routes.get('/quotes/:id/s3-attachments', AttachmentController.list);
+routes.get('/quotes/:id/boleto-candidates', AttachmentController.boletoCandidates);
 routes.post('/quotes/:id/s3-attachments', upload.single('file'), AttachmentController.upload);
 routes.delete('/quotes/:id/s3-attachments/:attachmentId', AttachmentController.delete);
 

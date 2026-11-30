@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { ensureClientStorageFolder, attachmentSubfolder } from '../services/clientStorageFolder.service';
 import { prisma } from '../lib/prisma';
 import { S3Service } from '../services/s3.service';
+import { PENDING_QUOTE_STATUSES } from '../utils/quoteReceivables.helper';
 
 const ALLOWED_MIME_TYPES = {
   'NF_PDF': ['application/pdf'],
@@ -50,22 +51,72 @@ export function buildBoletoInstallments(saldo: number, parcelas: number, primeir
 const OPEN_RECEIVABLE_STATUSES = ['PENDENTE', 'VENCIDA', 'EM ANÁLISE'];
 
 /**
- * Saldo da OS ainda não lançado em contas a receber (mesma regra do lançamento manual:
- * ignora CANCELADA/REPROVADA; vínculos contam o valor vinculado, lançamentos só com
- * quoteId contam o valor inteiro).
+ * Saldo de cada OS ainda não lançado em contas a receber (mesma regra do lançamento
+ * manual: ignora CANCELADA/REPROVADA; vínculos contam o valor vinculado, lançamentos
+ * só com quoteId contam o valor inteiro).
  */
-async function quoteReceivableBalance(quoteId: string, total: number) {
-  const receivables = await prisma.financialReceivable.findMany({
-    where: {
-      status: { notIn: ['CANCELADA', 'REPROVADA'] },
-      OR: [{ quoteId }, { linkedQuotes: { some: { quoteId } } }],
-    },
-    select: { valor: true, linkedQuotes: { where: { quoteId }, select: { valorVinculado: true } } },
-  });
-  const used = receivables.reduce((acc, r) =>
-    acc + (r.linkedQuotes.length ? r.linkedQuotes.reduce((s, l) => s + l.valorVinculado, 0) : r.valor), 0);
-  return Math.max(0, total - used);
+async function quoteReceivableBalances(quotes: { id: string; total: number }[]) {
+  const ids = quotes.map(q => q.id);
+  const used = new Map<string, number>(ids.map(id => [id, 0]));
+  if (ids.length) {
+    const receivables = await prisma.financialReceivable.findMany({
+      where: {
+        status: { notIn: ['CANCELADA', 'REPROVADA'] },
+        OR: [{ quoteId: { in: ids } }, { linkedQuotes: { some: { quoteId: { in: ids } } } }],
+      },
+      select: { valor: true, quoteId: true, linkedQuotes: { select: { quoteId: true, valorVinculado: true } } },
+    });
+    for (const r of receivables) {
+      if (r.linkedQuotes.length) {
+        r.linkedQuotes.forEach(l => { if (l.quoteId && used.has(l.quoteId)) used.set(l.quoteId, used.get(l.quoteId)! + l.valorVinculado); });
+      } else if (r.quoteId && used.has(r.quoteId)) {
+        used.set(r.quoteId, used.get(r.quoteId)! + r.valor);
+      }
+    }
+  }
+  return new Map(quotes.map(q => [q.id, Math.max(0, Math.round((q.total - used.get(q.id)!) * 100) / 100)]));
 }
+
+/**
+ * Vínculo de cada parcela com as OS do boleto: as parcelas quitam as OS em ordem
+ * (a primeira da lista primeiro), sem passar do saldo de cada OS. O que o boleto
+ * tiver acima da soma dos saldos (ex.: juros) fica na parcela sem vínculo.
+ * Valores em centavos exatos: cada OS recebe no total min(saldo, o que coube).
+ */
+export function allocateBoletoInstallments(installments: { valor: number }[], saldos: { quoteId: string; saldo: number }[]) {
+  const restante = saldos.map(s => ({ quoteId: s.quoteId, cents: Math.max(0, Math.round(s.saldo * 100)) }));
+  let i = 0;
+  return installments.map(p => {
+    let livre = Math.round(p.valor * 100);
+    const links: { quoteId: string; valor: number }[] = [];
+    while (livre > 0 && i < restante.length) {
+      const os = restante[i];
+      const take = Math.min(livre, os.cents);
+      if (take > 0) {
+        const last = links[links.length - 1];
+        if (last && last.quoteId === os.quoteId) last.valor = (Math.round(last.valor * 100) + take) / 100;
+        else links.push({ quoteId: os.quoteId, valor: take / 100 });
+        os.cents -= take;
+        livre -= take;
+      }
+      if (os.cents === 0) i++;
+    }
+    return links;
+  });
+}
+
+/** Lê os ids das OS do boleto enviados pelo formulário (JSON ou lista separada por vírgula). */
+function parseQuoteIds(value: unknown): string[] {
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === 'string' && !!v);
+  } catch { /* lista simples */ }
+  return value.split(',').map(v => v.trim()).filter(Boolean);
+}
+
+/** Status de OS que podem entrar em um boleto (já aprovadas e não canceladas). */
+const BOLETO_EXCLUDED_STATUSES = [...PENDING_QUOTE_STATUSES, 'Cancelado'];
 
 export const AttachmentController = {
   async upload(req: Request, res: Response) {
@@ -103,6 +154,9 @@ export const AttachmentController = {
       }
 
       let installments: ReturnType<typeof buildBoletoInstallments> = [];
+      let parcelLinks: { quoteId: string; valor: number }[][] = [];
+      let boletoQuotes: { id: string; numeroOrcamento: number | null }[] = [];
+      let valorBoleto: number | null = null;
       if (isBoleto) {
         if (!vencimento) {
           return res.status(400).json({ error: 'Informe a data do 1º vencimento do boleto.' });
@@ -111,14 +165,34 @@ export const AttachmentController = {
           return res.status(400).json({ error: `Informe de 1 a ${MAX_BOLETO_PARCELAS} parcelas.` });
         }
         if (lancarReceber) {
-          const saldo = await quoteReceivableBalance(quote.id, quote.total);
-          if (saldo < 0.01) {
+          // OS do boleto: a desta tela + outras OS do mesmo cliente (já aprovadas, da mesma oficina)
+          const extraIds = parseQuoteIds(req.body.boletoQuoteIds).filter(id => id !== quote.id);
+          const extras = extraIds.length ? await prisma.quote.findMany({
+            where: { id: { in: extraIds }, clientId: quote.clientId, companyId: quote.companyId, status: { notIn: BOLETO_EXCLUDED_STATUSES } },
+            select: { id: true, numeroOrcamento: true, total: true },
+          }) : [];
+          if (extras.length !== new Set(extraIds).size) {
+            return res.status(400).json({ error: 'Só é possível juntar no boleto OS aprovadas do mesmo cliente.' });
+          }
+          // Ordem de quitação: a OS desta tela e depois as demais, da mais antiga para a mais nova
+          const all = [{ id: quote.id, numeroOrcamento: quote.numeroOrcamento, total: quote.total },
+            ...extras.sort((x, y) => (x.numeroOrcamento ?? 0) - (y.numeroOrcamento ?? 0))];
+          const saldos = await quoteReceivableBalances(all);
+          const somaSaldos = Math.round(all.reduce((s, q) => s + saldos.get(q.id)!, 0) * 100) / 100;
+
+          // Valor total do boleto ('1234.56'); vazio = soma dos saldos das OS escolhidas
+          const informado = req.body.valorTotal ? Number(String(req.body.valorTotal).replace(',', '.')) : NaN;
+          valorBoleto = Number.isFinite(informado) ? Math.round(informado * 100) / 100 : somaSaldos;
+          if (!(valorBoleto > 0)) {
             return res.status(400).json({
-              error: 'Esta OS já está toda lançada em Contas a Receber. Desmarque "Lançar em Contas a Receber" para anexar só o boleto.',
+              error: somaSaldos > 0 ? 'Informe o valor total do boleto.'
+                : 'As OS escolhidas já estão todas lançadas em Contas a Receber. Informe o valor total do boleto ou desmarque "Lançar em Contas a Receber".',
               code: 'SALDO_INSUFICIENTE',
             });
           }
-          installments = buildBoletoInstallments(saldo, parcelas, vencimento);
+          installments = buildBoletoInstallments(valorBoleto, parcelas, vencimento);
+          parcelLinks = allocateBoletoInstallments(installments, all.map(q => ({ quoteId: q.id, saldo: saldos.get(q.id)! })));
+          boletoQuotes = all;
         }
       }
 
@@ -192,7 +266,7 @@ export const AttachmentController = {
         contentType: uploadResult.contentType,
         tamanho: uploadResult.size,
         // Boleto: total lançado nas parcelas (sem lançamento, fica sem valor)
-        valor: isBoleto ? (installments.length ? installments.reduce((s, p) => s + p.valor, 0) : null) : parsedValor,
+        valor: isBoleto ? valorBoleto : parsedValor,
         comentario: comentario || null,
         vencimento,
         etag: uploadResult.etag,
@@ -206,8 +280,10 @@ export const AttachmentController = {
 
           const clienteNome = quote.client?.empresa || quote.client?.nome || 'Cliente';
           const total = installments.length;
+          const osLabel = boletoQuotes.map(q => `#${q.numeroOrcamento ?? ''}`).join(', ');
           let firstId: string | null = null;
-          for (const parcela of installments) {
+          for (const [idx, parcela] of installments.entries()) {
+            const links = parcelLinks[idx] || [];
             const receivable = await tx.financialReceivable.create({
               data: {
                 companyId: quote.companyId,
@@ -215,7 +291,7 @@ export const AttachmentController = {
                 origem_tipo: 'CLIENTE',
                 origem_id: quote.clientId,
                 categoria: 'Serviços Oficina',
-                descricao: `Boleto${total > 1 ? ` - Parcela ${parcela.numero}/${total}` : ''} - OS #${quote.numeroOrcamento ?? ''} - ${clienteNome}`,
+                descricao: `Boleto${total > 1 ? ` - Parcela ${parcela.numero}/${total}` : ''} - OS ${osLabel} - ${clienteNome}`,
                 valor: parcela.valor,
                 dataEmissao: new Date(),
                 vencimento: parcela.vencimento,
@@ -228,7 +304,7 @@ export const AttachmentController = {
                 responsavel_lancamento_id: userId !== 'Sistema' ? userId : null,
                 responsavel_lancamento_nome: userName,
                 data_criacao: new Date(),
-                linkedQuotes: { create: [{ quoteId: quote.id, valorVinculado: parcela.valor }] },
+                linkedQuotes: links.length ? { create: links.map(l => ({ quoteId: l.quoteId, valorVinculado: l.valor })) } : undefined,
               },
             });
             firstId = firstId || receivable.id;
@@ -249,7 +325,7 @@ export const AttachmentController = {
           userId,
           userName,
           action: 'ANEXO_ADICIONADO',
-          description: `Anexo ${tipo} adicionado: ${file.originalname} (${uploadResult.key}). Tamanho: ${uploadResult.size} bytes.${installments.length ? ` Lançado em Contas a Receber: ${installments.length} parcela(s), total R$ ${installments.reduce((s, p) => s + p.valor, 0).toFixed(2)}, 1º vencimento ${vencimento!.toISOString().slice(0, 10)}.` : ''} IP: ${ip}`,
+          description: `Anexo ${tipo} adicionado: ${file.originalname} (${uploadResult.key}). Tamanho: ${uploadResult.size} bytes.${installments.length ? ` Lançado em Contas a Receber: ${installments.length} parcela(s), total R$ ${valorBoleto!.toFixed(2)}, OS ${boletoQuotes.map(q => `#${q.numeroOrcamento ?? ''}`).join(', ')}, 1º vencimento ${vencimento!.toISOString().slice(0, 10)}.` : ''} IP: ${ip}`,
         }
       });
 
@@ -326,6 +402,37 @@ export const AttachmentController = {
     }
   },
 
+  /**
+   * GET /quotes/:id/boleto-candidates
+   * OS do mesmo cliente que podem entrar no boleto desta OS, com o saldo ainda não
+   * lançado em Contas a Receber (a OS atual vem primeiro).
+   */
+  async boletoCandidates(req: Request, res: Response) {
+    try {
+      const quote = await prisma.quote.findFirst({
+        where: { id: req.params.id as string },
+        select: { id: true, clientId: true, companyId: true, numeroOrcamento: true, total: true, status: true, veiculoPlaca: true },
+      });
+      if (!quote) return res.status(404).json({ error: 'Orçamento não encontrado.' });
+
+      const others = await prisma.quote.findMany({
+        where: { id: { not: quote.id }, clientId: quote.clientId, companyId: quote.companyId, status: { notIn: BOLETO_EXCLUDED_STATUSES } },
+        select: { id: true, numeroOrcamento: true, total: true, status: true, veiculoPlaca: true },
+        orderBy: { numeroOrcamento: 'desc' },
+        take: 200,
+      });
+      const all = [quote, ...others];
+      const saldos = await quoteReceivableBalances(all);
+      return res.json(all
+        .map(q => ({ id: q.id, numeroOrcamento: q.numeroOrcamento, placa: q.veiculoPlaca, status: q.status, total: q.total, saldo: saldos.get(q.id)!, atual: q.id === quote.id }))
+        // Outras OS só aparecem se ainda tiverem saldo a lançar
+        .filter(q => q.atual || q.saldo > 0));
+    } catch (error: any) {
+      console.error('Erro ao listar OS para o boleto:', error);
+      return res.status(500).json({ error: 'Erro interno ao listar as OS do cliente.' });
+    }
+  },
+
   async list(req: Request, res: Response) {
     try {
       const quoteId = req.params.id as string;
@@ -335,15 +442,25 @@ export const AttachmentController = {
         return res.status(404).json({ error: 'Orçamento não encontrado.' });
       }
 
+      // Inclui boletos anexados em outra OS que também cobram esta (parcelas vinculadas a ela)
       const anexos = await prisma.anexoNF.findMany({
-        where: { quoteId },
+        where: {
+          OR: [
+            { quoteId },
+            { tipo: 'BOLETO', parcelasReceber: { some: { linkedQuotes: { some: { quoteId } } } } },
+          ],
+        },
         orderBy: { createdAt: 'desc' },
         include: {
           receivable: { select: { id: true, numeroRecebimento: true, status: true } },
           parcelasReceber: {
-            select: { id: true, numeroRecebimento: true, status: true, valor: true, vencimento: true },
+            select: {
+              id: true, numeroRecebimento: true, status: true, valor: true, vencimento: true,
+              linkedQuotes: { select: { quoteId: true, valorVinculado: true, quote: { select: { numeroOrcamento: true } } } },
+            },
             orderBy: { vencimento: 'asc' },
           },
+          quote: { select: { numeroOrcamento: true } },
         },
       });
 

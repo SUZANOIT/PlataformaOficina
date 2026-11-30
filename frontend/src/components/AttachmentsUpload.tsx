@@ -2,8 +2,27 @@ import { useState, useEffect } from 'react';
 import { Paperclip, Upload, Trash2, Download, Eye, FileText, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+interface BoletoCandidate {
+  id: string;
+  numeroOrcamento: number;
+  placa?: string | null;
+  status: string;
+  total: number;
+  saldo: number;
+  atual: boolean;
+}
+
+/** '1.234,56' ou '1234,56' ou '1234.56' -> '1234.56' (vazio se inválido). */
+const normalizeMoney = (v: string) => {
+  const s = v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v;
+  const n = Number(s);
+  return s && Number.isFinite(n) ? n.toFixed(2) : '';
+};
+
 interface AnexoNF {
   id: string;
+  quoteId: string;
+  quote?: { numeroOrcamento: number } | null;
   tipo: string;
   nomeOriginal: string;
   arquivo: string;
@@ -14,7 +33,10 @@ interface AnexoNF {
   comentario?: string | null;
   vencimento?: string | null;
   receivable?: { id: string; numeroRecebimento: number; status: string } | null;
-  parcelasReceber?: { id: string; numeroRecebimento: number; status: string; valor: number; vencimento: string }[];
+  parcelasReceber?: {
+    id: string; numeroRecebimento: number; status: string; valor: number; vencimento: string;
+    linkedQuotes?: { quoteId: string; valorVinculado: number; quote?: { numeroOrcamento: number } | null }[];
+  }[];
   usuarioUpload: string;
   createdAt: string;
   url: string;
@@ -43,6 +65,10 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
   const [comentarioBoleto, setComentarioBoleto] = useState<string>('');
   const [vencimentoBoleto, setVencimentoBoleto] = useState<string>('');
   const [lancarReceber, setLancarReceber] = useState(true);
+  // OS do mesmo cliente que podem entrar no boleto e valor total (padrão: soma dos saldos)
+  const [candidatos, setCandidatos] = useState<BoletoCandidate[]>([]);
+  const [osBoleto, setOsBoleto] = useState<string[]>([]);
+  const [valorTotalBoleto, setValorTotalBoleto] = useState<string>('');
 
   const fetchAnexos = async () => {
     try {
@@ -62,6 +88,13 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
       if (resQuote.ok) {
         setQuoteDetails(await resQuote.json());
       }
+
+      if (!readOnly) {
+        const resCand = await fetch(`/quotes/${quoteId}/boleto-candidates`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (resCand.ok) setCandidatos(await resCand.json());
+      }
     } catch (error) {
       console.error('Erro ao carregar anexos', error);
       toast.error('Erro ao carregar anexos.');
@@ -76,7 +109,7 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
     }
   }, [quoteId]);
 
-  const handleUpload = async (file: File, tipo: string, valor?: string, comentario?: string, boleto?: { vencimento: string; lancarReceber: boolean; parcelas: number }) => {
+  const handleUpload = async (file: File, tipo: string, valor?: string, comentario?: string, boleto?: { vencimento: string; lancarReceber: boolean; parcelas: number; quoteIds: string[]; valorTotal: string }) => {
     if (file.size > 20 * 1024 * 1024) {
       toast.error('O arquivo deve ter no máximo 20MB.');
       return;
@@ -102,6 +135,8 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
       formData.append('vencimento', boleto.vencimento);
       formData.append('lancarReceber', String(boleto.lancarReceber));
       formData.append('parcelas', String(boleto.parcelas));
+      formData.append('boletoQuoteIds', JSON.stringify(boleto.quoteIds));
+      if (boleto.valorTotal) formData.append('valorTotal', boleto.valorTotal);
     }
 
     try {
@@ -189,6 +224,10 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
   const nfPeca = anexos.filter(a => a.tipo === 'NF_PECA');
   const nfServico = anexos.filter(a => a.tipo === 'NF_SERVICO');
   const boletos = anexos.filter(a => a.tipo === 'BOLETO');
+  const osSelecionadas = candidatos.filter(c => c.atual || osBoleto.includes(c.id));
+  const somaSaldos = Math.round(osSelecionadas.reduce((acc, c) => acc + c.saldo, 0) * 100) / 100;
+  const outrasOs = candidatos.filter(c => !c.atual);
+  const toggleOs = (id: string) => setOsBoleto(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
   const comprovantePOS = anexos.find(a => a.tipo === 'COMPROVANTE_POS' || a.tipo === 'COMPROVANTE_CIELO');
 
   const totalPecas = quoteDetails?.items?.filter((i: any) => i.tipo === 'Peça').reduce((acc: number, i: any) => acc + i.valorTotal, 0) || 0;
@@ -207,6 +246,15 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           <span className="text-[10px] text-muted-foreground">
             {formatSize(anexo.tamanho)} • Enviado por {anexo.usuarioUpload} em {new Date(anexo.createdAt).toLocaleDateString()}
           </span>
+          {anexo.quoteId !== quoteId && anexo.quote && (
+            <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
+              Anexado na OS #{anexo.quote.numeroOrcamento} (boleto que também cobra esta OS)
+            </span>
+          )}
+          {anexo.tipo === 'BOLETO' && (() => {
+            const nums = [...new Set((anexo.parcelasReceber || []).flatMap(p => (p.linkedQuotes || []).map(l => l.quote?.numeroOrcamento)).filter((n): n is number => n != null))].sort((a, b) => a - b);
+            return nums.length > 1 ? <span className="text-xs text-muted-foreground">OS do boleto: {nums.map(n => `#${n}`).join(', ')}</span> : null;
+          })()}
           {anexo.parcelasReceber && anexo.parcelasReceber.length > 0 ? (
             <ul className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
               {anexo.parcelasReceber.map((p, i, all) => (
@@ -237,7 +285,7 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
         <a href={anexo.url} download={anexo.nomeOriginal} className="p-1.5 text-muted-foreground hover:text-foreground bg-muted hover:bg-border rounded-md transition" title="Download">
           <Download size={16} />
         </a>
-        {!readOnly && (
+        {!readOnly && anexo.quoteId === quoteId && (
           <button onClick={() => handleDelete(anexo.id)} className="p-1.5 text-rose-500 hover:text-rose-600 bg-rose-500/10 hover:bg-rose-500/20 rounded-md transition" title="Excluir">
             <Trash2 size={16} />
           </button>
@@ -444,10 +492,18 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
                     // Um arquivo por vez: cada boleto lança o saldo da OS nas parcelas escolhidas
                     const file = e.target.files?.[0];
                     if (file) {
-                      handleUpload(file, 'BOLETO', undefined, comentarioBoleto, { vencimento: vencimentoBoleto, lancarReceber, parcelas: parcelasBoleto });
+                      handleUpload(file, 'BOLETO', undefined, comentarioBoleto, {
+                        vencimento: vencimentoBoleto,
+                        lancarReceber,
+                        parcelas: parcelasBoleto,
+                        quoteIds: osSelecionadas.map(c => c.id),
+                        valorTotal: normalizeMoney(valorTotalBoleto),
+                      });
                       setComentarioBoleto('');
                       setVencimentoBoleto('');
                       setParcelasBoleto(1);
+                      setOsBoleto([]);
+                      setValorTotalBoleto('');
                     }
                     e.target.value = '';
                   }}
@@ -458,8 +514,56 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           {!readOnly && (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input type="checkbox" checked={lancarReceber} onChange={(e) => setLancarReceber(e.target.checked)} className="h-4 w-4 rounded border-border" />
-              Lançar em Contas a Receber: divide o saldo da OS ainda não lançado nas parcelas mensais, a partir do 1º vencimento
+              Lançar em Contas a Receber em parcelas mensais, a partir do 1º vencimento
             </label>
+          )}
+          {!readOnly && lancarReceber && (
+            <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3 text-sm">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">OS cobradas neste boleto</p>
+                <ul className="mt-1.5 space-y-1">
+                  {candidatos.filter(c => c.atual).map(c => (
+                    <li key={c.id} className="flex items-center gap-2">
+                      <input type="checkbox" checked disabled className="h-4 w-4" aria-label={`OS #${c.numeroOrcamento} (esta OS)`} />
+                      <span className="font-medium">OS #{c.numeroOrcamento}</span>
+                      <span className="text-muted-foreground">(esta OS){c.placa ? ` · ${c.placa}` : ''} · saldo {formatCurrency(c.saldo)}</span>
+                    </li>
+                  ))}
+                  {outrasOs.map(c => (
+                    <li key={c.id}>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="checkbox" checked={osBoleto.includes(c.id)} onChange={() => toggleOs(c.id)} className="h-4 w-4" />
+                        <span className="font-medium">OS #{c.numeroOrcamento}</span>
+                        <span className="text-muted-foreground">{c.placa ? `${c.placa} · ` : ''}saldo {formatCurrency(c.saldo)}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                {outrasOs.length === 0 && candidatos.length > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">Nenhuma outra OS deste cliente com saldo a lançar.</p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={`valor-boleto-${quoteId}`} className="text-xs font-medium text-muted-foreground">Valor total do boleto</label>
+                <div className="relative w-40">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">R$</span>
+                  <input
+                    id={`valor-boleto-${quoteId}`}
+                    type="text"
+                    inputMode="decimal"
+                    value={valorTotalBoleto}
+                    onChange={(e) => setValorTotalBoleto(e.target.value.replace(/[^0-9,.]/g, ''))}
+                    placeholder={somaSaldos.toFixed(2).replace('.', ',')}
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-background text-sm"
+                  />
+                </div>
+                <span className="text-xs text-muted-foreground">
+                  Soma dos saldos: <strong className="text-foreground">{formatCurrency(somaSaldos)}</strong>
+                  {valorTotalBoleto ? ' · ' : ' (usada se o campo ficar vazio)'}
+                  {valorTotalBoleto && <button type="button" onClick={() => setValorTotalBoleto('')} className="text-link hover:underline">usar a soma</button>}
+                </span>
+              </div>
+            </div>
           )}
           <div className="space-y-2">
             {boletos.length === 0 ? (

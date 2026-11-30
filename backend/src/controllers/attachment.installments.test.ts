@@ -58,3 +58,42 @@ t('Boleto antigo sem conta a receber usa valor e vencimento do anexo', () => {
 });
 
 console.log(`${n}/7 testes de parcelas passaram`);
+
+// ---------------- Boleto com várias OS ----------------
+import { allocateBoletoInstallments } from './attachment.controller';
+let m = 0;
+const t2 = (name: string, fn: () => void) => { fn(); m++; console.log(`✔ ${name}`); };
+const somaPorOs = (links: { quoteId: string; valor: number }[][]) => links.flat().reduce<Record<string, number>>((acc, l) => {
+  acc[l.quoteId] = Math.round(((acc[l.quoteId] || 0) + l.valor) * 100) / 100; return acc;
+}, {});
+
+t2('Duas OS em 3 parcelas: parcelas quitam as OS em ordem, centavos exatos', () => {
+  const parcelas = buildBoletoInstallments(1500, 3, d('2026-12-10')); // 500 x 3
+  const links = allocateBoletoInstallments(parcelas, [{ quoteId: 'A', saldo: 700 }, { quoteId: 'B', saldo: 800 }]);
+  assert.deepStrictEqual(links, [
+    [{ quoteId: 'A', valor: 500 }],
+    [{ quoteId: 'A', valor: 200 }, { quoteId: 'B', valor: 300 }],
+    [{ quoteId: 'B', valor: 500 }],
+  ]);
+});
+
+t2('Boleto menor que a soma: nenhuma OS passa do saldo', () => {
+  const parcelas = buildBoletoInstallments(1000, 3, d('2026-12-10'));
+  const links = allocateBoletoInstallments(parcelas, [{ quoteId: 'A', saldo: 700 }, { quoteId: 'B', saldo: 800 }]);
+  assert.deepStrictEqual(somaPorOs(links), { A: 700, B: 300 });
+  links.forEach((l, i) => assert.ok(Math.round(l.reduce((s, x) => s + x.valor, 0) * 100) <= Math.round(parcelas[i].valor * 100)));
+});
+
+t2('Boleto maior que a soma (juros): excedente fica sem vínculo com OS', () => {
+  const parcelas = buildBoletoInstallments(1100, 2, d('2026-12-10'));
+  const links = allocateBoletoInstallments(parcelas, [{ quoteId: 'A', saldo: 333.33 }, { quoteId: 'B', saldo: 666.67 }]);
+  assert.deepStrictEqual(somaPorOs(links), { A: 333.33, B: 666.67 });
+  assert.strictEqual(Math.round(links[1].reduce((s, x) => s + x.valor, 0) * 100), 45000);
+});
+
+t2('OS sem saldo não recebe vínculo', () => {
+  const links = allocateBoletoInstallments(buildBoletoInstallments(100, 1, d('2026-12-10')), [{ quoteId: 'A', saldo: 0 }, { quoteId: 'B', saldo: 100 }]);
+  assert.deepStrictEqual(links, [[{ quoteId: 'B', valor: 100 }]]);
+});
+
+console.log(`${m}/4 testes de boleto com várias OS passaram`);
