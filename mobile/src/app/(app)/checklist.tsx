@@ -1,13 +1,13 @@
 import * as Crypto from 'expo-crypto';
-import { router, Stack } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { api, ApiError, type ItemChecklist, type ModeloChecklist, type RespostaValor } from '../../api';
+import { api, ApiError, type Combustivel, type CondicaoGeral, type ItemChecklist, type ModeloChecklist, type RespostaValor, type TipoChecklist } from '../../api';
 import {
-  GRAVIDADE_ROTULO, itemPendente, MIN_DESCRICAO, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type Rascunho,
+  chegadaPendente, COMBUSTIVEL_ROTULO, CONDICAO_ROTULO, GRAVIDADE_ROTULO, itemPendente, MIN_DESCRICAO, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type Rascunho,
 } from '../../lib/checklist';
-import { formatarKm } from '../../lib/km';
+import { formatarKm, lerKm } from '../../lib/km';
 import { apagarRascunho, lerRascunho, salvarRascunho } from '../../lib/rascunhoStore';
 import { useSelecao } from '../../selecao/SelecaoProvider';
 import { Aviso, Botao, Carregando, Cartao, estilos, Tela } from '../../ui/componentes';
@@ -19,11 +19,12 @@ const OPCOES: { valor: RespostaValor; rotulo: string; cor: string; fundo: string
   { valor: 'NA', rotulo: 'N/A', cor: cores.textoSuave, fundo: cores.bordaSuave },
 ];
 
-function ItemCartao({ item, resposta, onResponder, onDescrever, destacar }: {
+/** Cartão de um item. Memorizado: digitar em um item não redesenha os outros. */
+const ItemCartao = memo(function ItemCartao({ item, resposta, onResponder, onDescrever, destacar }: {
   item: ItemChecklist;
   resposta?: Rascunho['respostas'][string];
-  onResponder: (v: RespostaValor) => void;
-  onDescrever: (texto: string) => void;
+  onResponder: (itemId: string, v: RespostaValor) => void;
+  onDescrever: (itemId: string, texto: string) => void;
   destacar: boolean;
 }) {
   const naoOk = resposta?.resposta === 'NAO_OK';
@@ -49,7 +50,7 @@ function ItemCartao({ item, resposta, onResponder, onDescrever, destacar }: {
               accessibilityRole="radio"
               accessibilityState={{ checked: marcado }}
               accessibilityLabel={o.valor === 'NA' ? 'Não se aplica' : o.rotulo}
-              onPress={() => onResponder(o.valor)}
+              onPress={() => onResponder(item.id, o.valor)}
               style={({ pressed }) => ({
                 flex: 1, minHeight: 56, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
                 borderWidth: 2, borderColor: marcado ? o.cor : cores.borda,
@@ -66,7 +67,7 @@ function ItemCartao({ item, resposta, onResponder, onDescrever, destacar }: {
           <Text style={estilos.rotulo}>Descreva o problema</Text>
           <TextInput
             value={resposta?.observacao || ''}
-            onChangeText={onDescrever}
+            onChangeText={t => onDescrever(item.id, t)}
             placeholder="Ex.: pneu dianteiro esquerdo careca"
             placeholderTextColor={cores.textoSuave}
             multiline
@@ -82,19 +83,49 @@ function ItemCartao({ item, resposta, onResponder, onDescrever, destacar }: {
       ) : null}
     </View>
   );
+});
+
+/** Opções grandes lado a lado (combustível, condição geral). */
+function Opcoes<T extends string>({ rotulo, opcoes, valor, onEscolher }: { rotulo: string; opcoes: Record<T, string>; valor?: T; onEscolher: (v: T) => void }) {
+  return (
+    <View style={{ gap: espaco.xs }}>
+      <Text style={estilos.rotulo}>{rotulo}</Text>
+      <View style={{ flexDirection: 'row', gap: espaco.xs }} accessibilityRole="radiogroup" accessibilityLabel={rotulo}>
+        {(Object.keys(opcoes) as T[]).map(k => {
+          const marcado = valor === k;
+          return (
+            <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: marcado }} accessibilityLabel={opcoes[k]} onPress={() => onEscolher(k)}
+              style={({ pressed }) => ({
+                flex: 1, minHeight: 56, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 2,
+                borderColor: marcado ? cores.marcaTexto : cores.borda, backgroundColor: marcado ? '#FFE8CC' : pressed ? cores.bordaSuave : cores.superficie,
+              })}>
+              <Text style={{ fontSize: fonte.normal, fontWeight: '900', color: cores.texto }}>{opcoes[k]}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
 }
 
 export default function Checklist() {
-  const { dono, selecao, atualizarVeiculo } = useSelecao();
+  const params = useLocalSearchParams<{ tipo?: string }>();
+  const tipo: TipoChecklist = params.tipo === 'RETORNO' ? 'RETORNO' : 'PRE_VIAGEM';
+  const retorno = tipo === 'RETORNO';
+  const { dono, selecao, atualizarVeiculo, escolher } = useSelecao();
+  const [kmSaida, setKmSaida] = useState(0);
+  const [kmTexto, setKmTexto] = useState('');
   const [modelo, setModelo] = useState<ModeloChecklist | null>(null);
   const [rascunho, setRascunho] = useState<Rascunho | null>(null);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
-  const [passo, setPasso] = useState(0); // índice da categoria; categorias.length = resumo
+  // índice da categoria; -1 = dados de chegada (retorno); categorias.length = resumo
+  const [passo, setPasso] = useState(tipo === 'RETORNO' ? -1 : 0);
   const [destacar, setDestacar] = useState(false);
   const [declaracao, setDeclaracao] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<{ tipo: 'erro' | 'alerta'; texto: string; corrigirKm?: boolean } | null>(null);
   const rolagem = useRef<ScrollViewInstance>(null);
+  const navigation = useNavigation();
 
   const vehicleId = selecao?.veiculo.id;
   const km = selecao?.km;
@@ -105,11 +136,20 @@ export default function Checklist() {
     let ativo = true;
     (async () => {
       try {
-        const m = await api.modeloChecklist();
-        const salvo = await lerRascunho(dono, vehicleId);
-        let r = salvo ? reconciliar(salvo, m) : novoRascunho(Crypto.randomUUID(), vehicleId, km, m);
-        if (r.km !== km) r = { ...r, km }; // KM corrigido na tela de quilometragem
+        // Retorno: precisa de uma viagem aberta (saída aprovada ainda sem retorno)
+        let saidaKm = 0;
+        if (tipo === 'RETORNO') {
+          const v = await api.veiculo(vehicleId);
+          if (!v.viagemAberta) throw new ApiError(409, 'Não há viagem aberta para este caminhão. Faça o checklist pré-viagem antes de sair.');
+          saidaKm = v.viagemAberta.kmSaida;
+        }
+        const m = await api.modeloChecklist(tipo);
+        const salvo = await lerRascunho(dono, vehicleId, tipo);
+        let r = salvo ? reconciliar(salvo, m) : novoRascunho(Crypto.randomUUID(), vehicleId, tipo === 'RETORNO' ? 0 : km, m);
+        if (tipo === 'PRE_VIAGEM' && r.km !== km) r = { ...r, km }; // KM corrigido na tela de quilometragem
         if (!ativo) return;
+        setKmSaida(saidaKm);
+        setKmTexto(r.tipo === 'RETORNO' && r.km ? String(r.km) : '');
         setModelo(m);
         setRascunho(r);
         if (salvo && salvo.modeloVersao !== m.versao) setAviso({ tipo: 'alerta', texto: 'A oficina atualizou o checklist. Suas respostas foram mantidas; responda os itens novos.' });
@@ -118,16 +158,37 @@ export default function Checklist() {
       }
     })();
     return () => { ativo = false; };
-  }, [dono, vehicleId, km]);
+  }, [dono, vehicleId, km, tipo]);
+
+  // Título do cabeçalho: atualizado só quando muda (setOptions a cada render sobrecarrega a thread de interface)
+  const titulo = modelo && passo >= modelo.categorias.length ? 'Revisar e enviar' : retorno ? 'Checklist de retorno' : 'Checklist pré-viagem';
+  useEffect(() => { navigation.setOptions({ title: titulo }); }, [navigation, titulo]);
 
   const atualizar = useCallback((fn: (r: Rascunho) => Rascunho) => {
-    setRascunho(atual => {
-      if (!atual) return atual;
-      const novo = fn(atual);
-      if (dono) salvarRascunho(dono, novo);
-      return novo;
-    });
+    setRascunho(atual => (atual ? fn(atual) : atual));
+  }, []);
+
+  // Rascunho gravado no aparelho com um pequeno atraso (não a cada tecla); ao sair da tela, grava o que faltar
+  const aGravar = useRef<Rascunho | null>(null);
+  const enviado = useRef(false);
+  useEffect(() => {
+    if (!rascunho || !dono || enviado.current) return;
+    aGravar.current = rascunho;
+    const t = setTimeout(() => { salvarRascunho(dono, rascunho); aGravar.current = null; }, 400);
+    return () => clearTimeout(t);
+  }, [rascunho, dono]);
+  useEffect(() => () => {
+    if (dono && aGravar.current && !enviado.current) salvarRascunho(dono, aGravar.current);
   }, [dono]);
+
+  const responder = useCallback((itemId: string, v: RespostaValor) => atualizar(r => ({
+    ...r,
+    respostas: { ...r.respostas, [itemId]: { ...r.respostas[itemId], resposta: v, respondidoEm: new Date().toISOString() } },
+  })), [atualizar]);
+  const descrever = useCallback((itemId: string, texto: string) => atualizar(r => ({
+    ...r,
+    respostas: { ...r.respostas, [itemId]: { ...r.respostas[itemId], observacao: texto } },
+  })), [atualizar]);
 
   const irPara = (p: number) => {
     setPasso(p);
@@ -144,21 +205,20 @@ export default function Checklist() {
   if (!modelo || !rascunho) return <Carregando texto="Abrindo o checklist…" />;
 
   const categorias = modelo.categorias;
+  const naChegada = passo < 0;
   const noResumo = passo >= categorias.length;
   const prog = progresso(modelo, rascunho);
-  const cat = categorias[Math.min(passo, categorias.length - 1)];
+  const cat = categorias[Math.min(Math.max(passo, 0), categorias.length - 1)];
+  const faltaChegada = chegadaPendente(rascunho, kmSaida);
   const pendentesCat = cat.itens.filter(it => itemPendente(rascunho.respostas[it.id]));
 
-  const responder = (it: ItemChecklist, v: RespostaValor) => atualizar(r => ({
-    ...r,
-    respostas: { ...r.respostas, [it.id]: { ...r.respostas[it.id], resposta: v, respondidoEm: new Date().toISOString() } },
-  }));
-  const descrever = (it: ItemChecklist, texto: string) => atualizar(r => ({
-    ...r,
-    respostas: { ...r.respostas, [it.id]: { ...r.respostas[it.id], observacao: texto } },
-  }));
 
   const avancar = () => {
+    if (naChegada) {
+      if (faltaChegada) { setDestacar(true); return; }
+      irPara(0);
+      return;
+    }
     if (pendentesCat.length) { setDestacar(true); rolagem.current?.scrollTo({ y: 0, animated: true }); return; }
     irPara(passo + 1);
   };
@@ -168,8 +228,14 @@ export default function Checklist() {
     setAviso(null);
     try {
       const r = await api.enviarInspecao(montarEnvio(modelo, rascunho));
-      if (dono) await apagarRascunho(dono, rascunho.vehicleId);
-      if (r.veiculoAtual) await atualizarVeiculo(r.veiculoAtual);
+      enviado.current = true; // nada mais grava o rascunho depois do envio
+      aGravar.current = null;
+      if (dono) await apagarRascunho(dono, rascunho.vehicleId, rascunho.tipo);
+      if (r.veiculoAtual) {
+        // Retorno: o KM de chegada passa a ser o KM do caminhão no aparelho
+        if (retorno) await escolher(r.veiculoAtual, rascunho.km);
+        else await atualizarVeiculo(r.veiculoAtual);
+      }
       router.replace({ pathname: '/inspecoes/[id]', params: { id: r.id, novo: '1' } });
     } catch (e) {
       if (e instanceof ApiError && e.code === 'MODELO_DESATUALIZADO' && e.data?.modelo) {
@@ -194,11 +260,10 @@ export default function Checklist() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: cores.fundo }} edges={['bottom', 'left', 'right']}>
-      <Stack.Screen options={{ title: noResumo ? 'Revisar e enviar' : 'Checklist pré-viagem' }} />
       {/* Progresso */}
       <View style={{ backgroundColor: cores.superficie, paddingHorizontal: espaco.md, paddingVertical: espaco.sm, gap: 6, borderBottomWidth: 1, borderColor: cores.bordaSuave }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: fonte.normal, fontWeight: '900', color: cores.texto }}>{selecao.veiculo.placa} · {formatarKm(rascunho.km)}</Text>
+          <Text style={{ fontSize: fonte.normal, fontWeight: '900', color: cores.texto }}>{selecao.veiculo.placa}{rascunho.km ? ` · ${formatarKm(rascunho.km)}` : ''}</Text>
           <Text style={{ fontSize: fonte.normal, fontWeight: '700', color: cores.textoSuave }} accessibilityLabel={`${prog.feitos} de ${prog.total} itens respondidos`}>{prog.feitos}/{prog.total}</Text>
         </View>
         <View style={{ height: 8, borderRadius: 4, backgroundColor: cores.bordaSuave, overflow: 'hidden' }}>
@@ -214,7 +279,35 @@ export default function Checklist() {
           </View>
         ) : null}
 
-        {!noResumo ? (
+        {naChegada ? (
+          <>
+            <Text style={estilos.titulo} accessibilityRole="header">Chegada</Text>
+            <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>Encerramento da viagem. Saída com {formatarKm(kmSaida)}.</Text>
+            <View style={{ gap: espaco.xs }}>
+              <Text style={estilos.rotulo}>Quilometragem de chegada (km)</Text>
+              <TextInput
+                value={kmTexto}
+                onChangeText={t => {
+                  const limpo = t.replace(/\D/g, '').slice(0, 7);
+                  setKmTexto(limpo);
+                  atualizar(r => ({ ...r, km: lerKm(limpo) || 0 }));
+                }}
+                keyboardType="number-pad"
+                placeholder={String(kmSaida)}
+                placeholderTextColor={cores.textoSuave}
+                accessibilityLabel="Quilometragem de chegada"
+                style={estilos.campo}
+              />
+              {rascunho.km >= kmSaida && rascunho.km > 0 ? (
+                <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>Rodados na viagem: {formatarKm(rascunho.km - kmSaida)}</Text>
+              ) : null}
+            </View>
+            <Opcoes<Combustivel> rotulo="Combustível" opcoes={COMBUSTIVEL_ROTULO} valor={rascunho.combustivel} onEscolher={v => atualizar(r => ({ ...r, combustivel: v }))} />
+            <Opcoes<CondicaoGeral> rotulo="Condição geral do caminhão" opcoes={CONDICAO_ROTULO} valor={rascunho.condicaoGeral} onEscolher={v => atualizar(r => ({ ...r, condicaoGeral: v }))} />
+            {destacar && faltaChegada ? <Aviso tipo="alerta">{faltaChegada}</Aviso> : null}
+            <Botao titulo="CONTINUAR" onPress={avancar} />
+          </>
+        ) : !noResumo ? (
           <>
             <Text style={estilos.titulo} accessibilityRole="header">{cat.codigo}. {cat.nome}</Text>
             <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>Categoria {passo + 1} de {categorias.length}. Responda cada item olhando o caminhão.</Text>
@@ -223,13 +316,27 @@ export default function Checklist() {
             ) : null}
             {cat.itens.map(it => (
               <ItemCartao key={it.id} item={it} resposta={rascunho.respostas[it.id]} destacar={destacar}
-                onResponder={v => responder(it, v)} onDescrever={t => descrever(it, t)} />
+                onResponder={responder} onDescrever={descrever} />
             ))}
             <Botao titulo={passo === categorias.length - 1 ? 'REVISAR E ENVIAR' : 'PRÓXIMA CATEGORIA'} onPress={avancar} />
-            {passo > 0 ? <Botao variante="texto" titulo="Categoria anterior" onPress={() => irPara(passo - 1)} /> : null}
+            {passo > 0 || retorno ? <Botao variante="texto" titulo={passo > 0 ? 'Categoria anterior' : 'Dados de chegada'} onPress={() => irPara(passo - 1)} /> : null}
           </>
         ) : (
           <>
+            {retorno ? (
+              <Cartao style={faltaChegada ? { borderColor: cores.alerta, borderWidth: 2 } : undefined}>
+                <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.texto }}>Chegada</Text>
+                <Text style={{ fontSize: fonte.normal, color: cores.texto }}>
+                  {rascunho.km ? `${formatarKm(rascunho.km)} · rodados ${formatarKm(Math.max(rascunho.km - kmSaida, 0))}` : 'KM não informado'}
+                </Text>
+                <Text style={{ fontSize: fonte.normal, color: cores.texto }}>
+                  Combustível: {rascunho.combustivel ? COMBUSTIVEL_ROTULO[rascunho.combustivel] : '—'} · Condição: {rascunho.condicaoGeral ? CONDICAO_ROTULO[rascunho.condicaoGeral] : '—'}
+                </Text>
+                {faltaChegada ? <Text style={{ fontSize: fonte.normal, color: cores.alerta, fontWeight: '700' }}>{faltaChegada}</Text> : null}
+                <Botao variante="secundario" titulo="Alterar dados de chegada" onPress={() => irPara(-1)} />
+              </Cartao>
+            ) : null}
+
             {pend.length ? (
               <Cartao style={{ borderColor: cores.alerta, borderWidth: 2 }}>
                 <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.alerta }}>Faltam {pend.length} item(ns)</Text>
@@ -255,7 +362,9 @@ export default function Checklist() {
                     ? 'Nenhum problema marcado.'
                     : `${r.naoOk.length} problema(s) não impeditivo(s) serão informados à oficina.`}
               </Text>
-              <Text style={{ fontSize: fonte.pequena, color: cores.textoSuave }}>O resultado final é confirmado pelo sistema após o envio.</Text>
+              <Text style={{ fontSize: fonte.pequena, color: cores.textoSuave }}>
+                {retorno ? 'O sistema compara com o checklist de saída e aponta as avarias novas. ' : ''}O resultado final é confirmado pelo sistema após o envio.
+              </Text>
             </Cartao>
 
             {r.naoOk.length ? (
@@ -300,8 +409,8 @@ export default function Checklist() {
               </Text>
             </Pressable>
 
-            <Botao titulo="ENVIAR CHECKLIST" carregando={enviando} desabilitado={!declaracao || pend.length > 0} onPress={enviar}
-              subtitulo={pend.length ? 'Responda todos os itens' : !declaracao ? 'Confirme a declaração' : undefined} />
+            <Botao titulo="ENVIAR CHECKLIST" carregando={enviando} desabilitado={!declaracao || pend.length > 0 || !!faltaChegada} onPress={enviar}
+              subtitulo={faltaChegada ? 'Informe os dados de chegada' : pend.length ? 'Responda todos os itens' : !declaracao ? 'Confirme a declaração' : undefined} />
             <Botao variante="texto" titulo="Voltar aos itens" onPress={() => irPara(categorias.length - 1)} />
           </>
         )}

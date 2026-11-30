@@ -6,11 +6,11 @@ import { mascararCpf } from './cpf';
 import { registrarAuditoria } from './appMotorista.auditoria';
 import { AppError, DriverScope, getDriverScope, handleAppError } from './appMotorista.scope';
 import { buscarVeiculoAutorizado, veiculoView } from './appMotorista.veiculos';
-import { avaliarInspecao, hashConteudo, modeloParaApp, obterModelo, STATUS_DESCRICAO } from '../checklist/checklist.service';
-import { CATEGORIAS, TIPOS_CHECKLIST } from '../checklist/checklist.padrao';
+import { avaliarInspecao, chaveItem, hashConteudo, modeloParaApp, obterModelo, STATUS_DESCRICAO } from '../checklist/checklist.service';
+import { CATEGORIAS, COMBUSTIVEIS, CONDICOES_GERAIS, TIPOS_CHECKLIST } from '../checklist/checklist.padrao';
 
 /**
- * Inspeções do App Motorista (Fase 5: checklist pré-viagem).
+ * Inspeções do App Motorista (Fase 5: pré-viagem; Fase 6: retorno).
  *   GET  /app-motorista/checklist/modelo?tipo=PRE_VIAGEM
  *   POST /app-motorista/inspecoes            envio da inspeção finalizada (idempotente pelo id do aparelho)
  *   GET  /app-motorista/inspecoes            histórico do usuário (?vehicleId=)
@@ -31,6 +31,9 @@ const inspecaoSchema = z.object({
   iniciadaEm: z.coerce.date(),
   finalizadaEm: z.coerce.date(),
   observacoes: z.string().trim().max(2000).nullish(),
+  // Checklist de retorno
+  combustivel: z.enum(COMBUSTIVEIS).nullish(),
+  condicaoGeral: z.enum(CONDICOES_GERAIS).nullish(),
   declaracaoAceita: z.literal(true, { message: 'Confirme a declaração para enviar a inspeção.' }),
   respostas: z.array(z.object({
     itemId: z.string().min(1).max(64),
@@ -61,6 +64,8 @@ async function autorDaInspecao(scope: DriverScope) {
 const detalheInclude = {
   respostas: { orderBy: [{ categoria: 'asc' }, { ordem: 'asc' }] },
   vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
+  inspecaoSaida: { select: { id: true, km: true, finalizadaEm: true, autorNome: true, status: true } },
+  retorno: { select: { id: true, km: true, finalizadaEm: true, status: true } },
 } satisfies Prisma.InspecaoInclude;
 
 type InspecaoDetalhe = Prisma.InspecaoGetPayload<{ include: typeof detalheInclude }>;
@@ -83,9 +88,17 @@ function inspecaoView(i: InspecaoDetalhe) {
     totalImpeditivos: i.totalImpeditivos,
     observacoes: i.observacoes,
     conteudoHash: i.conteudoHash,
+    // Retorno: dados da chegada e comparação com a saída
+    combustivel: i.combustivel,
+    condicaoGeral: i.condicaoGeral,
+    totalNovasAvarias: i.totalNovasAvarias,
+    saida: i.inspecaoSaida ? { ...i.inspecaoSaida, autor: i.inspecaoSaida.autorNome } : null,
+    kmRodados: i.inspecaoSaida ? i.km - i.inspecaoSaida.km : null,
+    retorno: i.retorno,
     respostas: i.respostas.map(r => ({
       itemId: r.itemId, categoria: r.categoria, categoriaNome: CATEGORIAS[r.categoria] || r.categoria, descricao: r.descricao,
       gravidade: r.gravidade, impeditivo: r.impeditivo, resposta: r.resposta, observacao: r.observacao,
+      novaAvaria: r.novaAvaria, respostaSaida: r.respostaSaida,
     })),
   };
 }
@@ -140,6 +153,28 @@ export const AppMotoristaInspecoesController = {
         throw new AppError(422, `A quilometragem não pode ser menor que a última registrada (${veiculo.kmAtual.toLocaleString('pt-BR')} km).`, 'KM_MENOR');
       }
 
+      // Retorno: encerra a viagem aberta do caminhão (última saída sem retorno)
+      let saida: { id: string; km: number; respostas: { descricao: string; resposta: string }[] } | null = null;
+      if (body.tipo === 'RETORNO') {
+        if (!body.combustivel || !body.condicaoGeral) {
+          throw new AppError(422, 'Informe o nível de combustível e a condição geral do caminhão.', 'DADOS_CHEGADA');
+        }
+        const ultimaSaida = await basePrisma.inspecao.findFirst({
+          where: { vehicleId: veiculo.id, clientId: scope.clientId!, tipo: 'PRE_VIAGEM' },
+          orderBy: { recebidaEm: 'desc' },
+          select: { id: true, km: true, status: true, retorno: { select: { id: true } }, respostas: { select: { descricao: true, resposta: true } } },
+        });
+        if (!ultimaSaida || ultimaSaida.retorno || ultimaSaida.status === 'REPROVADO') {
+          throw new AppError(409, 'Não há viagem aberta para este caminhão. O checklist de retorno é feito depois de um checklist pré-viagem aprovado.', 'SEM_VIAGEM_ABERTA');
+        }
+        if (body.km < ultimaSaida.km) {
+          throw new AppError(422, `A quilometragem de chegada não pode ser menor que a de saída (${ultimaSaida.km.toLocaleString('pt-BR')} km).`, 'KM_MENOR');
+        }
+        saida = ultimaSaida;
+      } else if (body.combustivel || body.condicaoGeral) {
+        throw new AppError(400, 'Combustível e condição geral são do checklist de retorno.', 'CAMPO_INVALIDO');
+      }
+
       // Todas as perguntas ativas respondidas, uma vez cada, com as regras do item
       const itens = new Map(modelo.itens.filter(it => it.ativo).map(it => [it.id, it]));
       const vistos = new Set<string>();
@@ -158,14 +193,20 @@ export const AppMotoristaInspecoesController = {
         throw new AppError(422, `Faltam ${faltando.length} item(ns) sem resposta: ${faltando.slice(0, 5).map(it => it.descricao).join(', ')}${faltando.length > 5 ? '…' : ''}.`, 'RESPOSTAS_INCOMPLETAS');
       }
 
+      // Comparação saída × retorno pelo nome do item: NÃO OK agora e não NÃO OK na saída = avaria nova
+      const naSaida = new Map((saida?.respostas || []).map(r => [chaveItem(r.descricao), r.resposta]));
       const respostas = body.respostas.map(r => {
         const it = itens.get(r.itemId)!;
+        const respostaSaida = saida ? naSaida.get(chaveItem(it.descricao)) ?? null : null;
         return {
           itemId: it.id, categoria: it.categoria, ordem: it.ordem, descricao: it.descricao, gravidade: it.gravidade,
           impeditivo: it.impeditivo, resposta: r.resposta, observacao: r.resposta === 'OK' ? null : r.observacao || null,
           respondidoEm: r.respondidoEm || null,
+          respostaSaida,
+          novaAvaria: !!saida && r.resposta === 'NAO_OK' && respostaSaida !== 'NAO_OK',
         };
       });
+      const totalNovasAvarias = respostas.filter(r => r.novaAvaria).length;
       const resultado = avaliarInspecao(respostas);
       const autor = await autorDaInspecao(scope);
       const conteudoHash = hashConteudo({
@@ -174,6 +215,7 @@ export const AppMotoristaInspecoesController = {
         autor: { tipo: scope.tipo, id: scope.driverId || scope.userId, nome: autor.nome, cpf: autor.cpf },
         iniciadaEm: body.iniciadaEm.toISOString(), finalizadaEm: body.finalizadaEm.toISOString(),
         observacoes: body.observacoes || null, declaracaoAceita: true,
+        inspecaoSaidaId: saida?.id || null, combustivel: body.combustivel || null, condicaoGeral: body.condicaoGeral || null,
         respostas: [...respostas].sort((a, b) => a.itemId.localeCompare(b.itemId)).map(r => ({ itemId: r.itemId, descricao: r.descricao, resposta: r.resposta, observacao: r.observacao })),
       });
       const dispositivo = scope.tipo === 'MOTORISTA'
@@ -191,6 +233,8 @@ export const AppMotoristaInspecoesController = {
               modeloId: modelo.id, modeloVersao: modelo.versao, km: body.km, observacoes: body.observacoes || null,
               iniciadaEm: body.iniciadaEm, finalizadaEm: body.finalizadaEm, declaracaoAceita: true, conteudoHash,
               dispositivo: dispositivo || null, totalNaoOk: resultado.totalNaoOk, totalImpeditivos: resultado.totalImpeditivos,
+              inspecaoSaidaId: saida?.id || null, combustivel: body.combustivel || null, condicaoGeral: body.condicaoGeral || null,
+              totalNovasAvarias,
               respostas: { create: respostas },
             },
             include: detalheInclude,
@@ -202,6 +246,7 @@ export const AppMotoristaInspecoesController = {
               data: naoOk.map(r => ({
                 companyId: scope.companyId, clientId: scope.clientId!, vehicleId: veiculo.id, inspecaoId: insp.id, respostaId: r.id,
                 categoria: r.categoria, item: r.descricao, observacao: r.observacao, gravidade: r.gravidade, impeditiva: r.impeditivo,
+                novaAvaria: r.novaAvaria,
               })),
             });
           }
@@ -210,7 +255,7 @@ export const AppMotoristaInspecoesController = {
             const atualizado = await tx.vehicle.updateMany({ where: { id: veiculo.id, kmAtual: { lt: body.km } }, data: { kmAtual: body.km } });
             if (atualizado.count > 0) {
               await tx.vehicleEvent.create({
-                data: { veiculoId: veiculo.id, tipo: 'KM', data: new Date(), km: body.km, descricao: `KM informado no checklist pré-viagem por ${autor.nome}` },
+                data: { veiculoId: veiculo.id, tipo: 'KM', data: new Date(), km: body.km, descricao: `KM informado no checklist ${body.tipo === 'RETORNO' ? 'de retorno' : 'pré-viagem'} por ${autor.nome}` },
               });
             }
           }
@@ -219,6 +264,10 @@ export const AppMotoristaInspecoesController = {
       } catch (error) {
         // Mesmo id enviado em paralelo: a outra requisição gravou primeiro
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          // Outro retorno encerrou a mesma viagem ao mesmo tempo
+          if (String(error.meta?.target || '').includes('inspecao_saida_id')) {
+            throw new AppError(409, 'Esta viagem já foi encerrada por outro checklist de retorno.', 'SEM_VIAGEM_ABERTA');
+          }
           const gravada = await basePrisma.inspecao.findFirst({ where: { id: body.id, ...doAutor(scope) }, include: detalheInclude });
           if (gravada) return res.status(200).json(await respostaComVeiculo(scope, gravada, true));
           throw new AppError(409, 'Identificador de inspeção já utilizado.', 'ID_EM_USO');
@@ -229,7 +278,7 @@ export const AppMotoristaInspecoesController = {
       await registrarAuditoria(req, {
         driverId: scope.driverId, userId: scope.userId, companyId: scope.companyId, clientId: scope.clientId,
         acao: 'APP_INSPECAO_ENVIADA', resultado: 'SUCESSO',
-        detalhes: `Inspeção ${criada.id} · ${veiculo.placa} · ${resultado.status} · ip ${ipDe(req) || '-'}`,
+        detalhes: `${body.tipo} ${criada.id} · ${veiculo.placa} · ${resultado.status}${saida ? ` · ${totalNovasAvarias} avaria(s) nova(s)` : ''} · ip ${ipDe(req) || '-'}`,
       });
       return res.status(201).json(await respostaComVeiculo(scope, criada, false));
     } catch (error) {
@@ -249,7 +298,7 @@ export const AppMotoristaInspecoesController = {
         take: limite,
         select: {
           id: true, tipo: true, status: true, motivo: true, km: true, finalizadaEm: true, recebidaEm: true,
-          totalNaoOk: true, totalImpeditivos: true, vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
+          totalNaoOk: true, totalImpeditivos: true, totalNovasAvarias: true, vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
         },
       });
       return res.json({

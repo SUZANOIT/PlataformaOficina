@@ -18,7 +18,7 @@ export async function obterModelo(companyId: string, tipo: TipoChecklist) {
   if (existente) return existente;
   try {
     return await basePrisma.checklistModelo.create({
-      data: { companyId, tipo, itens: { create: itensPadrao() } },
+      data: { companyId, tipo, itens: { create: itensPadrao(tipo) } },
       include: { itens: itensOrdenados },
     });
   } catch (error) {
@@ -90,6 +90,10 @@ export function avaliarInspecao(respostas: RespostaAvaliada[], politica = POLITI
   return { status: 'APROVADO' as const, motivo: null, totalNaoOk: 0, totalImpeditivos: 0 };
 }
 
+/** Nome do item normalizado (sem acentos, maiúsculas ou espaços extras) para comparar saída × retorno. */
+export const chaveItem = (descricao: string) =>
+  descricao.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
 /** JSON com chaves ordenadas: o mesmo conteúdo sempre gera o mesmo hash. */
 function jsonCanonico(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(jsonCanonico).join(',')}]`;
@@ -115,11 +119,14 @@ export const STATUS_DESCRICAO: Record<string, string> = {
 export const situacaoSelect = {
   status: true,
   ocorrencias: { where: { status: 'ABERTA', impeditiva: true }, select: { id: true } },
+  // As duas últimas inspeções (saída e retorno se alternam: a última saída está entre elas)
   inspecoes: {
-    where: { tipo: 'PRE_VIAGEM' },
     orderBy: { recebidaEm: 'desc' },
-    take: 1,
-    select: { id: true, status: true, recebidaEm: true, finalizadaEm: true, autorNome: true },
+    take: 2,
+    select: {
+      id: true, tipo: true, status: true, km: true, recebidaEm: true, finalizadaEm: true, autorNome: true,
+      retorno: { select: { id: true } },
+    },
   },
 } satisfies Prisma.VehicleSelect;
 
@@ -130,23 +137,28 @@ type VeiculoSituacao = Prisma.VehicleGetPayload<{ select: typeof situacaoSelect 
  * falha impeditiva aberta bloqueia, mesmo que um checklist mais novo esteja OK.
  */
 export function situacaoVeiculo(v: VeiculoSituacao, agora = new Date(), politica = POLITICA_PADRAO) {
-  const ultima = v.inspecoes[0] || null;
-  const validoAte = ultima ? new Date(ultima.recebidaEm.getTime() + politica.validadeHoras * 3600_000) : null;
-  const ultimoChecklist = ultima ? {
-    id: ultima.id, status: ultima.status, descricao: STATUS_DESCRICAO[ultima.status] || ultima.status,
-    finalizadaEm: ultima.finalizadaEm, recebidaEm: ultima.recebidaEm, autor: ultima.autorNome,
+  const recente = v.inspecoes[0] || null;
+  const ultima = v.inspecoes.find(i => i.tipo === 'PRE_VIAGEM') || null; // última saída
+  // Viagem aberta: saída aprovada (ou aguardando avaliação) ainda sem checklist de retorno
+  const aberta = ultima && !ultima.retorno && ultima.status !== 'REPROVADO' ? ultima : null;
+  const validoAte = aberta ? new Date(aberta.recebidaEm.getTime() + politica.validadeHoras * 3600_000) : null;
+  const ultimoChecklist = recente ? {
+    id: recente.id, tipo: recente.tipo, status: recente.status, descricao: STATUS_DESCRICAO[recente.status] || recente.status,
+    finalizadaEm: recente.finalizadaEm, recebidaEm: recente.recebidaEm, autor: recente.autorNome,
   } : null;
+  const viagemAberta = aberta ? { inspecaoSaidaId: aberta.id, kmSaida: aberta.km, saidaEm: aberta.finalizadaEm, autor: aberta.autorNome } : null;
 
   let situacao: { codigo: string; descricao: string };
   if (v.ocorrencias.length > 0) situacao = { codigo: 'BLOQUEADO', descricao: 'Bloqueado: falha impeditiva' };
   else if (v.status === 'EM_MANUTENCAO') situacao = { codigo: 'EM_MANUTENCAO', descricao: 'Em manutenção' };
-  else if (ultima?.status === 'AGUARDANDO_AVALIACAO') situacao = { codigo: 'AGUARDANDO_AVALIACAO', descricao: 'Aguardando avaliação' };
-  else if (ultima?.status === 'APROVADO' && validoAte! > agora) situacao = { codigo: 'LIBERADO', descricao: 'Liberado' };
+  else if (aberta?.status === 'AGUARDANDO_AVALIACAO') situacao = { codigo: 'AGUARDANDO_AVALIACAO', descricao: 'Aguardando avaliação' };
+  else if (aberta?.status === 'APROVADO' && validoAte! > agora) situacao = { codigo: 'LIBERADO', descricao: 'Liberado' };
   else situacao = { codigo: 'DISPONIVEL', descricao: 'Disponível' };
 
   return {
     situacao,
     ultimoChecklist,
+    viagemAberta,
     // Viagem liberada: checklist aprovado dentro da validade e nenhuma falha impeditiva aberta
     liberadoParaViagem: situacao.codigo === 'LIBERADO',
     liberadoAte: situacao.codigo === 'LIBERADO' ? validoAte : null,

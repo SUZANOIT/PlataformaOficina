@@ -6,7 +6,7 @@
 
 export type Gravidade = 'CRITICA' | 'ALTA' | 'MEDIA' | 'BAIXA';
 export const GRAVIDADES: Gravidade[] = ['CRITICA', 'ALTA', 'MEDIA', 'BAIXA'];
-export const TIPOS_CHECKLIST = ['PRE_VIAGEM'] as const;
+export const TIPOS_CHECKLIST = ['PRE_VIAGEM', 'RETORNO'] as const;
 export type TipoChecklist = (typeof TIPOS_CHECKLIST)[number];
 
 export const CATEGORIAS: Record<string, string> = {
@@ -62,9 +62,34 @@ export const CHECKLIST_PADRAO: Record<string, ItemPadrao[]> = {
   ],
 };
 
+/**
+ * Checklist de retorno (encerramento da viagem): pneus, avarias, problemas
+ * mecânicos e implemento. Itens com o mesmo nome do pré-viagem são comparados
+ * automaticamente com a inspeção de saída para identificar avarias novas.
+ */
+export const CHECKLIST_RETORNO_PADRAO: Record<string, ItemPadrao[]> = {
+  A: [
+    i('Pneus', 'CRITICA'), i('Rodas', 'ALTA'), n('Avarias na lataria e cabine', 'MEDIA'), n('Para-brisa', 'ALTA'),
+    i('Retrovisores', 'ALTA'), i('Faróis', 'ALTA'), n('Lanternas', 'MEDIA'), n('Para-choques', 'MEDIA'), i('Vazamentos', 'CRITICA'),
+  ],
+  B: [
+    i('Problemas mecânicos (motor e câmbio)', 'ALTA'), i('Freios', 'CRITICA'), i('Direção', 'CRITICA'), i('Sistema pneumático', 'CRITICA'),
+  ],
+  D: [n('Painel', 'MEDIA'), i('Luzes de advertência', 'ALTA')],
+  F: [
+    n('Carroceria', 'ALTA', { permiteNa: true }), i('Portas e travas', 'ALTA', { permiteNa: true }), i('Engate', 'CRITICA', { permiteNa: true }),
+    i('Quinta roda', 'CRITICA', { permiteNa: true }), i('Conexões pneumáticas', 'CRITICA', { permiteNa: true }),
+    i('Conexões elétricas', 'ALTA', { permiteNa: true }),
+  ],
+};
+
+export const COMBUSTIVEIS = ['RESERVA', 'UM_QUARTO', 'METADE', 'TRES_QUARTOS', 'CHEIO'] as const;
+export const CONDICOES_GERAIS = ['BOA', 'REGULAR', 'RUIM'] as const;
+
 /** Itens prontos para gravar no modelo (ordem sequencial dentro de cada categoria). */
-export function itensPadrao() {
-  return Object.entries(CHECKLIST_PADRAO).flatMap(([categoria, itens]) => itens.map((it, idx) => ({
+export function itensPadrao(tipo: TipoChecklist = 'PRE_VIAGEM') {
+  const base = tipo === 'RETORNO' ? CHECKLIST_RETORNO_PADRAO : CHECKLIST_PADRAO;
+  return Object.entries(base).flatMap(([categoria, itens]) => itens.map((it, idx) => ({
     categoria,
     ordem: idx + 1,
     descricao: it.descricao,

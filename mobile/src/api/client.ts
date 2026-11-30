@@ -1,4 +1,4 @@
-import type { ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ModeloChecklist, Motorista, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
+import type { ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ModeloChecklist, Motorista, TipoChecklist, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
 import { sessaoDeTokens, type TokenStore } from '../auth/tokenStore';
 
 /** Erro padronizado da API (status 0 = sem conexão / tempo esgotado). */
@@ -177,8 +177,8 @@ export class ApiClient {
   }
 
   // ------------------------------------------------------------ checklist
-  modeloChecklist() {
-    return this.autenticado<ModeloChecklist>('GET', '/app-motorista/checklist/modelo?tipo=PRE_VIAGEM');
+  modeloChecklist(tipo: TipoChecklist = 'PRE_VIAGEM') {
+    return this.autenticado<ModeloChecklist>('GET', `/app-motorista/checklist/modelo?tipo=${tipo}`);
   }
 
   /** Envia a inspeção finalizada. É idempotente pelo id: reenviar devolve o mesmo resultado. */

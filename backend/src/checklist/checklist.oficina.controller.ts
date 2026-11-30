@@ -105,11 +105,11 @@ export const ChecklistOficinaController = {
         orderBy: [{ impeditiva: 'desc' }, { createdAt: 'desc' }],
         take: 200,
         select: {
-          id: true, categoria: true, item: true, observacao: true, gravidade: true, impeditiva: true, status: true,
+          id: true, categoria: true, item: true, observacao: true, gravidade: true, impeditiva: true, novaAvaria: true, status: true,
           resolucao: true, resolvidaEm: true, createdAt: true,
           vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
           client: { select: { id: true, nome: true, empresa: true } },
-          inspecao: { select: { id: true, autorNome: true, finalizadaEm: true, km: true } },
+          inspecao: { select: { id: true, tipo: true, autorNome: true, finalizadaEm: true, km: true } },
         },
       });
       return res.json({

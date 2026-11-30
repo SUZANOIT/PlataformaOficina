@@ -45,10 +45,10 @@ export default function Historico() {
               <Text style={{ fontSize: fonte.grande, fontWeight: '900', color: cores.texto }}>{i.veiculo.placa}</Text>
               <SeloStatus status={i.status} descricao={i.statusDescricao} />
             </View>
-            <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>{dataHora(i.finalizadaEm)} · {formatarKm(i.km)}</Text>
+            <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>{i.tipo === 'RETORNO' ? 'Retorno' : 'Pré-viagem'} · {dataHora(i.finalizadaEm)} · {formatarKm(i.km)}</Text>
             {i.totalNaoOk ? (
               <Text style={{ fontSize: fonte.normal, color: i.totalImpeditivos ? cores.erro : cores.alerta, fontWeight: '700' }}>
-                {i.totalNaoOk} NÃO OK{i.totalImpeditivos ? ` · ${i.totalImpeditivos} impeditivo(s)` : ''}
+                {i.totalNaoOk} NÃO OK{i.totalImpeditivos ? ` · ${i.totalImpeditivos} impeditivo(s)` : ''}{i.totalNovasAvarias ? ` · ${i.totalNovasAvarias} avaria(s) nova(s)` : ''}
               </Text>
             ) : null}
           </Pressable>

@@ -1,5 +1,5 @@
 import type { ModeloChecklist } from '../api/types';
-import { montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type Rascunho } from '../lib/checklist';
+import { chegadaPendente, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type Rascunho } from '../lib/checklist';
 
 const item = (id: string, extra: Partial<ModeloChecklist['categorias'][0]['itens'][0]> = {}) => ({
   id, descricao: id, gravidade: 'MEDIA' as const, impeditivo: false, fotoObrigatoria: true, permiteNa: false, ...extra,
@@ -68,5 +68,32 @@ describe('checklist no aparelho', () => {
     expect(x.modeloVersao).toBe(2);
     expect(Object.keys(x.respostas)).toEqual(['Pneus']);
     expect(x.id).toBe('u');
+  });
+
+  it('retorno: exige KM de chegada (não menor que a saída), combustível e condição geral', () => {
+    const m = { ...modelo, tipo: 'RETORNO' as const };
+    let r = novoRascunho('u', 'v1', 0, m, agora);
+    expect(r.tipo).toBe('RETORNO');
+    expect(chegadaPendente(r, 1000)).toMatch(/quilometragem de chegada/i);
+    r = { ...r, km: 900 };
+    expect(chegadaPendente(r, 1000)).toMatch(/menor que a de saída/);
+    r = { ...r, km: 1650 };
+    expect(chegadaPendente(r, 1000)).toMatch(/combustível/);
+    r = { ...r, combustivel: 'METADE' };
+    expect(chegadaPendente(r, 1000)).toMatch(/condição geral/);
+    r = { ...r, condicaoGeral: 'BOA' };
+    expect(chegadaPendente(r, 1000)).toBeNull();
+    expect(chegadaPendente(novoRascunho('p', 'v1', 0, modelo, agora), 1000)).toBeNull();
+  });
+
+  it('envio do retorno leva tipo, KM de chegada, combustível e condição; pré-viagem não', () => {
+    const m = { ...modelo, tipo: 'RETORNO' as const };
+    let r: Rascunho = { ...novoRascunho('u', 'v1', 1650, m, agora), combustivel: 'METADE', condicaoGeral: 'REGULAR' };
+    r = responder(responder(responder(r, 'Pneus', 'OK'), 'Estepe', 'OK'), 'Extintor', 'NA');
+    expect(montarEnvio(m, r, agora)).toMatchObject({ tipo: 'RETORNO', km: 1650, combustivel: 'METADE', condicaoGeral: 'REGULAR' });
+    const pre = responder(responder(responder(novoRascunho('p', 'v1', 1000, modelo, agora), 'Pneus', 'OK'), 'Estepe', 'OK'), 'Extintor', 'NA');
+    const e = montarEnvio(modelo, pre, agora);
+    expect(e.tipo).toBe('PRE_VIAGEM');
+    expect('combustivel' in e).toBe(false);
   });
 });

@@ -129,8 +129,10 @@ export default function Inicio() {
         <Liberacao veiculo={veiculo} />
 
         <Botao titulo="NOVO CHECKLIST" subtitulo={podeChecklist ? 'Pré-viagem' : 'Sem caminhão vinculado'} desabilitado={!podeChecklist} onPress={() => router.push('/checklist')} />
-        {/* Checklist de retorno: Fase 6. Ocorrências: Fase 9 */}
-        <Botao variante="secundario" titulo="CHECKLIST DE RETORNO" subtitulo="Disponível na próxima versão do app" desabilitado onPress={() => undefined} />
+        {/* Retorno: só com viagem aberta (saída aprovada sem retorno). Ocorrências: Fase 9 */}
+        <Botao variante="secundario" titulo="CHECKLIST DE RETORNO"
+          subtitulo={veiculo.viagemAberta ? `Saída ${dataHora(veiculo.viagemAberta.saidaEm)} · ${formatarKm(veiculo.viagemAberta.kmSaida)}` : 'Sem viagem aberta'}
+          desabilitado={!veiculo.viagemAberta} onPress={() => router.push({ pathname: '/checklist', params: { tipo: 'RETORNO' } })} />
         <View style={{ flexDirection: 'row', gap: espaco.md }}>
           <Botao style={{ flex: 1 }} variante="secundario" titulo="HISTÓRICO" subtitulo="Meus checklists" onPress={() => router.push('/inspecoes')} />
           <Botao style={{ flex: 1 }} variante="secundario" titulo="OCORRÊNCIAS" subtitulo="Em breve" desabilitado onPress={() => undefined} />

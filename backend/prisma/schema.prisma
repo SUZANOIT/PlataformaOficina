@@ -2448,6 +2448,13 @@ model Inspecao {
   dispositivo      String?
   totalNaoOk       Int                @default(0) @map("total_nao_ok")
   totalImpeditivos Int                @default(0) @map("total_impeditivos")
+  // Checklist de retorno: inspeção de saída que ele encerra (uma volta por saída)
+  inspecaoSaidaId  String?            @unique @map("inspecao_saida_id")
+  inspecaoSaida    Inspecao?          @relation("SaidaRetorno", fields: [inspecaoSaidaId], references: [id], onDelete: SetNull)
+  retorno          Inspecao?          @relation("SaidaRetorno")
+  combustivel      String? // RESERVA, UM_QUARTO, METADE, TRES_QUARTOS, CHEIO
+  condicaoGeral    String?            @map("condicao_geral") // BOA, REGULAR, RUIM
+  totalNovasAvarias Int               @default(0) @map("total_novas_avarias")
   respostas        InspecaoResposta[]
   ocorrencias      Ocorrencia[]
 
@@ -2472,6 +2479,10 @@ model InspecaoResposta {
   resposta    String // OK, NAO_OK, NA
   observacao  String?     @db.Text
   respondidoEm DateTime?  @map("respondido_em")
+  // Retorno: NÃO OK em item que estava OK na saída (ou não foi avaliado nela)
+  novaAvaria  Boolean     @default(false) @map("nova_avaria")
+  // Retorno: resposta do mesmo item na inspeção de saída
+  respostaSaida String?   @map("resposta_saida")
   ocorrencia  Ocorrencia?
 
   @@unique([inspecaoId, itemId])
@@ -2496,6 +2507,7 @@ model Ocorrencia {
   observacao   String?          @db.Text
   gravidade    String
   impeditiva   Boolean
+  novaAvaria   Boolean          @default(false) @map("nova_avaria")
   status       String           @default("ABERTA") // ABERTA, RESOLVIDA
   resolucao    String?          @db.Text
   resolvidaEm  DateTime?        @map("resolvida_em")

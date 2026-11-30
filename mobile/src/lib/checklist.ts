@@ -1,4 +1,4 @@
-import type { EnvioInspecao, ItemChecklist, ModeloChecklist, RespostaValor } from '../api/types';
+import type { Combustivel, CondicaoGeral, EnvioInspecao, ItemChecklist, ModeloChecklist, RespostaValor, TipoChecklist } from '../api/types';
 
 /**
  * Regras do checklist no aparelho. O servidor valida e decide o resultado;
@@ -13,8 +13,12 @@ export interface RespostaRascunho {
 
 export interface Rascunho {
   id: string; // UUID gerado no aparelho (idempotência do envio)
+  tipo: TipoChecklist;
   vehicleId: string;
+  /** Pré-viagem: KM informado ao escolher o caminhão. Retorno: KM de chegada (0 = não informado) */
   km: number;
+  combustivel?: Combustivel;
+  condicaoGeral?: CondicaoGeral;
   modeloId: string;
   modeloVersao: number;
   iniciadaEm: string;
@@ -25,8 +29,21 @@ export interface Rascunho {
 export const MIN_DESCRICAO = 3;
 
 export function novoRascunho(id: string, vehicleId: string, km: number, modelo: ModeloChecklist, agora = new Date()): Rascunho {
-  return { id, vehicleId, km, modeloId: modelo.modeloId, modeloVersao: modelo.versao, iniciadaEm: agora.toISOString(), respostas: {} };
+  return { id, tipo: modelo.tipo, vehicleId, km, modeloId: modelo.modeloId, modeloVersao: modelo.versao, iniciadaEm: agora.toISOString(), respostas: {} };
 }
+
+/** Retorno: dados de chegada que faltam (KM, combustível, condição geral). */
+export function chegadaPendente(r: Rascunho, kmSaida: number): string | null {
+  if (r.tipo !== 'RETORNO') return null;
+  if (!r.km) return 'Informe a quilometragem de chegada.';
+  if (r.km < kmSaida) return `A quilometragem de chegada não pode ser menor que a de saída (${kmSaida.toLocaleString('pt-BR')} km).`;
+  if (!r.combustivel) return 'Informe o nível de combustível.';
+  if (!r.condicaoGeral) return 'Informe a condição geral do caminhão.';
+  return null;
+}
+
+export const COMBUSTIVEL_ROTULO: Record<Combustivel, string> = { RESERVA: 'Reserva', UM_QUARTO: '1/4', METADE: '1/2', TRES_QUARTOS: '3/4', CHEIO: 'Cheio' };
+export const CONDICAO_ROTULO: Record<CondicaoGeral, string> = { BOA: 'Boa', REGULAR: 'Regular', RUIM: 'Ruim' };
 
 export const itensDoModelo = (modelo: ModeloChecklist): ItemChecklist[] => modelo.categorias.flatMap(c => c.itens);
 
@@ -73,7 +90,7 @@ export function reconciliar(rascunho: Rascunho, modelo: ModeloChecklist): Rascun
 export function montarEnvio(modelo: ModeloChecklist, rascunho: Rascunho, agora = new Date()): EnvioInspecao {
   return {
     id: rascunho.id,
-    tipo: 'PRE_VIAGEM',
+    tipo: rascunho.tipo,
     vehicleId: rascunho.vehicleId,
     km: rascunho.km,
     modeloId: modelo.modeloId,
@@ -81,6 +98,7 @@ export function montarEnvio(modelo: ModeloChecklist, rascunho: Rascunho, agora =
     iniciadaEm: rascunho.iniciadaEm,
     finalizadaEm: agora.toISOString(),
     observacoes: rascunho.observacoes?.trim() || null,
+    ...(rascunho.tipo === 'RETORNO' ? { combustivel: rascunho.combustivel || null, condicaoGeral: rascunho.condicaoGeral || null } : {}),
     declaracaoAceita: true,
     respostas: itensDoModelo(modelo).map(it => {
       const r = rascunho.respostas[it.id];

@@ -38,10 +38,11 @@ interface Ocorrencia {
   observacao: string | null;
   gravidade: Gravidade;
   impeditiva: boolean;
+  novaAvaria: boolean;
   createdAt: string;
   vehicle: { placa: string; marca: string; modelo: string };
   client: { nome: string };
-  inspecao: { autorNome: string; km: number };
+  inspecao: { autorNome: string; km: number; tipo: 'PRE_VIAGEM' | 'RETORNO' };
 }
 
 const GRAVIDADES: { valor: Gravidade; rotulo: string; tom: string }[] = [
@@ -61,27 +62,27 @@ const btnPrimary = 'inline-flex items-center justify-center gap-2 rounded-xl px-
 const btnSecondary = 'inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold border border-border bg-background hover:bg-muted transition disabled:opacity-50';
 
 export function ChecklistApp() {
-  const [aba, setAba] = useState<'itens' | 'falhas'>('itens');
+  const [aba, setAba] = useState<'PRE_VIAGEM' | 'RETORNO' | 'falhas'>('PRE_VIAGEM');
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><ClipboardCheck className="text-primary" /> App Motorista: checklist</h1>
-        <p className="text-sm text-muted-foreground mt-1">Itens do checklist pré-viagem e falhas encontradas pelos motoristas.</p>
+        <p className="text-sm text-muted-foreground mt-1">Itens dos checklists de saída (pré-viagem) e de retorno, e falhas encontradas pelos motoristas.</p>
       </div>
       <div role="tablist" className="inline-flex rounded-xl border border-border bg-card p-1">
-        {([['itens', 'Itens do checklist'], ['falhas', 'Falhas abertas']] as const).map(([id, rotulo]) => (
+        {([['PRE_VIAGEM', 'Pré-viagem'], ['RETORNO', 'Retorno'], ['falhas', 'Falhas abertas']] as const).map(([id, rotulo]) => (
           <button key={id} role="tab" aria-selected={aba === id} onClick={() => setAba(id)}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${aba === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
             {rotulo}
           </button>
         ))}
       </div>
-      {aba === 'itens' ? <ItensChecklist /> : <FalhasAbertas />}
+      {aba === 'falhas' ? <FalhasAbertas /> : <ItensChecklist key={aba} tipo={aba} />}
     </div>
   );
 }
 
-function ItensChecklist() {
+function ItensChecklist({ tipo }: { tipo: 'PRE_VIAGEM' | 'RETORNO' }) {
   const [modelo, setModelo] = useState<Modelo | null>(null);
   const [itens, setItens] = useState<Item[]>([]);
   const [alterado, setAlterado] = useState(false);
@@ -94,8 +95,8 @@ function ItensChecklist() {
   }, []);
 
   useEffect(() => {
-    api.get('/checklist-app/modelo').then(r => aplicar(r.data)).catch(err => handleApiError(err, 'Não foi possível carregar o checklist.'));
-  }, [aplicar]);
+    api.get('/checklist-app/modelo', { params: { tipo } }).then(r => aplicar(r.data)).catch(err => handleApiError(err, 'Não foi possível carregar o checklist.'));
+  }, [aplicar, tipo]);
 
   const porCategoria = useMemo(() => {
     const m: Record<string, Item[]> = {};
@@ -120,6 +121,7 @@ function ItensChecklist() {
     setSalvando(true);
     try {
       const r = await api.put('/checklist-app/modelo', {
+        tipo,
         versao: modelo.versao,
         itens: itens.map(it => ({
           id: it.id, categoria: it.categoria, descricao: it.descricao.trim(), gravidade: it.gravidade,
@@ -145,13 +147,16 @@ function ItensChecklist() {
         <div className="text-sm">
           <p className="font-semibold text-foreground">Versão {modelo.versao} · {itens.length} itens · {impeditivos} impeditivos</p>
           <p className="text-muted-foreground">Item <strong>impeditivo</strong> marcado como NÃO OK reprova a inspeção e bloqueia o caminhão até a falha ser resolvida.</p>
+          {tipo === 'RETORNO' && (
+            <p className="text-muted-foreground mt-1">No retorno, itens com o <strong>mesmo nome</strong> do pré-viagem são comparados com a saída: NÃO OK que estava OK na saída aparece como <strong>avaria nova</strong>.</p>
+          )}
         </div>
         <button type="button" className={btnPrimary} disabled={!alterado || salvando} onClick={salvar}>
           {salvando ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Salvar alterações
         </button>
       </div>
 
-      {Object.entries(modelo.categorias).map(([codigo, nome]) => (
+      {Object.entries(modelo.categorias).filter(([codigo]) => tipo === 'PRE_VIAGEM' || (porCategoria[codigo] || []).length > 0 || ['A', 'B', 'D', 'F'].includes(codigo)).map(([codigo, nome]) => (
         <section key={codigo} className="rounded-2xl border border-border bg-card overflow-hidden">
           <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
             <h2 className="font-bold text-foreground">{codigo}. {nome}</h2>
@@ -263,11 +268,12 @@ function FalhasAbertas() {
               </p>
               {o.observacao && <p className="text-sm">“{o.observacao}”</p>}
               <p className="text-xs text-muted-foreground">
-                {o.inspecao.autorNome} · {new Date(o.createdAt).toLocaleString('pt-BR')} · {o.inspecao.km.toLocaleString('pt-BR')} km
+                {o.inspecao.tipo === 'RETORNO' ? 'Retorno' : 'Pré-viagem'} · {o.inspecao.autorNome} · {new Date(o.createdAt).toLocaleString('pt-BR')} · {o.inspecao.km.toLocaleString('pt-BR')} km
               </p>
             </div>
             <div className="flex items-center gap-2">
               <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${tomGravidade(o.gravidade)}`}>{rotuloGravidade(o.gravidade)}</span>
+              {o.novaAvaria && <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-violet-500/15 text-violet-700">Avaria nova na viagem</span>}
               {o.impeditiva && <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold bg-rose-600 text-white">Caminhão bloqueado</span>}
             </div>
           </div>
