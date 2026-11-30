@@ -4,7 +4,41 @@ import { toast } from 'sonner';
 import { apiErrorMessage, portalGestorApi } from '../../services/portalGestor';
 import { Card, EmptyState, Field, Loadable, Modal, PageHeader, StatusBadge, Table, btnDanger, btnPrimary, btnSecondary, formatDate, inputClass, useLoad } from './ui';
 
-const EMPTY = { nome: '', cpf: '', cnh: '', categoriaCnh: '', validadeCnh: '', telefone: '', email: '', vehicleId: '', status: 'ATIVO', observacoes: '' };
+const EMPTY = { nome: '', cpf: '', cnh: '', categoriaCnh: '', validadeCnh: '', telefone: '', email: '', vehicleIds: [] as string[], status: 'ATIVO', observacoes: '' };
+
+const placas = (d: any) => (d.veiculos || []).map((v: any) => v.placa).join(', ');
+
+/** Seleção de um ou mais caminhões autorizados para o motorista. */
+function VeiculosSelect({ vehicles, value, onChange }: { vehicles: any[]; value: string[]; onChange: (ids: string[]) => void }) {
+  const [busca, setBusca] = useState('');
+  const termo = busca.trim().toLowerCase();
+  const lista = termo ? vehicles.filter(v => `${v.placa} ${v.marca} ${v.modelo} ${v.frota || ''} ${v.prefixo || ''}`.toLowerCase().includes(termo)) : vehicles;
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter(x => x !== id) : [...value, id]);
+  if (vehicles.length === 0) return <p className="text-sm text-muted-foreground">Nenhum veículo cadastrado para a empresa.</p>;
+  return (
+    <div className="rounded-md border border-border">
+      {vehicles.length > 6 && (
+        <div className="border-b border-border p-2">
+          <input className={inputClass} value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar por placa, modelo ou frota" aria-label="Buscar caminhão" />
+        </div>
+      )}
+      <ul className="max-h-48 divide-y divide-border overflow-y-auto">
+        {lista.map(v => (
+          <li key={v.id}>
+            <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted/40">
+              <input type="checkbox" className="h-4 w-4 accent-primary" checked={value.includes(v.id)} onChange={() => toggle(v.id)} />
+              <span className="font-medium tabular-nums">{v.placa}</span>
+              <span className="truncate text-muted-foreground">{v.marca} {v.modelo}{v.prefixo || v.frota ? ` · Frota ${v.prefixo || v.frota}` : ''}</span>
+              {v.status && v.status !== 'ATIVO' && <span className="ml-auto"><StatusBadge status={v.status} /></span>}
+            </label>
+          </li>
+        ))}
+        {lista.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">Nenhum caminhão encontrado.</li>}
+      </ul>
+      <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">{value.length} selecionado(s) · o motorista só verá estes caminhões no aplicativo</p>
+    </div>
+  );
+}
 
 const formatCpf = (v?: string | null) => {
   const d = (v || '').replace(/\D/g, '');
@@ -78,6 +112,12 @@ function AcessoAppModal({ driver, onClose, onChanged }: { driver: any; onClose: 
             <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${info.tone}`}>{info.label}</span>
           </div>
 
+          {(driver.veiculos || []).length === 0 && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+              Este motorista não tem caminhão vinculado. Ele conseguirá entrar no aplicativo, mas não poderá fazer checklist até você vincular um caminhão em <strong>Editar</strong>.
+            </p>
+          )}
+
           {senha && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
               <p className="font-medium">Senha provisória</p>
@@ -136,7 +176,7 @@ export function PortalMotoristas() {
     setForm(d ? {
       ...EMPTY, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v ?? ''])),
       validadeCnh: d.validadeCnh ? String(d.validadeCnh).slice(0, 10) : '',
-      vehicleId: d.vehicleId || '',
+      vehicleIds: d.vehicleIds || [],
     } : EMPTY);
   };
 
@@ -146,7 +186,7 @@ export function PortalMotoristas() {
     const payload = {
       nome: form.nome, cpf: form.cpf, cnh: form.cnh || null, categoriaCnh: form.categoriaCnh || null,
       validadeCnh: form.validadeCnh || null, telefone: form.telefone || null, email: form.email || '',
-      vehicleId: form.vehicleId || null, status: form.status, observacoes: form.observacoes || null,
+      vehicleIds: form.vehicleIds, status: form.status, observacoes: form.observacoes || null,
     };
     try {
       if (editing?.id) await portalGestorApi.atualizarMotorista(editing.id, payload);
@@ -182,7 +222,7 @@ export function PortalMotoristas() {
       <Card>
         <Loadable state={state}>
           {(rows: any[]) => rows.length === 0 ? <EmptyState message="Nenhum motorista cadastrado." /> : (
-            <Table head={['Nome', 'CPF', 'CNH', 'Validade CNH', 'Veículo', 'Contato', 'Status', 'App', '']}>
+            <Table head={['Nome', 'CPF', 'CNH', 'Validade CNH', 'Caminhões', 'Contato', 'Status', 'App', '']}>
               {rows.map(d => {
                 const vencendo = d.validadeCnh && new Date(d.validadeCnh).getTime() <= in30;
                 return (
@@ -191,7 +231,9 @@ export function PortalMotoristas() {
                     <td className="px-4 py-2.5 tabular-nums">{formatCpf(d.cpf)}</td>
                     <td className="px-4 py-2.5">{d.cnh || '—'}{d.categoriaCnh ? ` (${d.categoriaCnh})` : ''}</td>
                     <td className={`px-4 py-2.5 ${vencendo ? 'font-medium text-rose-600' : ''}`}>{formatDate(d.validadeCnh)}</td>
-                    <td className="px-4 py-2.5">{d.vehicle ? `${d.vehicle.placa} · ${d.vehicle.modelo}` : '—'}</td>
+                    <td className="max-w-[14rem] truncate px-4 py-2.5 tabular-nums" title={placas(d)}>
+                      {placas(d) || <span className="font-medium text-amber-700 dark:text-amber-300">Nenhum</span>}
+                    </td>
                     <td className="px-4 py-2.5">{d.telefone || d.email || '—'}</td>
                     <td className="px-4 py-2.5"><StatusBadge status={d.status} /></td>
                     <td className="px-4 py-2.5">
@@ -224,18 +266,16 @@ export function PortalMotoristas() {
             <Field label="Categoria"><input maxLength={5} className={inputClass} value={form.categoriaCnh} onChange={e => setForm({ ...form, categoriaCnh: e.target.value.toUpperCase() })} placeholder="Ex.: D" /></Field>
             <Field label="Validade da CNH"><input type="date" className={inputClass} value={form.validadeCnh} onChange={set('validadeCnh')} /></Field>
             <Field label="E-mail"><input type="email" className={inputClass} value={form.email} onChange={set('email')} /></Field>
-            <Field label="Veículo vinculado">
-              <select className={inputClass} value={form.vehicleId} onChange={set('vehicleId')}>
-                <option value="">Nenhum</option>
-                {vehicles.map(v => <option key={v.id} value={v.id}>{v.placa} — {v.marca} {v.modelo}</option>)}
-              </select>
-            </Field>
             <Field label="Status">
               <select className={inputClass} value={form.status} onChange={set('status')}>
                 <option value="ATIVO">Ativo</option>
                 <option value="INATIVO">Inativo</option>
               </select>
             </Field>
+            <fieldset className="space-y-1.5 sm:col-span-2">
+              <legend className="text-sm font-medium text-foreground">Caminhões autorizados</legend>
+              <VeiculosSelect vehicles={vehicles} value={form.vehicleIds} onChange={vehicleIds => setForm({ ...form, vehicleIds })} />
+            </fieldset>
             <div className="sm:col-span-2"><Field label="Observações"><textarea rows={2} className={`${inputClass} h-auto py-2`} value={form.observacoes} onChange={set('observacoes')} /></Field></div>
           </form>
         </Modal>

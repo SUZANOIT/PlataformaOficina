@@ -522,6 +522,7 @@ model Vehicle {
   events           VehicleEvent[]
   quotes           Quote[]
   fleetDrivers     FleetDriver[]
+  motoristasVinculados FleetDriverVehicle[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -660,12 +661,30 @@ model FleetDriver {
   // App Motorista (acesso por CPF)
   credencial  FleetDriverCredential?
   sessoes     FleetDriverSession[]
+  // Caminhões autorizados (N:N). O campo vehicleId acima é legado: guarda o
+  // primeiro vínculo para as telas antigas e não deve ser usado em código novo.
+  veiculosVinculados FleetDriverVehicle[]
 
   @@unique([clientId, cpf])
   @@index([companyId])
   @@index([clientId])
   @@index([vehicleId])
   @@map("fleet_drivers")
+}
+
+// Vínculo motorista ↔ caminhão (administrado pelo gestor no Portal do Gestor)
+model FleetDriverVehicle {
+  driverId    String      @map("driver_id")
+  driver      FleetDriver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  vehicleId   String      @map("vehicle_id")
+  vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  // Usuário (gestor) que criou o vínculo
+  createdById String?     @map("created_by")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@id([driverId, vehicleId])
+  @@index([vehicleId])
+  @@map("fleet_driver_vehicles")
 }
 
 // App Motorista: credencial de acesso do motorista (separada de fleet_drivers
