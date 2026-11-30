@@ -164,12 +164,28 @@ export function PortalOrdensServico() {
   );
 }
 
-// ---------------- Documentos ----------------
+// ---------------- Nota Fiscal ----------------
+const NF_SERVICO = ['NF_SERVICO'];
+const NF_PECA = ['NF_PECA'];
+/** Boletos ficam no menu Financeiro. */
+const FORA_DA_TELA = ['BOLETO'];
+
+interface PortalDoc {
+  id: string;
+  origem: 'OS' | 'FINANCEIRO';
+  nome: string;
+  tipo: string;
+  data: string;
+  referencia: string;
+  placa?: string | null;
+  downloadPath: string;
+}
+
 export function PortalDocumentos() {
-  const state = useLoad(() => portalGestorApi.documentos());
+  const state = useLoad(() => portalGestorApi.documentos() as Promise<PortalDoc[]>);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const baixar = async (doc: any) => {
+  const baixar = async (doc: PortalDoc) => {
     setBusy(doc.id);
     try {
       const { url } = await portalGestorApi.download(doc.downloadPath);
@@ -181,30 +197,57 @@ export function PortalDocumentos() {
     }
   };
 
+  const lista = (docs: PortalDoc[], vazio: string, comTipo = false) => docs.length === 0 ? <EmptyState message={vazio} /> : (
+    <Table head={['Arquivo', 'OS', 'Veículo', 'Data', '']}>
+      {docs.map(d => (
+        <tr key={`${d.origem}-${d.id}`}>
+          <td className="px-4 py-2.5 font-medium break-all">
+            {d.nome}
+            {comTipo && <span className="block text-xs text-muted-foreground">{d.tipo}</span>}
+          </td>
+          <td className="px-4 py-2.5 whitespace-nowrap">{d.referencia}</td>
+          <td className="px-4 py-2.5">{d.placa || '—'}</td>
+          <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(d.data)}</td>
+          <td className="px-4 py-2.5 text-right">
+            <button type="button" disabled={busy === d.id} onClick={() => baixar(d)} className="inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline disabled:opacity-50">
+              <Download size={14} /> {busy === d.id ? 'Abrindo…' : 'Baixar'}
+            </button>
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+
   return (
     <>
-      <PageHeader title="Documentos" description="Notas fiscais, comprovantes e boletos disponibilizados pela oficina para a sua empresa." />
-      <Card>
-        <Loadable state={state}>
-          {(docs: any[]) => docs.length === 0 ? <EmptyState message="Nenhum documento disponível." /> : (
-            <Table head={['Documento', 'Referência', 'Veículo', 'Data', '']}>
-              {docs.map(d => (
-                <tr key={`${d.origem}-${d.id}`}>
-                  <td className="px-4 py-2.5 font-medium">{d.nome}<span className="block text-xs text-muted-foreground">{d.tipo}</span></td>
-                  <td className="px-4 py-2.5">{d.referencia}</td>
-                  <td className="px-4 py-2.5">{d.placa || '—'}</td>
-                  <td className="px-4 py-2.5">{formatDate(d.data)}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <button type="button" disabled={busy === d.id} onClick={() => baixar(d)} className="inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline disabled:opacity-50">
-                      <Download size={14} /> {busy === d.id ? 'Abrindo…' : 'Baixar'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          )}
-        </Loadable>
-      </Card>
+      <PageHeader title="Nota Fiscal" description="Notas fiscais de serviço e de peça emitidas pela oficina para a sua empresa." />
+      <Loadable state={state}>
+        {(docs) => {
+          const servico = docs.filter(d => d.origem === 'OS' && NF_SERVICO.includes(d.tipo));
+          const peca = docs.filter(d => d.origem === 'OS' && NF_PECA.includes(d.tipo));
+          const outros = docs.filter(d => !servico.includes(d) && !peca.includes(d) && !FORA_DA_TELA.includes(d.tipo));
+          return (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                <section aria-labelledby="nf-servico" className="space-y-2">
+                  <h2 id="nf-servico" className="text-base font-semibold text-foreground">Notas Fiscais de Serviço <span className="text-sm font-normal text-muted-foreground">({servico.length})</span></h2>
+                  <Card>{lista(servico, 'Nenhuma nota fiscal de serviço.')}</Card>
+                </section>
+                <section aria-labelledby="nf-peca" className="space-y-2">
+                  <h2 id="nf-peca" className="text-base font-semibold text-foreground">Notas Fiscais de Peça <span className="text-sm font-normal text-muted-foreground">({peca.length})</span></h2>
+                  <Card>{lista(peca, 'Nenhuma nota fiscal de peça.')}</Card>
+                </section>
+              </div>
+              {outros.length > 0 && (
+                <section aria-labelledby="nf-outros" className="space-y-2">
+                  <h2 id="nf-outros" className="text-base font-semibold text-foreground">Outros documentos <span className="text-sm font-normal text-muted-foreground">({outros.length})</span></h2>
+                  <Card>{lista(outros, 'Nenhum documento.', true)}</Card>
+                </section>
+              )}
+            </div>
+          );
+        }}
+      </Loadable>
     </>
   );
 }
