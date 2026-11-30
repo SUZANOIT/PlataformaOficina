@@ -36,6 +36,8 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
   const [comentarioServico, setComentarioServico] = useState<string>('');
   const [valorPOS, setValorPOS] = useState<string>('');
   const [comentarioPOS, setComentarioPOS] = useState<string>('');
+  const [valorBoleto, setValorBoleto] = useState<string>('');
+  const [comentarioBoleto, setComentarioBoleto] = useState<string>('');
 
   const fetchAnexos = async () => {
     try {
@@ -168,6 +170,7 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
 
   const nfPeca = anexos.filter(a => a.tipo === 'NF_PECA');
   const nfServico = anexos.filter(a => a.tipo === 'NF_SERVICO');
+  const boletos = anexos.filter(a => a.tipo === 'BOLETO');
   const comprovantePOS = anexos.find(a => a.tipo === 'COMPROVANTE_POS' || a.tipo === 'COMPROVANTE_CIELO');
 
   const totalPecas = quoteDetails?.items?.filter((i: any) => i.tipo === 'Peça').reduce((acc: number, i: any) => acc + i.valorTotal, 0) || 0;
@@ -214,7 +217,7 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
       <div className="flex items-center justify-between border-b border-border pb-3">
         <h3 className="text-lg font-bold flex items-center gap-2">
           <Paperclip className="text-primary" size={20} />
-          Anexos (Notas Fiscais e Comprovantes)
+          Anexos (Notas Fiscais, Boletos e Comprovantes)
         </h3>
       </div>
 
@@ -355,8 +358,71 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           </div>
         </div>
 
+        {/* Boleto */}
+        <div className="space-y-4">
+          <div className="flex justify-between items-end border-b border-border pb-2">
+            <div>
+              <h4 className="font-semibold text-foreground">Boleto</h4>
+              {quoteDetails && <span className="text-xs text-muted-foreground">Total da OS: <strong className="text-emerald-600">{formatCurrency(totalQuote)}</strong></span>}
+            </div>
+          </div>
+          {!readOnly && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">R$</span>
+                <input
+                  type="text"
+                  value={valorBoleto}
+                  onChange={(e) => setValorBoleto(e.target.value.replace(/[^0-9,.]/g, ''))}
+                  placeholder="0,00"
+                  aria-label="Valor do boleto"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-background text-sm"
+                />
+              </div>
+              <div className="flex-1 min-w-[150px]">
+                <input
+                  type="text"
+                  value={comentarioBoleto}
+                  onChange={(e) => setComentarioBoleto(e.target.value)}
+                  placeholder="Vencimento / obs. (opcional)"
+                  aria-label="Comentário do boleto"
+                  className="w-full px-3 py-1.5 rounded-lg border border-border bg-background text-sm"
+                />
+              </div>
+              <label className="cursor-pointer bg-primary text-primary-foreground px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-primary/90 flex items-center gap-2 transition whitespace-nowrap">
+                <Upload size={14} /> Anexar
+                <input
+                  type="file"
+                  className="hidden"
+                  accept="application/pdf, image/png, image/jpeg, image/jpg"
+                  multiple
+                  onChange={(e) => {
+                    if (e.target.files) {
+                      Array.from(e.target.files).forEach(file => {
+                        handleUpload(file, 'BOLETO', valorBoleto, comentarioBoleto);
+                      });
+                      setValorBoleto('');
+                      setComentarioBoleto('');
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          )}
+          <div className="space-y-2">
+            {boletos.length === 0 ? (
+              <p className="text-sm text-muted-foreground italic bg-muted/10 p-4 rounded-lg border border-dashed border-border text-center">
+                Nenhum boleto anexado.
+              </p>
+            ) : (
+              boletos.map(renderFileRow)
+            )}
+          </div>
+        </div>
+
         {/* Comprovante POS */}
-        <div className="space-y-4 lg:col-span-2">
+        <div className="space-y-4">
           <div className="flex justify-between items-end border-b border-border pb-2">
             <div>
               <h4 className="font-semibold text-foreground">Comprovante POS</h4>
@@ -364,7 +430,7 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
             </div>
           </div>
           {!readOnly && (
-            <div className="flex items-center gap-2 w-full lg:w-1/2">
+            <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">R$</span>
                 <input 

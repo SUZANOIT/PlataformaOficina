@@ -42,6 +42,7 @@ async function main() {
     assert.strictEqual(attachmentSubfolder('NF_PECA'), 'notas-fiscais/');
     assert.strictEqual(attachmentSubfolder('COMPROVANTE_CIELO'), 'comprovantes/');
     assert.strictEqual(attachmentSubfolder('COMPROVANTE_POS'), 'comprovantes/');
+    assert.strictEqual(attachmentSubfolder('BOLETO'), 'boletos/');
   });
 
   // ---------------- Integração ----------------
