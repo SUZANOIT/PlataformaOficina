@@ -208,36 +208,83 @@ export function PortalDocumentos() {
           <td className="px-4 py-2.5 whitespace-nowrap">{d.referencia}</td>
           <td className="px-4 py-2.5">{d.placa || '—'}</td>
           <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(d.data)}</td>
-          <td className="px-4 py-2.5 text-right">
-            <button type="button" disabled={busy === d.id} onClick={() => baixar(d)} className="inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline disabled:opacity-50">
-              <Download size={14} /> {busy === d.id ? 'Abrindo…' : 'Baixar'}
-            </button>
-          </td>
+          <td className="px-4 py-2.5 text-right">{botaoBaixar(d)}</td>
         </tr>
       ))}
     </Table>
   );
 
+  const botaoBaixar = (d: PortalDoc) => (
+    <button type="button" disabled={busy === d.id} onClick={() => baixar(d)} className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-link hover:underline disabled:opacity-50">
+      <Download size={14} /> {busy === d.id ? 'Abrindo…' : 'Baixar'}
+    </button>
+  );
+
+  /** Notas de um tipo dentro da célula da OS (pode haver mais de uma). */
+  const celulaNotas = (notas: PortalDoc[]) => notas.length === 0
+    ? <span className="text-muted-foreground">—</span>
+    : (
+      <ul className="space-y-1.5">
+        {notas.map(n => (
+          <li key={n.id} className="flex items-center justify-between gap-3">
+            <span className="min-w-0">
+              <span className="block truncate font-medium" title={n.nome}>{n.nome}</span>
+              <span className="block text-xs text-muted-foreground">{formatDate(n.data)}</span>
+            </span>
+            {botaoBaixar(n)}
+          </li>
+        ))}
+      </ul>
+    );
+
   return (
     <>
-      <PageHeader title="Nota Fiscal" description="Notas fiscais de serviço e de peça emitidas pela oficina para a sua empresa." />
+      <PageHeader title="Nota Fiscal" description="Notas fiscais de serviço e de peça de cada ordem de serviço da sua empresa." />
       <Loadable state={state}>
         {(docs) => {
           const servico = docs.filter(d => d.origem === 'OS' && NF_SERVICO.includes(d.tipo));
           const peca = docs.filter(d => d.origem === 'OS' && NF_PECA.includes(d.tipo));
           const outros = docs.filter(d => !servico.includes(d) && !peca.includes(d) && !FORA_DA_TELA.includes(d.tipo));
+
+          // Uma linha por OS: nota de serviço e nota de peça lado a lado (mais recente primeiro)
+          const porOs = new Map<string, { referencia: string; placa?: string | null; ultima: number; servico: PortalDoc[]; peca: PortalDoc[] }>();
+          [...servico, ...peca].forEach(d => {
+            const linha = porOs.get(d.referencia) || { referencia: d.referencia, placa: d.placa, ultima: 0, servico: [], peca: [] };
+            (NF_SERVICO.includes(d.tipo) ? linha.servico : linha.peca).push(d);
+            linha.placa = linha.placa || d.placa;
+            linha.ultima = Math.max(linha.ultima, new Date(d.data).getTime());
+            porOs.set(d.referencia, linha);
+          });
+          const linhas = [...porOs.values()].sort((a, b) => b.ultima - a.ultima);
+
           return (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                <section aria-labelledby="nf-servico" className="space-y-2">
-                  <h2 id="nf-servico" className="text-base font-semibold text-foreground">Notas Fiscais de Serviço <span className="text-sm font-normal text-muted-foreground">({servico.length})</span></h2>
-                  <Card>{lista(servico, 'Nenhuma nota fiscal de serviço.')}</Card>
-                </section>
-                <section aria-labelledby="nf-peca" className="space-y-2">
-                  <h2 id="nf-peca" className="text-base font-semibold text-foreground">Notas Fiscais de Peça <span className="text-sm font-normal text-muted-foreground">({peca.length})</span></h2>
-                  <Card>{lista(peca, 'Nenhuma nota fiscal de peça.')}</Card>
-                </section>
-              </div>
+              <Card>
+                {linhas.length === 0 ? <EmptyState message="Nenhuma nota fiscal disponível." /> : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] table-fixed text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+                          <th scope="col" className="w-28 px-4 py-2.5">OS</th>
+                          <th scope="col" className="w-28 px-4 py-2.5">Veículo</th>
+                          <th scope="col" className="px-4 py-2.5">Nota Fiscal de Serviço <span className="font-normal">({servico.length})</span></th>
+                          <th scope="col" className="px-4 py-2.5">Nota Fiscal de Peça <span className="font-normal">({peca.length})</span></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {linhas.map(l => (
+                          <tr key={l.referencia} className="align-top">
+                            <td className="px-4 py-3 font-medium whitespace-nowrap">{l.referencia}</td>
+                            <td className="px-4 py-3">{l.placa || '—'}</td>
+                            <td className="px-4 py-3">{celulaNotas(l.servico)}</td>
+                            <td className="px-4 py-3">{celulaNotas(l.peca)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
               {outros.length > 0 && (
                 <section aria-labelledby="nf-outros" className="space-y-2">
                   <h2 id="nf-outros" className="text-base font-semibold text-foreground">Outros documentos <span className="text-sm font-normal text-muted-foreground">({outros.length})</span></h2>
