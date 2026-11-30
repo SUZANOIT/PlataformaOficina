@@ -34,6 +34,7 @@ portalGestorRoutes.get('/documentos/os/:id/download', C.downloadOsDocument);
 portalGestorRoutes.get('/documentos/financeiro/:id/download', C.downloadFinancialDocument);
 
 portalGestorRoutes.get('/financeiro', C.financial);
+portalGestorRoutes.get('/boletos', C.listBoletos);
 
 portalGestorRoutes.get('/motoristas', C.listDrivers);
 portalGestorRoutes.post('/motoristas', C.createDriver);

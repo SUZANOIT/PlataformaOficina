@@ -24,6 +24,8 @@ export const portalGestorApi = {
   manutencoes: (params?: { veiculoId?: string }) => get('/manutencoes', params),
 
   documentos: () => get<any[]>('/documentos'),
+  /** Boletos anexados pela oficina às OS da empresa. */
+  boletos: () => get<{ boletos: any[]; quantidade: number; valorTotal: number; valorEmAberto: number; valorVencido: number }>('/boletos'),
   download: (downloadPath: string) => api.get(downloadPath).then(r => r.data as { url: string; nome: string }),
 
   /** statusOs: status da OS somado nos indicadores (padrão no backend: Pago; 'todas' = toda OS aprovada). */

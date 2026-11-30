@@ -61,6 +61,7 @@ import { PortalVeiculos, PortalVeiculoDetalhe } from './pages/portalGestor/Porta
 import { PortalOrdensServico, PortalDocumentos } from './pages/portalGestor/PortalAcompanhamento';
 import { PortalMotoristas } from './pages/portalGestor/PortalMotoristas';
 import { PortalMeuAcesso } from './pages/portalGestor/PortalMeuAcesso';
+import { PortalFinanceiro } from './pages/portalGestor/PortalFinanceiro';
 import { SaaSAuthGuard } from './components/SaaSAuthGuard';
 import { SaaSLayout } from './components/SaaSLayout';
 
@@ -151,7 +152,7 @@ function App() {
               <Route path="manutencao" element={<PortalManutencao />} />
               <Route path="documentos" element={<PortalDocumentos />} />
               {/* Finanças / DRE foi unificada no Dashboard */}
-              <Route path="financeiro" element={<Navigate to="/portal" replace />} />
+              <Route path="financeiro" element={<PortalFinanceiro />} />
               <Route path="motoristas" element={<PortalMotoristas />} />
               <Route path="meu-acesso" element={<PortalMeuAcesso />} />
               <Route path="*" element={<Navigate to="/portal" replace />} />

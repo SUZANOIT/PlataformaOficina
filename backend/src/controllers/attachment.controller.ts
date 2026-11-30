@@ -14,11 +14,44 @@ const ALLOWED_MIME_TYPES = {
   'BOLETO': ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg']
 };
 
+/** Data 'AAAA-MM-DD' gravada ao meio-dia UTC (mostra o mesmo dia em qualquer fuso do Brasil). */
+export function parseDueDate(value: unknown): Date | null {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T12:00:00.000Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : d;
+}
+
+/** Status de conta a receber que ainda podem ser cancelados junto com o boleto. */
+const OPEN_RECEIVABLE_STATUSES = ['PENDENTE', 'VENCIDA', 'EM ANÁLISE'];
+
+/**
+ * Saldo da OS ainda não lançado em contas a receber (mesma regra do lançamento manual:
+ * ignora CANCELADA/REPROVADA; vínculos contam o valor vinculado, lançamentos só com
+ * quoteId contam o valor inteiro).
+ */
+async function quoteReceivableBalance(quoteId: string, total: number) {
+  const receivables = await prisma.financialReceivable.findMany({
+    where: {
+      status: { notIn: ['CANCELADA', 'REPROVADA'] },
+      OR: [{ quoteId }, { linkedQuotes: { some: { quoteId } } }],
+    },
+    select: { valor: true, linkedQuotes: { where: { quoteId }, select: { valorVinculado: true } } },
+  });
+  const used = receivables.reduce((acc, r) =>
+    acc + (r.linkedQuotes.length ? r.linkedQuotes.reduce((s, l) => s + l.valorVinculado, 0) : r.valor), 0);
+  return Math.max(0, total - used);
+}
+
 export const AttachmentController = {
   async upload(req: Request, res: Response) {
     try {
       const quoteId = req.params.id as string;
       const { tipo, valor, comentario } = req.body;
+      const isBoleto = tipo === 'BOLETO';
+      const vencimento = isBoleto ? parseDueDate(req.body.vencimento) : null;
+      // Boleto entra em Contas a Receber, salvo se a oficina desmarcar a opção
+      const lancarReceber = isBoleto && String(req.body.lancarReceber ?? 'true') !== 'false';
       const file = req.file;
       const parsedValor = valor ? parseFloat(valor.toString().replace(',', '.')) : null;
 
@@ -37,10 +70,28 @@ export const AttachmentController = {
 
       const quote = await prisma.quote.findUnique({ 
         where: { id: quoteId },
-        include: { items: true }
+        include: { items: true, client: { select: { nome: true, empresa: true } } }
       });
       if (!quote) {
         return res.status(404).json({ error: 'Orçamento não encontrado.' });
+      }
+
+      if (isBoleto) {
+        if (!vencimento) {
+          return res.status(400).json({ error: 'Informe a data de vencimento do boleto.' });
+        }
+        if (parsedValor === null || !(parsedValor > 0)) {
+          return res.status(400).json({ error: 'Informe o valor do boleto.' });
+        }
+        if (lancarReceber) {
+          const saldo = await quoteReceivableBalance(quote.id, quote.total);
+          if (parsedValor > saldo + 0.01) {
+            return res.status(400).json({
+              error: `O valor do boleto (R$ ${parsedValor.toFixed(2).replace('.', ',')}) é maior que o saldo da OS ainda não lançado em Contas a Receber (R$ ${saldo.toFixed(2).replace('.', ',')}). Ajuste o valor ou desmarque "Lançar em Contas a Receber".`,
+              code: 'SALDO_INSUFICIENTE',
+            });
+          }
+        }
       }
 
       // Validação do Valor da NF com o Valor da OS
@@ -103,22 +154,58 @@ export const AttachmentController = {
         clientFolder ? `${clientFolder}${attachmentSubfolder(tipo)}` : undefined
       );
 
-      // Salva no banco de dados
-      const anexo = await prisma.anexoNF.create({
-        data: {
-          quoteId,
-          tipo,
-          nomeOriginal: file.originalname,
-          arquivo: uploadResult.key,
-          bucket: uploadResult.bucket,
-          contentType: uploadResult.contentType,
-          tamanho: uploadResult.size,
-          valor: parsedValor,
-          comentario: comentario || null,
-          etag: uploadResult.etag,
-          usuarioUpload: userName,
-        }
-      });
+      // Salva no banco de dados (boleto: anexo + conta a receber na mesma transação)
+      const anexoData = {
+        quoteId,
+        tipo,
+        nomeOriginal: file.originalname,
+        arquivo: uploadResult.key,
+        bucket: uploadResult.bucket,
+        contentType: uploadResult.contentType,
+        tamanho: uploadResult.size,
+        valor: parsedValor,
+        comentario: comentario || null,
+        vencimento,
+        etag: uploadResult.etag,
+        usuarioUpload: userName,
+      };
+      let anexo;
+      try {
+        anexo = await prisma.$transaction(async (tx) => {
+          let receivableId: string | null = null;
+          if (lancarReceber && vencimento && parsedValor) {
+            const clienteNome = quote.client?.empresa || quote.client?.nome || 'Cliente';
+            const receivable = await tx.financialReceivable.create({
+              data: {
+                companyId: quote.companyId,
+                cliente: clienteNome,
+                origem_tipo: 'CLIENTE',
+                origem_id: quote.clientId,
+                categoria: 'Serviços Oficina',
+                descricao: `Boleto - OS #${quote.numeroOrcamento ?? ''} - ${clienteNome}`,
+                valor: parsedValor,
+                dataEmissao: new Date(),
+                vencimento,
+                formaRecebimento: 'Boleto',
+                responsavel: userName,
+                observacoes: [comentario, `Boleto anexado na OS: ${file.originalname}`].filter(Boolean).join(' | '),
+                status: 'PENDENTE',
+                quoteId: quote.id,
+                responsavel_lancamento_id: userId !== 'Sistema' ? userId : null,
+                responsavel_lancamento_nome: userName,
+                data_criacao: new Date(),
+                linkedQuotes: { create: [{ quoteId: quote.id, valorVinculado: parsedValor }] },
+              },
+            });
+            receivableId = receivable.id;
+          }
+          return tx.anexoNF.create({ data: { ...anexoData, receivableId } });
+        });
+      } catch (dbError) {
+        // Não deixa arquivo órfão no storage se o lançamento falhar
+        await S3Service.deleteFile(uploadResult.key).catch(() => undefined);
+        throw dbError;
+      }
 
       // Registra Auditoria
       await prisma.quoteHistory.create({
@@ -128,7 +215,7 @@ export const AttachmentController = {
           userId,
           userName,
           action: 'ANEXO_ADICIONADO',
-          description: `Anexo ${tipo} adicionado: ${file.originalname} (${uploadResult.key}). Tamanho: ${uploadResult.size} bytes. IP: ${ip}`,
+          description: `Anexo ${tipo} adicionado: ${file.originalname} (${uploadResult.key}). Tamanho: ${uploadResult.size} bytes.${anexo.receivableId ? ` Lançado em Contas a Receber (vencimento ${vencimento!.toISOString().slice(0, 10)}).` : ''} IP: ${ip}`,
         }
       });
 
@@ -166,6 +253,18 @@ export const AttachmentController = {
       // Remove do Banco
       await prisma.anexoNF.delete({ where: { id: attachmentId } });
 
+      // Boleto excluído: cancela a conta a receber lançada com ele, se ainda estiver em aberto
+      let receivableNote = '';
+      if (anexo.receivableId) {
+        const cancelled = await prisma.financialReceivable.updateMany({
+          where: { id: anexo.receivableId, status: { in: OPEN_RECEIVABLE_STATUSES } },
+          data: { status: 'CANCELADA' },
+        });
+        receivableNote = cancelled.count
+          ? ' Conta a receber do boleto cancelada.'
+          : ' Conta a receber do boleto mantida (já baixada ou alterada no financeiro).';
+      }
+
       const quote = await prisma.quote.findUnique({ where: { id: quoteId } });
       const userId = (req as any).userId || 'Sistema';
       const userName = (req as any).userName || 'Sistema';
@@ -179,7 +278,7 @@ export const AttachmentController = {
             userId,
             userName,
             action: 'ANEXO_EXCLUIDO',
-            description: `Anexo ${anexo.tipo} excluído: ${anexo.nomeOriginal} (${anexo.arquivo}). IP: ${ip}`,
+            description: `Anexo ${anexo.tipo} excluído: ${anexo.nomeOriginal} (${anexo.arquivo}).${receivableNote} IP: ${ip}`,
           }
         });
       }
@@ -202,7 +301,8 @@ export const AttachmentController = {
 
       const anexos = await prisma.anexoNF.findMany({
         where: { quoteId },
-        orderBy: { createdAt: 'desc' }
+        orderBy: { createdAt: 'desc' },
+        include: { receivable: { select: { id: true, numeroRecebimento: true, status: true } } },
       });
 
       const anexosComUrl = await Promise.all(anexos.map(async (anexo) => {
