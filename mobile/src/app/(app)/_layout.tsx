@@ -25,6 +25,9 @@ export default function AppLayout() {
       <Stack.Screen name="veiculos" options={{ title: 'Escolha o caminhão' }} />
       <Stack.Screen name="km" options={{ title: 'Quilometragem' }} />
       <Stack.Screen name="conta" options={{ title: 'Minha conta' }} />
+      <Stack.Screen name="checklist" options={{ title: 'Checklist pré-viagem' }} />
+      <Stack.Screen name="inspecoes/index" options={{ title: 'Histórico' }} />
+      <Stack.Screen name="inspecoes/[id]" options={{ title: 'Resultado do checklist' }} />
     </Stack>
   );
 }

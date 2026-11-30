@@ -53,6 +53,8 @@ export function GlobalBreadcrumbs() {
     baseItems.push({ label: 'Configurações', icon: 'Settings' });
     if (pathname === '/users') {
       baseItems.push({ label: 'Usuários', path: '/users', icon: 'Users' });
+    } else if (pathname === '/settings/app-motorista') {
+      baseItems.push({ label: 'App Motorista', path: '/settings/app-motorista', icon: 'Settings' });
     } else if (pathname === '/settings/email') {
       baseItems.push({ label: 'Config. E-mail', path: '/settings/email', icon: 'Mail' });
     } else if (pathname === '/settings/oficina') {

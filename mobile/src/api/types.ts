@@ -64,7 +64,74 @@ export interface Veiculo {
   combustivel: string | null;
   kmAtual: number;
   status: string;
+  /** DISPONIVEL, LIBERADO, BLOQUEADO, AGUARDANDO_AVALIACAO, EM_MANUTENCAO */
   situacao: { codigo: string; descricao: string };
+  ultimoChecklist?: { id: string; status: StatusInspecao; descricao: string; finalizadaEm: string; recebidaEm: string; autor: string } | null;
+  liberadoParaViagem?: boolean;
+  liberadoAte?: string | null;
+  falhasImpeditivasAbertas?: number;
+}
+
+// ------------------------------------------------------------ checklist (Fase 5)
+export type Gravidade = 'CRITICA' | 'ALTA' | 'MEDIA' | 'BAIXA';
+export type RespostaValor = 'OK' | 'NAO_OK' | 'NA';
+export type StatusInspecao = 'APROVADO' | 'AGUARDANDO_AVALIACAO' | 'REPROVADO' | 'AGUARDANDO_MANUTENCAO';
+
+export interface ItemChecklist {
+  id: string;
+  descricao: string;
+  gravidade: Gravidade;
+  impeditivo: boolean;
+  fotoObrigatoria: boolean;
+  permiteNa: boolean;
+}
+
+export interface ModeloChecklist {
+  modeloId: string;
+  versao: number;
+  tipo: 'PRE_VIAGEM';
+  totalItens: number;
+  categorias: { codigo: string; nome: string; itens: ItemChecklist[] }[];
+}
+
+export interface EnvioInspecao {
+  id: string;
+  tipo: 'PRE_VIAGEM';
+  vehicleId: string;
+  km: number;
+  modeloId: string;
+  modeloVersao: number;
+  iniciadaEm: string;
+  finalizadaEm: string;
+  observacoes?: string | null;
+  declaracaoAceita: true;
+  respostas: { itemId: string; resposta: RespostaValor; observacao?: string | null; respondidoEm?: string | null }[];
+}
+
+export interface InspecaoResumo {
+  id: string;
+  tipo: string;
+  status: StatusInspecao;
+  statusDescricao: string;
+  motivo: string | null;
+  km: number;
+  finalizadaEm: string;
+  recebidaEm: string;
+  totalNaoOk: number;
+  totalImpeditivos: number;
+  veiculo: { id: string; placa: string; marca: string; modelo: string };
+}
+
+export interface InspecaoDetalhe extends InspecaoResumo {
+  autor: { nome: string; cpf: string };
+  iniciadaEm: string;
+  modeloVersao: number;
+  observacoes: string | null;
+  conteudoHash: string;
+  respostas: { itemId: string; categoria: string; categoriaNome: string; descricao: string; gravidade: Gravidade; impeditivo: boolean; resposta: RespostaValor; observacao: string | null }[];
+  /** Só no envio: situação do caminhão logo depois da inspeção */
+  veiculoAtual?: Veiculo | null;
+  duplicada?: boolean;
 }
 
 export interface VeiculosResposta {

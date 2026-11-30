@@ -49,6 +49,7 @@ import { isPortalAllowedPath } from './portalGestor/portalGestor.scope';
 import { ManutencaoOficinaController } from './manutencao/manutencao.controller';
 import { appMotoristaRoutes } from './appMotorista/appMotorista.routes';
 import { AppAdminOficinaController } from './appMotorista/appMotorista.admin';
+import { ChecklistOficinaController } from './checklist/checklist.oficina.controller';
 const onboardingController = new OnboardingController();
 const webhookController = new WebhookController();
 
@@ -307,6 +308,13 @@ routes.delete('/users/:id', AuthController.deleteUser);
 routes.get('/users/:id/acesso-app', AppAdminOficinaController.getAcesso);
 routes.post('/users/:id/acesso-app', AppAdminOficinaController.gerarAcesso);
 routes.put('/users/:id/acesso-app/status', AppAdminOficinaController.setStatus);
+
+// App Motorista: checklist configurável e ocorrências (administrador da oficina)
+routes.use('/checklist-app', authMiddleware);
+routes.get('/checklist-app/modelo', ChecklistOficinaController.modelo);
+routes.put('/checklist-app/modelo', ChecklistOficinaController.salvar);
+routes.get('/checklist-app/ocorrencias', ChecklistOficinaController.ocorrencias);
+routes.put('/checklist-app/ocorrencias/:id/resolver', ChecklistOficinaController.resolver);
 
 // Empresas
 routes.use('/companies', authMiddleware);

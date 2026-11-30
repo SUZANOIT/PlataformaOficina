@@ -1,0 +1,274 @@
+import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { basePrisma } from '../lib/prisma';
+import { mascararCpf } from './cpf';
+import { registrarAuditoria } from './appMotorista.auditoria';
+import { AppError, DriverScope, getDriverScope, handleAppError } from './appMotorista.scope';
+import { buscarVeiculoAutorizado, veiculoView } from './appMotorista.veiculos';
+import { avaliarInspecao, hashConteudo, modeloParaApp, obterModelo, STATUS_DESCRICAO } from '../checklist/checklist.service';
+import { CATEGORIAS, TIPOS_CHECKLIST } from '../checklist/checklist.padrao';
+
+/**
+ * Inspeções do App Motorista (Fase 5: checklist pré-viagem).
+ *   GET  /app-motorista/checklist/modelo?tipo=PRE_VIAGEM
+ *   POST /app-motorista/inspecoes            envio da inspeção finalizada (idempotente pelo id do aparelho)
+ *   GET  /app-motorista/inspecoes            histórico do usuário (?vehicleId=)
+ *   GET  /app-motorista/inspecoes/:id        detalhe (só do próprio autor)
+ *
+ * O resultado (aprovado/reprovado) é sempre calculado aqui; a inspeção recebida é imutável.
+ */
+
+const MAX_FUTURO_MS = 10 * 60 * 1000; // tolerância para o relógio do aparelho
+
+const inspecaoSchema = z.object({
+  id: z.string().uuid(),
+  tipo: z.enum(TIPOS_CHECKLIST),
+  vehicleId: z.string().min(1).max(64),
+  km: z.number().int().min(0).max(9_999_999),
+  modeloId: z.string().min(1).max(64),
+  modeloVersao: z.number().int().min(1),
+  iniciadaEm: z.coerce.date(),
+  finalizadaEm: z.coerce.date(),
+  observacoes: z.string().trim().max(2000).nullish(),
+  declaracaoAceita: z.literal(true, { message: 'Confirme a declaração para enviar a inspeção.' }),
+  respostas: z.array(z.object({
+    itemId: z.string().min(1).max(64),
+    resposta: z.enum(['OK', 'NAO_OK', 'NA']),
+    observacao: z.string().trim().max(1000).nullish(),
+    respondidoEm: z.coerce.date().nullish(),
+  })).min(1).max(300),
+});
+
+const ipDe = (req: Request) => req.ip || req.socket?.remoteAddress || null;
+
+/** Inspeções que o usuário do app pode ver: as que ele mesmo fez. */
+function doAutor(scope: DriverScope): Prisma.InspecaoWhereInput {
+  return scope.tipo === 'MOTORISTA'
+    ? { driverId: scope.driverId, companyId: scope.companyId, clientId: scope.clientId }
+    : { userId: scope.userId, companyId: scope.companyId };
+}
+
+async function autorDaInspecao(scope: DriverScope) {
+  if (scope.tipo === 'MOTORISTA') {
+    const d = await basePrisma.fleetDriver.findUniqueOrThrow({ where: { id: scope.driverId }, select: { nome: true, cpf: true } });
+    return { nome: d.nome, cpf: mascararCpf(d.cpf) };
+  }
+  const u = await basePrisma.user.findUniqueOrThrow({ where: { id: scope.userId }, select: { name: true, appAdminCredencial: { select: { cpf: true } } } });
+  return { nome: u.name, cpf: mascararCpf(u.appAdminCredencial?.cpf || '') };
+}
+
+const detalheInclude = {
+  respostas: { orderBy: [{ categoria: 'asc' }, { ordem: 'asc' }] },
+  vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
+} satisfies Prisma.InspecaoInclude;
+
+type InspecaoDetalhe = Prisma.InspecaoGetPayload<{ include: typeof detalheInclude }>;
+
+function inspecaoView(i: InspecaoDetalhe) {
+  return {
+    id: i.id,
+    tipo: i.tipo,
+    status: i.status,
+    statusDescricao: STATUS_DESCRICAO[i.status] || i.status,
+    motivo: i.motivo,
+    km: i.km,
+    veiculo: i.vehicle,
+    autor: { nome: i.autorNome, cpf: i.autorCpf },
+    iniciadaEm: i.iniciadaEm,
+    finalizadaEm: i.finalizadaEm,
+    recebidaEm: i.recebidaEm,
+    modeloVersao: i.modeloVersao,
+    totalNaoOk: i.totalNaoOk,
+    totalImpeditivos: i.totalImpeditivos,
+    observacoes: i.observacoes,
+    conteudoHash: i.conteudoHash,
+    respostas: i.respostas.map(r => ({
+      itemId: r.itemId, categoria: r.categoria, categoriaNome: CATEGORIAS[r.categoria] || r.categoria, descricao: r.descricao,
+      gravidade: r.gravidade, impeditivo: r.impeditivo, resposta: r.resposta, observacao: r.observacao,
+    })),
+  };
+}
+
+async function respostaComVeiculo(scope: DriverScope, inspecao: InspecaoDetalhe, duplicada: boolean) {
+  // Situação atual do caminhão (null se ele não estiver mais autorizado para este usuário)
+  const veiculo = await buscarVeiculoAutorizado(scope, inspecao.vehicleId).then(veiculoView).catch(() => null);
+  return { ...inspecaoView(inspecao), duplicada, veiculoAtual: veiculo };
+}
+
+export const AppMotoristaInspecoesController = {
+  /** GET /app-motorista/checklist/modelo?tipo=PRE_VIAGEM */
+  async modelo(req: Request, res: Response) {
+    try {
+      const scope = getDriverScope(req);
+      const tipo = z.enum(TIPOS_CHECKLIST).catch('PRE_VIAGEM').parse(req.query.tipo);
+      return res.json(modeloParaApp(await obterModelo(scope.companyId, tipo)));
+    } catch (error) {
+      return handleAppError(res, error, 'checklist.modelo');
+    }
+  },
+
+  /** POST /app-motorista/inspecoes */
+  async enviar(req: Request, res: Response) {
+    try {
+      const scope = getDriverScope(req);
+      const body = inspecaoSchema.parse(req.body);
+
+      // Envio repetido (rede instável): devolve o que já foi gravado, sem duplicar
+      const existente = await basePrisma.inspecao.findUnique({ where: { id: body.id }, include: detalheInclude });
+      if (existente) {
+        const mesmoAutor = await basePrisma.inspecao.count({ where: { id: body.id, ...doAutor(scope) } });
+        if (!mesmoAutor || existente.vehicleId !== body.vehicleId) throw new AppError(409, 'Identificador de inspeção já utilizado.', 'ID_EM_USO');
+        return res.status(200).json(await respostaComVeiculo(scope, existente, true));
+      }
+
+      const veiculo = await buscarVeiculoAutorizado(scope, body.vehicleId);
+      const modelo = await obterModelo(scope.companyId, body.tipo);
+      if (modelo.id !== body.modeloId || modelo.versao !== body.modeloVersao) {
+        return res.status(409).json({
+          error: 'O checklist foi atualizado pela oficina. Abra o checklist de novo para responder a versão atual.',
+          code: 'MODELO_DESATUALIZADO',
+          modelo: modeloParaApp(modelo),
+        });
+      }
+
+      const agora = Date.now();
+      if (body.finalizadaEm.getTime() > agora + MAX_FUTURO_MS || body.iniciadaEm.getTime() > body.finalizadaEm.getTime()) {
+        throw new AppError(422, 'Data e hora do aparelho inválidas. Ajuste o relógio do celular.', 'DATA_INVALIDA');
+      }
+      if (body.km < veiculo.kmAtual) {
+        throw new AppError(422, `A quilometragem não pode ser menor que a última registrada (${veiculo.kmAtual.toLocaleString('pt-BR')} km).`, 'KM_MENOR');
+      }
+
+      // Todas as perguntas ativas respondidas, uma vez cada, com as regras do item
+      const itens = new Map(modelo.itens.filter(it => it.ativo).map(it => [it.id, it]));
+      const vistos = new Set<string>();
+      for (const r of body.respostas) {
+        const item = itens.get(r.itemId);
+        if (!item) throw new AppError(400, 'Resposta para item inexistente no checklist.', 'ITEM_INVALIDO');
+        if (vistos.has(r.itemId)) throw new AppError(400, `Item respondido mais de uma vez: ${item.descricao}.`, 'ITEM_REPETIDO');
+        vistos.add(r.itemId);
+        if (r.resposta === 'NA' && !item.permiteNa) throw new AppError(422, `"Não se aplica" não é permitido para: ${item.descricao}.`, 'NA_NAO_PERMITIDO');
+        if (r.resposta === 'NAO_OK' && (r.observacao || '').length < 3) {
+          throw new AppError(422, `Descreva o problema encontrado em: ${item.descricao}.`, 'DESCRICAO_OBRIGATORIA');
+        }
+      }
+      const faltando = [...itens.values()].filter(it => !vistos.has(it.id));
+      if (faltando.length > 0) {
+        throw new AppError(422, `Faltam ${faltando.length} item(ns) sem resposta: ${faltando.slice(0, 5).map(it => it.descricao).join(', ')}${faltando.length > 5 ? '…' : ''}.`, 'RESPOSTAS_INCOMPLETAS');
+      }
+
+      const respostas = body.respostas.map(r => {
+        const it = itens.get(r.itemId)!;
+        return {
+          itemId: it.id, categoria: it.categoria, ordem: it.ordem, descricao: it.descricao, gravidade: it.gravidade,
+          impeditivo: it.impeditivo, resposta: r.resposta, observacao: r.resposta === 'OK' ? null : r.observacao || null,
+          respondidoEm: r.respondidoEm || null,
+        };
+      });
+      const resultado = avaliarInspecao(respostas);
+      const autor = await autorDaInspecao(scope);
+      const conteudoHash = hashConteudo({
+        id: body.id, tipo: body.tipo, vehicleId: body.vehicleId, km: body.km,
+        modeloId: modelo.id, modeloVersao: modelo.versao,
+        autor: { tipo: scope.tipo, id: scope.driverId || scope.userId, nome: autor.nome, cpf: autor.cpf },
+        iniciadaEm: body.iniciadaEm.toISOString(), finalizadaEm: body.finalizadaEm.toISOString(),
+        observacoes: body.observacoes || null, declaracaoAceita: true,
+        respostas: [...respostas].sort((a, b) => a.itemId.localeCompare(b.itemId)).map(r => ({ itemId: r.itemId, descricao: r.descricao, resposta: r.resposta, observacao: r.observacao })),
+      });
+      const dispositivo = scope.tipo === 'MOTORISTA'
+        ? (await basePrisma.fleetDriverSession.findUnique({ where: { id: scope.sessionId }, select: { dispositivo: true } }))?.dispositivo
+        : (await basePrisma.appAdminSession.findUnique({ where: { id: scope.sessionId }, select: { dispositivo: true } }))?.dispositivo;
+
+      let criada: InspecaoDetalhe;
+      try {
+        criada = await basePrisma.$transaction(async tx => {
+          const insp = await tx.inspecao.create({
+            data: {
+              id: body.id, companyId: scope.companyId, clientId: scope.clientId!, vehicleId: veiculo.id,
+              driverId: scope.driverId, userId: scope.userId, autorNome: autor.nome, autorCpf: autor.cpf,
+              tipo: body.tipo, status: resultado.status, motivo: resultado.motivo,
+              modeloId: modelo.id, modeloVersao: modelo.versao, km: body.km, observacoes: body.observacoes || null,
+              iniciadaEm: body.iniciadaEm, finalizadaEm: body.finalizadaEm, declaracaoAceita: true, conteudoHash,
+              dispositivo: dispositivo || null, totalNaoOk: resultado.totalNaoOk, totalImpeditivos: resultado.totalImpeditivos,
+              respostas: { create: respostas },
+            },
+            include: detalheInclude,
+          });
+          // Cada NÃO OK vira uma ocorrência; as impeditivas bloqueiam o caminhão até serem resolvidas
+          const naoOk = insp.respostas.filter(r => r.resposta === 'NAO_OK');
+          if (naoOk.length > 0) {
+            await tx.ocorrencia.createMany({
+              data: naoOk.map(r => ({
+                companyId: scope.companyId, clientId: scope.clientId!, vehicleId: veiculo.id, inspecaoId: insp.id, respostaId: r.id,
+                categoria: r.categoria, item: r.descricao, observacao: r.observacao, gravidade: r.gravidade, impeditiva: r.impeditivo,
+              })),
+            });
+          }
+          // KM informado na inspeção atualiza o cadastro (só para cima) e fica no histórico do veículo
+          if (body.km > veiculo.kmAtual) {
+            const atualizado = await tx.vehicle.updateMany({ where: { id: veiculo.id, kmAtual: { lt: body.km } }, data: { kmAtual: body.km } });
+            if (atualizado.count > 0) {
+              await tx.vehicleEvent.create({
+                data: { veiculoId: veiculo.id, tipo: 'KM', data: new Date(), km: body.km, descricao: `KM informado no checklist pré-viagem por ${autor.nome}` },
+              });
+            }
+          }
+          return insp;
+        });
+      } catch (error) {
+        // Mesmo id enviado em paralelo: a outra requisição gravou primeiro
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          const gravada = await basePrisma.inspecao.findFirst({ where: { id: body.id, ...doAutor(scope) }, include: detalheInclude });
+          if (gravada) return res.status(200).json(await respostaComVeiculo(scope, gravada, true));
+          throw new AppError(409, 'Identificador de inspeção já utilizado.', 'ID_EM_USO');
+        }
+        throw error;
+      }
+
+      await registrarAuditoria(req, {
+        driverId: scope.driverId, userId: scope.userId, companyId: scope.companyId, clientId: scope.clientId,
+        acao: 'APP_INSPECAO_ENVIADA', resultado: 'SUCESSO',
+        detalhes: `Inspeção ${criada.id} · ${veiculo.placa} · ${resultado.status} · ip ${ipDe(req) || '-'}`,
+      });
+      return res.status(201).json(await respostaComVeiculo(scope, criada, false));
+    } catch (error) {
+      return handleAppError(res, error, 'inspecoes.enviar');
+    }
+  },
+
+  /** GET /app-motorista/inspecoes?vehicleId=&limite= */
+  async listar(req: Request, res: Response) {
+    try {
+      const scope = getDriverScope(req);
+      const vehicleId = typeof req.query.vehicleId === 'string' ? req.query.vehicleId.slice(0, 64) : undefined;
+      const limite = Math.min(Math.max(Number(req.query.limite) || 30, 1), 100);
+      const lista = await basePrisma.inspecao.findMany({
+        where: { ...doAutor(scope), ...(vehicleId ? { vehicleId } : {}) },
+        orderBy: { recebidaEm: 'desc' },
+        take: limite,
+        select: {
+          id: true, tipo: true, status: true, motivo: true, km: true, finalizadaEm: true, recebidaEm: true,
+          totalNaoOk: true, totalImpeditivos: true, vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
+        },
+      });
+      return res.json({
+        inspecoes: lista.map(({ vehicle, ...i }) => ({ ...i, statusDescricao: STATUS_DESCRICAO[i.status] || i.status, veiculo: vehicle })),
+      });
+    } catch (error) {
+      return handleAppError(res, error, 'inspecoes.listar');
+    }
+  },
+
+  /** GET /app-motorista/inspecoes/:id */
+  async detalhe(req: Request, res: Response) {
+    try {
+      const scope = getDriverScope(req);
+      const i = await basePrisma.inspecao.findFirst({ where: { id: String(req.params.id), ...doAutor(scope) }, include: detalheInclude });
+      if (!i) throw new AppError(404, 'Inspeção não encontrada.', 'INSPECAO_NAO_ENCONTRADA');
+      return res.json(inspecaoView(i));
+    } catch (error) {
+      return handleAppError(res, error, 'inspecoes.detalhe');
+    }
+  },
+};

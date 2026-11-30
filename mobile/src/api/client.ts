@@ -1,4 +1,4 @@
-import type { ClienteOpcao, EmpresaOpcao, Motorista, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
+import type { ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ModeloChecklist, Motorista, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
 import { sessaoDeTokens, type TokenStore } from '../auth/tokenStore';
 
 /** Erro padronizado da API (status 0 = sem conexão / tempo esgotado). */
@@ -174,6 +174,25 @@ export class ApiClient {
 
   veiculos() {
     return this.autenticado<VeiculosResposta>('GET', '/app-motorista/veiculos');
+  }
+
+  // ------------------------------------------------------------ checklist
+  modeloChecklist() {
+    return this.autenticado<ModeloChecklist>('GET', '/app-motorista/checklist/modelo?tipo=PRE_VIAGEM');
+  }
+
+  /** Envia a inspeção finalizada. É idempotente pelo id: reenviar devolve o mesmo resultado. */
+  enviarInspecao(inspecao: EnvioInspecao) {
+    return this.autenticado<InspecaoDetalhe>('POST', '/app-motorista/inspecoes', inspecao);
+  }
+
+  inspecoes(vehicleId?: string) {
+    const q = vehicleId ? `?vehicleId=${encodeURIComponent(vehicleId)}` : '';
+    return this.autenticado<{ inspecoes: InspecaoResumo[] }>('GET', `/app-motorista/inspecoes${q}`);
+  }
+
+  inspecao(id: string) {
+    return this.autenticado<InspecaoDetalhe>('GET', `/app-motorista/inspecoes/${encodeURIComponent(id)}`);
   }
 
   // ------------------------------------------------------------ administrador da oficina

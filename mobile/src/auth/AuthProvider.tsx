@@ -1,7 +1,17 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, aoEncerrarSessao, ApiError, type Motorista } from '../api';
 
 type Estado = 'carregando' | 'deslogado' | 'logado';
+
+/**
+ * Último perfil recebido do servidor, para abrir o app sem internet mostrando
+ * os dados salvos (nome, empresa, cliente). Não contém token nem senha.
+ */
+const CHAVE_PERFIL = 'suzanoit.motorista.perfil';
+const guardarPerfil = (m: Motorista | null) =>
+  (m ? AsyncStorage.setItem(CHAVE_PERFIL, JSON.stringify(m)) : AsyncStorage.removeItem(CHAVE_PERFIL)).catch(() => undefined);
+const perfilGuardado = () => AsyncStorage.getItem(CHAVE_PERFIL).then(r => (r ? (JSON.parse(r) as Motorista) : null)).catch(() => null);
 
 const MENSAGENS_FIM: Record<string, string> = {
   APP_ACCESS_BLOCKED: 'Seu acesso ao aplicativo foi bloqueado pelo gestor da frota.',
@@ -33,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Sessão encerrada pelo servidor (bloqueio, senha redefinida, refresh vencido)
   useEffect(() => aoEncerrarSessao(motivo => {
+    guardarPerfil(null);
     setMotorista(null);
     setEstado('deslogado');
     setAvisoSessao(MENSAGENS_FIM[motivo] || 'Sua sessão terminou. Entre novamente.');
@@ -43,17 +54,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (async () => {
       if (!(await api.temSessao())) { setEstado('deslogado'); return; }
       try {
-        setMotorista(await api.me());
+        const m = await api.me();
+        guardarPerfil(m);
+        setMotorista(m);
         setEstado('logado');
       } catch (e) {
-        // Sem internet: mantém a sessão salva; os dados aparecem quando a conexão voltar
-        if (e instanceof ApiError && e.semConexao) setEstado('logado');
-        else setEstado('deslogado');
+        // Sem internet: mantém a sessão e mostra o último perfil salvo
+        const salvo = e instanceof ApiError && e.semConexao ? await perfilGuardado() : null;
+        if (salvo) {
+          setMotorista(salvo);
+          setEstado('logado');
+        } else {
+          setEstado('deslogado');
+        }
       }
     })();
   }, []);
 
   const entrou = useCallback((m: Motorista) => {
+    guardarPerfil(m);
     setMotorista(m);
     setAvisoSessao(null);
     setEstado('logado');
@@ -61,17 +80,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sair = useCallback(async () => {
     await api.logout();
+    await guardarPerfil(null);
     setMotorista(null);
     setEstado('deslogado');
   }, []);
 
   const atualizarPerfil = useCallback(async () => {
-    setMotorista(await api.me());
+    const m = await api.me();
+    guardarPerfil(m);
+    setMotorista(m);
+  }, []);
+
+  const definirPerfil = useCallback((m: Motorista) => {
+    guardarPerfil(m);
+    setMotorista(m);
   }, []);
 
   const valor = useMemo(() => ({
-    estado, motorista, avisoSessao, limparAviso: () => setAvisoSessao(null), entrou, sair, atualizarPerfil, definirPerfil: setMotorista,
-  }), [estado, motorista, avisoSessao, entrou, sair, atualizarPerfil]);
+    estado, motorista, avisoSessao, limparAviso: () => setAvisoSessao(null), entrou, sair, atualizarPerfil, definirPerfil,
+  }), [estado, motorista, avisoSessao, entrou, sair, atualizarPerfil, definirPerfil]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

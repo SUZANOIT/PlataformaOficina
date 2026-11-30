@@ -2,11 +2,19 @@ import { Text, View } from 'react-native';
 import type { Veiculo } from '../api';
 import { cores, espaco, fonte } from './theme';
 
+const COR_SITUACAO: Record<string, { cor: string; fundo: string }> = {
+  LIBERADO: { cor: cores.sucesso, fundo: cores.sucessoFundo },
+  DISPONIVEL: { cor: cores.info, fundo: cores.infoFundo },
+  BLOQUEADO: { cor: cores.erro, fundo: cores.erroFundo },
+  EM_MANUTENCAO: { cor: cores.alerta, fundo: cores.alertaFundo },
+  AGUARDANDO_AVALIACAO: { cor: cores.alerta, fundo: cores.alertaFundo },
+};
+
 export function Situacao({ veiculo }: { veiculo: Veiculo }) {
-  const manutencao = veiculo.situacao.codigo === 'EM_MANUTENCAO';
+  const c = COR_SITUACAO[veiculo.situacao.codigo] || COR_SITUACAO.DISPONIVEL;
   return (
-    <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: manutencao ? cores.alertaFundo : cores.sucessoFundo }}>
-      <Text style={{ fontWeight: '800', fontSize: fonte.pequena, color: manutencao ? cores.alerta : cores.sucesso }}>{veiculo.situacao.descricao}</Text>
+    <View style={{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: c.fundo }}>
+      <Text style={{ fontWeight: '800', fontSize: fonte.pequena, color: c.cor }}>{veiculo.situacao.descricao}</Text>
     </View>
   );
 }

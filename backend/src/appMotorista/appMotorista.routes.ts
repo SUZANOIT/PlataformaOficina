@@ -3,6 +3,7 @@ import { AppMotoristaAuthController as A } from './appMotorista.auth.controller'
 import { driverAuthMiddleware } from './appMotorista.scope';
 import { AppMotoristaVeiculosController as V } from './appMotorista.veiculos';
 import { AppMotoristaAdminController as ADM } from './appMotorista.admin';
+import { AppMotoristaInspecoesController as I } from './appMotorista.inspecoes';
 import { limitarPorCpf, limitarPorIp, normalizarCpfNoCorpo } from './appMotorista.rateLimit';
 
 /**
@@ -24,6 +25,12 @@ appMotoristaRoutes.post('/conta/senha', A.alterarSenha);
 // Caminhões vinculados ao motorista pelo gestor
 appMotoristaRoutes.get('/veiculos', V.listar);
 appMotoristaRoutes.get('/veiculos/:id', V.detalhe);
+
+// Checklist pré-viagem (Fase 5)
+appMotoristaRoutes.get('/checklist/modelo', I.modelo);
+appMotoristaRoutes.post('/inspecoes', I.enviar);
+appMotoristaRoutes.get('/inspecoes', I.listar);
+appMotoristaRoutes.get('/inspecoes/:id', I.detalhe);
 
 // Administrador da oficina: escolhe o cliente cujas frotas vai ver
 appMotoristaRoutes.get('/admin/clientes', ADM.clientes);

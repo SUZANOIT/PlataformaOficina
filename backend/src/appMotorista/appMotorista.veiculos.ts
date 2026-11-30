@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { basePrisma } from '../lib/prisma';
 import { AppError, DriverScope, getDriverScope, handleAppError } from './appMotorista.scope';
+import { situacaoSelect, situacaoVeiculo } from '../checklist/checklist.service';
 
 /** Situações em que o caminhão não aparece para o motorista. */
 export const STATUS_VEICULO_FORA_DE_USO = ['INATIVO', 'VENDIDO'];
@@ -27,21 +28,17 @@ export function veiculosAutorizadosWhere(scope: DriverScope, extra: Prisma.Vehic
 
 const veiculoSelect = {
   id: true, placa: true, marca: true, modelo: true, versao: true, frota: true, subfrota: true, prefixo: true,
-  anoFabricacao: true, anoModelo: true, cor: true, tipoVeiculo: true, combustivel: true, kmAtual: true, status: true,
+  anoFabricacao: true, anoModelo: true, cor: true, tipoVeiculo: true, combustivel: true, kmAtual: true,
+  ...situacaoSelect,
 } satisfies Prisma.VehicleSelect;
 
 type VeiculoApp = Prisma.VehicleGetPayload<{ select: typeof veiculoSelect }>;
 
-/**
- * Situação exibida no app. Nesta fase vem só do cadastro do veículo; a partir da
- * Fase 5 passa a considerar o resultado das inspeções e ocorrências impeditivas.
- */
-function situacao(v: VeiculoApp) {
-  if (v.status === 'EM_MANUTENCAO') return { codigo: 'EM_MANUTENCAO', descricao: 'Em manutenção' };
-  return { codigo: 'DISPONIVEL', descricao: 'Disponível' };
+/** Caminhão como o app recebe: situação calculada pelas inspeções e falhas impeditivas abertas. */
+export function veiculoView(v: VeiculoApp) {
+  const { ocorrencias: _o, inspecoes: _i, ...dados } = v;
+  return { ...dados, numeroFrota: v.prefixo || v.frota || null, ...situacaoVeiculo(v) };
 }
-
-const veiculoView = (v: VeiculoApp) => ({ ...v, numeroFrota: v.prefixo || v.frota || null, situacao: situacao(v) });
 
 /** Caminhão autorizado para o motorista ou erro 404 (nunca revela caminhões de terceiros). */
 export async function buscarVeiculoAutorizado(scope: DriverScope, vehicleId: string) {

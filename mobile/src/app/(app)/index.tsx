@@ -1,6 +1,7 @@
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import type { Veiculo } from '../../api';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../auth/AuthProvider';
 import { formatarKm } from '../../lib/km';
@@ -9,12 +10,34 @@ import { Aviso, Botao, Carregando, Cartao, estilos } from '../../ui/componentes'
 import { cores, espaco, fonte } from '../../ui/theme';
 import { useVeiculos } from '../../ui/useVeiculos';
 import { Situacao, VeiculoResumo } from '../../ui/VeiculoResumo';
+import { dataHora } from '../../ui/StatusInspecao';
 
 function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: espaco.md }}>
       <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>{rotulo}</Text>
       <Text style={{ fontSize: fonte.normal, color: cores.texto, fontWeight: '700', flexShrink: 1, textAlign: 'right' }}>{valor}</Text>
+    </View>
+  );
+}
+
+/** Pode sair com o caminhão? Decidido pelo servidor (checklist aprovado e nenhuma falha impeditiva aberta). */
+function Liberacao({ veiculo }: { veiculo: Veiculo }) {
+  const cod = veiculo.situacao.codigo;
+  const hora = veiculo.liberadoAte ? new Date(veiculo.liberadoAte).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null;
+  const v = veiculo.liberadoParaViagem
+    ? { cor: cores.sucesso, fundo: cores.sucessoFundo, titulo: 'LIBERADO PARA VIAGEM', texto: hora ? `Checklist válido até ${hora}.` : 'Checklist aprovado.' }
+    : cod === 'BLOQUEADO'
+      ? { cor: cores.erro, fundo: cores.erroFundo, titulo: 'CAMINHÃO BLOQUEADO', texto: 'Há falha impeditiva sem solução. Não saia com este caminhão: a oficina precisa resolver.' }
+      : cod === 'AGUARDANDO_AVALIACAO'
+        ? { cor: cores.alerta, fundo: cores.alertaFundo, titulo: 'AGUARDANDO AVALIAÇÃO', texto: 'Aguarde o gestor avaliar o último checklist.' }
+        : cod === 'EM_MANUTENCAO'
+          ? { cor: cores.alerta, fundo: cores.alertaFundo, titulo: 'EM MANUTENÇÃO', texto: 'Caminhão em manutenção na oficina.' }
+          : { cor: cores.info, fundo: cores.infoFundo, titulo: 'FAÇA O CHECKLIST', texto: 'Antes de sair, faça o checklist pré-viagem.' };
+  return (
+    <View style={{ backgroundColor: v.fundo, borderLeftWidth: 8, borderLeftColor: v.cor, borderRadius: 14, padding: espaco.md, gap: 4 }} accessibilityRole="summary">
+      <Text style={{ fontSize: fonte.grande, fontWeight: '900', color: v.cor }}>{v.titulo}</Text>
+      <Text style={{ fontSize: fonte.normal, color: cores.texto, lineHeight: 24 }}>{v.texto}</Text>
     </View>
   );
 }
@@ -95,15 +118,21 @@ export default function Inicio() {
           <Situacao veiculo={veiculo} />
           <View style={{ height: 1, backgroundColor: cores.bordaSuave, marginVertical: espaco.xs }} />
           <Linha rotulo="Quilometragem" valor={formatarKm(selecao.km)} />
-          <Linha rotulo="Último checklist" valor="Nenhum registrado" />
+          {veiculo.ultimoChecklist ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/inspecoes/[id]', params: { id: veiculo.ultimoChecklist!.id } })}>
+              <Linha rotulo="Último checklist" valor={`${veiculo.ultimoChecklist.descricao} · ${dataHora(veiculo.ultimoChecklist.finalizadaEm)}`} />
+            </Pressable>
+          ) : <Linha rotulo="Último checklist" valor="Nenhum registrado" />}
           <Botao variante="texto" titulo="Trocar caminhão ou KM" onPress={() => router.push('/veiculos')} />
         </Cartao>
 
-        {/* Checklist pré-viagem e de retorno chegam nas Fases 5 e 6; o vínculo já bloqueia quem não tem caminhão */}
-        <Botao titulo="NOVO CHECKLIST" subtitulo={podeChecklist ? 'Disponível na próxima versão do app' : 'Sem caminhão vinculado'} desabilitado onPress={() => undefined} />
+        <Liberacao veiculo={veiculo} />
+
+        <Botao titulo="NOVO CHECKLIST" subtitulo={podeChecklist ? 'Pré-viagem' : 'Sem caminhão vinculado'} desabilitado={!podeChecklist} onPress={() => router.push('/checklist')} />
+        {/* Checklist de retorno: Fase 6. Ocorrências: Fase 9 */}
         <Botao variante="secundario" titulo="CHECKLIST DE RETORNO" subtitulo="Disponível na próxima versão do app" desabilitado onPress={() => undefined} />
         <View style={{ flexDirection: 'row', gap: espaco.md }}>
-          <Botao style={{ flex: 1 }} variante="secundario" titulo="HISTÓRICO" subtitulo="Em breve" desabilitado onPress={() => undefined} />
+          <Botao style={{ flex: 1 }} variante="secundario" titulo="HISTÓRICO" subtitulo="Meus checklists" onPress={() => router.push('/inspecoes')} />
           <Botao style={{ flex: 1 }} variante="secundario" titulo="OCORRÊNCIAS" subtitulo="Em breve" desabilitado onPress={() => undefined} />
         </View>
         {erro ? <Aviso tipo="alerta">{erro.message}</Aviso> : null}

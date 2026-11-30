@@ -16,6 +16,8 @@ export interface Selecao {
 }
 
 interface SelecaoContexto {
+  /** Dono dos dados salvos no aparelho (motorista, ou administrador + cliente). */
+  dono: string | null;
   selecao: Selecao | null;
   carregada: boolean;
   escolher: (veiculo: Veiculo, km: number) => Promise<void>;
@@ -60,7 +62,7 @@ export function SelecaoProvider({ children }: { children: ReactNode }) {
   }, [selecao, salvar]);
   const limpar = useCallback(() => salvar(null), [salvar]);
 
-  const valor = useMemo(() => ({ selecao, carregada, escolher, atualizarVeiculo, limpar }), [selecao, carregada, escolher, atualizarVeiculo, limpar]);
+  const valor = useMemo(() => ({ dono: driverId || null, selecao, carregada, escolher, atualizarVeiculo, limpar }), [driverId, selecao, carregada, escolher, atualizarVeiculo, limpar]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 
