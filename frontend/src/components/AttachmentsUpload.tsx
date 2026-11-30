@@ -363,7 +363,6 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           <div className="flex justify-between items-end border-b border-border pb-2">
             <div>
               <h4 className="font-semibold text-foreground">Boleto</h4>
-              {quoteDetails && <span className="text-xs text-muted-foreground">Total da OS: <strong className="text-emerald-600">{formatCurrency(totalQuote)}</strong></span>}
             </div>
           </div>
           {!readOnly && (
