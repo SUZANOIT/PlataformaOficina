@@ -651,26 +651,46 @@ export const PortalGestorController = {
       const byId = new Map(quotes.map(q => [q.id, q]));
       const anexos = quotes.length ? await basePrisma.anexoNF.findMany({
         where: { quoteId: { in: quotes.map(q => q.id) }, tipo: 'BOLETO' },
-        select: { id: true, nomeOriginal: true, valor: true, comentario: true, createdAt: true, quoteId: true },
-        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true, nomeOriginal: true, valor: true, comentario: true, createdAt: true, quoteId: true, vencimento: true,
+          receivable: { select: { status: true, vencimento: true, dataRecebimento: true } },
+        },
+        orderBy: [{ vencimento: 'asc' }, { createdAt: 'desc' }],
       }) : [];
 
       const boletos = anexos.map(a => {
         const q = byId.get(a.quoteId);
+        // Situação vem da conta a receber (baixa feita no financeiro da oficina)
+        const vencimento = a.receivable?.vencimento || a.vencimento;
+        const statusReceber = a.receivable?.status || null;
+        const pago = !!statusReceber && isReceivedStatus(statusReceber);
+        const cancelado = !!statusReceber && isCancelledStatus(statusReceber);
+        const situacao = pago ? 'PAGO' : cancelado ? 'CANCELADO'
+          : vencimento && new Date(vencimento) < new Date() ? 'VENCIDO' : 'EM_ABERTO';
         return {
           id: a.id,
           nome: a.nomeOriginal,
           valor: a.valor,
           observacao: a.comentario,
           data: a.createdAt,
+          vencimento,
+          situacao,
+          dataPagamento: pago ? a.receivable?.dataRecebimento ?? null : null,
           os: q?.numeroOrcamento ?? null,
           statusOs: q?.status ?? null,
           placa: q?.veiculoPlaca || null,
           downloadPath: `/portal-gestor/documentos/os/${a.id}/download`,
         };
       });
-      const valorTotal = boletos.reduce((acc, b) => acc + (Number(b.valor) || 0), 0);
-      return res.json({ boletos, quantidade: boletos.length, valorTotal });
+      const soma = (lista: typeof boletos) => lista.reduce((acc, b) => acc + (Number(b.valor) || 0), 0);
+      const ativos = boletos.filter(b => b.situacao !== 'CANCELADO');
+      return res.json({
+        boletos,
+        quantidade: ativos.length,
+        valorTotal: soma(ativos),
+        valorEmAberto: soma(ativos.filter(b => b.situacao === 'EM_ABERTO' || b.situacao === 'VENCIDO')),
+        valorVencido: soma(ativos.filter(b => b.situacao === 'VENCIDO')),
+      });
     } catch (error) {
       return handlePortalError(res, error, 'listBoletos');
     }

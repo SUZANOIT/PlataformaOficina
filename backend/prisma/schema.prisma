@@ -296,12 +296,17 @@ model AnexoNF {
   tamanho       Int
   valor         Float?
   comentario    String?  @db.Text
+  // Boleto: data de vencimento e conta a receber lançada junto com o anexo
+  vencimento    DateTime?
+  receivableId  String?              @map("receivable_id")
+  receivable    FinancialReceivable? @relation(fields: [receivableId], references: [id], onDelete: SetNull)
   etag          String?
   usuarioUpload String   @map("usuario_upload")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
   @@index([quoteId])
+  @@index([receivableId])
   @@map("anexos_nf")
 }
 
@@ -412,6 +417,7 @@ model FinancialReceivable {
   attachments  FinancialAttachment[]
   audits       FinancialAudit[]
   linkedQuotes ReceivableQuoteLink[]
+  anexosBoleto AnexoNF[]
 
   responsavel_lancamento_id   String?
   responsavel_lancamento_nome String?
