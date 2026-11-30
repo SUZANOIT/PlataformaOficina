@@ -8,6 +8,7 @@ const MENSAGENS_FIM: Record<string, string> = {
   APP_ACCESS_MISSING: 'Seu acesso ao aplicativo não está liberado. Procure o gestor da frota.',
   DRIVER_INACTIVE: 'Seu cadastro está inativo. Procure o gestor da frota.',
   CLIENT_BLOCKED: 'A empresa está sem acesso ao aplicativo. Procure o gestor da frota.',
+  ADMIN_REVOKED: 'Seu usuário não é mais administrador da oficina.',
 };
 
 interface AuthContexto {
@@ -19,6 +20,8 @@ interface AuthContexto {
   entrou: (m: Motorista) => void;
   sair: () => Promise<void>;
   atualizarPerfil: () => Promise<void>;
+  /** Perfil devolvido pelo servidor (ex.: depois de o administrador escolher o cliente). */
+  definirPerfil: (m: Motorista) => void;
 }
 
 const Ctx = createContext<AuthContexto | null>(null);
@@ -67,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const valor = useMemo(() => ({
-    estado, motorista, avisoSessao, limparAviso: () => setAvisoSessao(null), entrou, sair, atualizarPerfil,
+    estado, motorista, avisoSessao, limparAviso: () => setAvisoSessao(null), entrou, sair, atualizarPerfil, definirPerfil: setMotorista,
   }), [estado, motorista, avisoSessao, entrou, sair, atualizarPerfil]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;

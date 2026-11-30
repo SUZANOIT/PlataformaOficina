@@ -129,3 +129,27 @@ describe('ApiClient — sessão', () => {
     expect(store.atual()).toBeNull();
   });
 });
+
+describe('ApiClient — administrador da oficina', () => {
+  const valida = (): SessaoArmazenada => ({ accessToken: 'access-0', accessExpiraEm: Date.now() + 600_000, refreshToken: 'refresh-0', refreshExpiraEm: new Date(Date.now() + 86400000).toISOString() });
+
+  it('busca clientes com o termo na URL e escolhe o cliente com PUT', async () => {
+    const { api, fetchImpl } = cliente(memoria(valida()), (url, init) => (init.method === 'PUT'
+      ? resposta(200, { ...motorista, tipo: 'ADMIN', empresa: { id: 'c1', nome: 'Transportes X' } })
+      : resposta(200, { clientes: [{ id: 'c1', nome: 'Transportes X', cnpj: null, cidade: null, caminhoes: 3 }], clienteSelecionadoId: null })));
+    const r = await api.clientes(' trans x ');
+    expect(fetchImpl.mock.calls[0][0]).toBe('http://api/app-motorista/admin/clientes?busca=trans%20x');
+    expect(r.clientes[0].caminhoes).toBe(3);
+    const perfil = await api.selecionarCliente('c1');
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ clientId: 'c1' });
+    expect(perfil.empresa?.id).toBe('c1');
+  });
+
+  it('perder o nível Administrador encerra a sessão no aparelho', async () => {
+    const store = memoria(valida());
+    const { api, onSessaoEncerrada } = cliente(store, () => resposta(403, { error: 'Seu usuário não é mais administrador da oficina.', code: 'ADMIN_REVOKED' }));
+    await expect(api.veiculos()).rejects.toMatchObject({ code: 'ADMIN_REVOKED' });
+    expect(store.atual()).toBeNull();
+    expect(onSessaoEncerrada).toHaveBeenCalledWith('ADMIN_REVOKED');
+  });
+});

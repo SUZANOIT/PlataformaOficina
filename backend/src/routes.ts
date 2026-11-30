@@ -48,6 +48,7 @@ import { PortalGestorAuthController, PortalAccessController } from './portalGest
 import { isPortalAllowedPath } from './portalGestor/portalGestor.scope';
 import { ManutencaoOficinaController } from './manutencao/manutencao.controller';
 import { appMotoristaRoutes } from './appMotorista/appMotorista.routes';
+import { AppAdminOficinaController } from './appMotorista/appMotorista.admin';
 const onboardingController = new OnboardingController();
 const webhookController = new WebhookController();
 
@@ -302,6 +303,10 @@ routes.get('/users', AuthController.listUsers);
 routes.post('/users', AuthController.createUser);
 routes.put('/users/:id', AuthController.updateUser);
 routes.delete('/users/:id', AuthController.deleteUser);
+// App Motorista: acesso do administrador da oficina ao aplicativo (CPF + senha provisória)
+routes.get('/users/:id/acesso-app', AppAdminOficinaController.getAcesso);
+routes.post('/users/:id/acesso-app', AppAdminOficinaController.gerarAcesso);
+routes.put('/users/:id/acesso-app/status', AppAdminOficinaController.setStatus);
 
 // Empresas
 routes.use('/companies', authMiddleware);

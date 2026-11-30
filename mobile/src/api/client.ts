@@ -1,4 +1,4 @@
-import type { EmpresaOpcao, Motorista, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
+import type { ClienteOpcao, EmpresaOpcao, Motorista, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
 import { sessaoDeTokens, type TokenStore } from '../auth/tokenStore';
 
 /** Erro padronizado da API (status 0 = sem conexão / tempo esgotado). */
@@ -15,7 +15,7 @@ export class ApiError extends Error {
 /** Códigos em que a sessão acabou de vez: o app volta para o login. */
 const FIM_DE_SESSAO = new Set([
   'TOKEN_REVOKED', 'REFRESH_INVALID', 'INVALID_TOKEN', 'NO_SESSION',
-  'APP_ACCESS_BLOCKED', 'APP_ACCESS_MISSING', 'DRIVER_INACTIVE', 'CLIENT_BLOCKED',
+  'APP_ACCESS_BLOCKED', 'APP_ACCESS_MISSING', 'DRIVER_INACTIVE', 'CLIENT_BLOCKED', 'ADMIN_REVOKED',
 ]);
 
 export type ResultadoLogin =
@@ -174,6 +174,17 @@ export class ApiClient {
 
   veiculos() {
     return this.autenticado<VeiculosResposta>('GET', '/app-motorista/veiculos');
+  }
+
+  // ------------------------------------------------------------ administrador da oficina
+  clientes(busca?: string) {
+    const q = busca?.trim() ? `?busca=${encodeURIComponent(busca.trim())}` : '';
+    return this.autenticado<{ clientes: ClienteOpcao[]; clienteSelecionadoId: string | null }>('GET', `/app-motorista/admin/clientes${q}`);
+  }
+
+  /** Escolhe o cliente cujas frotas o administrador vai ver; devolve o perfil atualizado. */
+  selecionarCliente(clientId: string) {
+    return this.autenticado<Motorista>('PUT', '/app-motorista/admin/cliente', { clientId });
   }
 
   veiculo(id: string) {

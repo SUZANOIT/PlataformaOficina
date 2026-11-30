@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { AppMotoristaAuthController as A } from './appMotorista.auth.controller';
 import { driverAuthMiddleware } from './appMotorista.scope';
 import { AppMotoristaVeiculosController as V } from './appMotorista.veiculos';
+import { AppMotoristaAdminController as ADM } from './appMotorista.admin';
 import { limitarPorCpf, limitarPorIp, normalizarCpfNoCorpo } from './appMotorista.rateLimit';
 
 /**
@@ -23,6 +24,10 @@ appMotoristaRoutes.post('/conta/senha', A.alterarSenha);
 // Caminhões vinculados ao motorista pelo gestor
 appMotoristaRoutes.get('/veiculos', V.listar);
 appMotoristaRoutes.get('/veiculos/:id', V.detalhe);
+
+// Administrador da oficina: escolhe o cliente cujas frotas vai ver
+appMotoristaRoutes.get('/admin/clientes', ADM.clientes);
+appMotoristaRoutes.put('/admin/cliente', ADM.selecionarCliente);
 
 // Rotas inexistentes respondem 404 em JSON (não caem na página do sistema web)
 appMotoristaRoutes.use((_req, res) => res.status(404).json({ error: 'Recurso não encontrado no App Motorista.' }));

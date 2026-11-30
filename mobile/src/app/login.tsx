@@ -48,10 +48,11 @@ export default function Login() {
   if (empresas) {
     return (
       <Tela>
-        <Titulo>Escolha a empresa</Titulo>
-        <Paragrafo suave>Seu CPF está cadastrado em mais de uma empresa. Em qual você vai trabalhar agora?</Paragrafo>
+        <Titulo>{empresas.some(e => e.perfil === 'ADMIN') ? 'Como você vai entrar?' : 'Escolha a empresa'}</Titulo>
+        <Paragrafo suave>Seu CPF tem mais de um acesso. Qual você vai usar agora?</Paragrafo>
         {empresas.map(e => (
-          <Botao key={e.clientId} variante="secundario" titulo={e.nome || 'Empresa'} subtitulo={e.oficina ? `Oficina: ${e.oficina}` : undefined}
+          <Botao key={e.clientId} variante="secundario" titulo={e.nome || 'Empresa'}
+            subtitulo={e.perfil === 'ADMIN' ? `Frotas de todos os clientes${e.oficina ? ` · ${e.oficina}` : ''}` : e.oficina ? `Oficina: ${e.oficina}` : undefined}
             carregando={enviando} onPress={() => entrar(e.clientId)} />
         ))}
         {erro ? <Aviso tipo="erro">{erro}</Aviso> : null}

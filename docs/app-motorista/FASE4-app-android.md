@@ -1,7 +1,7 @@
 # App Motorista — Fase 4: Aplicativo Android (base)
 
 Primeira versão instalável do aplicativo: login, seleção do caminhão, quilometragem e tela inicial.
-O checklist em si chega nas Fases 5 e 6. O código fica em [`mobile/`](../../mobile/), e as instruções de instalação e build estão em [`mobile/README.md`](../../mobile/README.md).
+O checklist em si chega nas Fases 5 e 6. O acesso do administrador da oficina (escolhe o cliente e vê todos os caminhões) está em [ADMIN-oficina.md](ADMIN-oficina.md). O código fica em [`mobile/`](../../mobile/), e as instruções de instalação e build estão em [`mobile/README.md`](../../mobile/README.md).
 
 ## Tecnologia
 
@@ -48,9 +48,10 @@ Nesta fase o KM fica só no aparelho e aparece na tela inicial. Ele vai para o s
 cd mobile && npm test
 ```
 
-São 22 testes:
+São 24 testes:
 - **Regras:** CPF, KM e senha.
 - **Cliente da API:** login e seus desvios (senha provisória, escolha de empresa, erros, sem conexão), renovação antes de vencer, nova tentativa após expiração, renovação única em paralelo, encerramento por bloqueio e por refresh recusado, sessão preservada sem internet e logout que apaga os tokens mesmo offline.
+- **Administrador da oficina:** busca e escolha do cliente, e encerramento ao perder o nível Administrador.
 
 Typecheck (`npm run typecheck`) e lint (`npm run lint`) também passam.
 

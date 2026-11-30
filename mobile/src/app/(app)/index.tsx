@@ -37,7 +37,19 @@ export default function Inicio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dados]);
 
+  // Administrador da oficina: primeiro escolhe o cliente cujas frotas vai ver
+  const admin = motorista?.tipo === 'ADMIN';
+  if ((admin && !motorista?.empresa) || erro?.code === 'CLIENTE_NAO_SELECIONADO') return <Redirect href="/clientes" />;
+
   if (!carregada || (carregando && !dados && !erro)) return <Carregando />;
+
+  const cartaoCliente = admin ? (
+    <Cartao>
+      <Text style={{ fontSize: fonte.pequena, fontWeight: '700', color: cores.textoSuave }}>CLIENTE · ADMINISTRADOR DA OFICINA</Text>
+      <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.texto }}>{motorista?.empresa?.nome}</Text>
+      <Botao variante="texto" titulo="Trocar cliente" onPress={() => router.push('/clientes')} />
+    </Cartao>
+  ) : null;
 
   // Sem conexão e sem dados: mostra o que está salvo, com aviso
   if (erro && !dados) {
@@ -57,8 +69,9 @@ export default function Inicio() {
       <SafeAreaView style={{ flex: 1 }} edges={['bottom']}>
         <ScrollView contentContainerStyle={estilos.conteudo} refreshControl={<RefreshControl refreshing={carregando} onRefresh={recarregar} />}>
           <Text style={estilos.titulo}>Olá, {motorista?.nome?.split(' ')[0] || 'motorista'}</Text>
+          {cartaoCliente}
           <Aviso tipo="alerta">{dados.mensagem || 'Não existe caminhão vinculado ao seu cadastro. Entre em contato com o gestor da sua frota.'}</Aviso>
-          <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>O checklist fica bloqueado até o gestor vincular um caminhão ao seu cadastro. Puxe a tela para baixo para atualizar.</Text>
+          {!admin ? <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>O checklist fica bloqueado até o gestor vincular um caminhão ao seu cadastro. Puxe a tela para baixo para atualizar.</Text> : null}
           <Botao variante="secundario" titulo="Atualizar" carregando={carregando} onPress={recarregar} />
         </ScrollView>
       </SafeAreaView>
@@ -74,6 +87,7 @@ export default function Inicio() {
     <SafeAreaView style={{ flex: 1 }} edges={['bottom']}>
       <ScrollView contentContainerStyle={estilos.conteudo} refreshControl={<RefreshControl refreshing={carregando} onRefresh={recarregar} />}>
         <Text style={{ fontSize: fonte.grande, color: cores.texto }}>Olá, <Text style={{ fontWeight: '800' }}>{motorista?.nome?.split(' ')[0] || 'motorista'}</Text></Text>
+        {cartaoCliente}
 
         <Cartao style={{ borderLeftWidth: 6, borderLeftColor: cores.marca }}>
           <Text style={{ fontSize: fonte.pequena, fontWeight: '700', color: cores.textoSuave }}>CAMINHÃO SELECIONADO</Text>

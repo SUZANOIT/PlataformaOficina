@@ -7,18 +7,21 @@ import { AppError, DriverScope, getDriverScope, handleAppError } from './appMoto
 export const STATUS_VEICULO_FORA_DE_USO = ['INATIVO', 'VENDIDO'];
 
 export const MENSAGEM_SEM_VINCULO = 'Não existe caminhão vinculado ao seu cadastro. Entre em contato com o gestor da sua frota.';
+export const MENSAGEM_CLIENTE_SEM_CAMINHAO = 'Este cliente não tem caminhão em uso cadastrado.';
 
 /**
- * Caminhões que o motorista pode usar: vinculados pelo gestor, do mesmo cliente
- * e oficina do motorista, e em uso. Base de toda validação de vínculo do app.
+ * Caminhões que o usuário do app pode usar. Base de toda validação de vínculo do app.
+ * - Motorista: vinculados pelo gestor, do mesmo cliente e oficina, e em uso.
+ * - Administrador da oficina: todos os caminhões em uso do cliente escolhido na sessão.
  */
 export function veiculosAutorizadosWhere(scope: DriverScope, extra: Prisma.VehicleWhereInput = {}): Prisma.VehicleWhereInput {
+  if (!scope.clientId) throw new AppError(409, 'Escolha o cliente para ver os caminhões.', 'CLIENTE_NAO_SELECIONADO');
   return {
     ...extra,
     clienteId: scope.clientId,
     client: { companyId: scope.companyId },
     status: { notIn: STATUS_VEICULO_FORA_DE_USO },
-    motoristasVinculados: { some: { driverId: scope.driverId } },
+    ...(scope.tipo === 'MOTORISTA' ? { motoristasVinculados: { some: { driverId: scope.driverId } } } : {}),
   };
 }
 
@@ -58,7 +61,9 @@ export const AppMotoristaVeiculosController = {
         orderBy: [{ placa: 'asc' }],
       });
       if (veiculos.length === 0) {
-        return res.json({ veiculos: [], podeIniciarChecklist: false, codigo: 'SEM_VEICULO_VINCULADO', mensagem: MENSAGEM_SEM_VINCULO });
+        return scope.tipo === 'ADMIN'
+          ? res.json({ veiculos: [], podeIniciarChecklist: false, codigo: 'CLIENTE_SEM_CAMINHAO', mensagem: MENSAGEM_CLIENTE_SEM_CAMINHAO })
+          : res.json({ veiculos: [], podeIniciarChecklist: false, codigo: 'SEM_VEICULO_VINCULADO', mensagem: MENSAGEM_SEM_VINCULO });
       }
       return res.json({ veiculos: veiculos.map(veiculoView), podeIniciarChecklist: true });
     } catch (error) {

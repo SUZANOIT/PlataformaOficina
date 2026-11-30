@@ -21,6 +21,7 @@ export default function AppLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: 'Suzano IT Motorista', headerBackVisible: false, headerRight: () => <BotaoConta /> }} />
+      <Stack.Screen name="clientes" options={{ title: 'Escolha o cliente' }} />
       <Stack.Screen name="veiculos" options={{ title: 'Escolha o caminhão' }} />
       <Stack.Screen name="km" options={{ title: 'Quilometragem' }} />
       <Stack.Screen name="conta" options={{ title: 'Minha conta' }} />

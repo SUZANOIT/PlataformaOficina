@@ -1,6 +1,13 @@
 /** Tipos da API /app-motorista (ver docs/app-motorista/FASE2 e FASE3). */
+export type PerfilApp = 'MOTORISTA' | 'ADMIN';
+
+/**
+ * Usuário do app. Para o administrador da oficina (`tipo: 'ADMIN'`), `empresa`
+ * é o cliente escolhido na sessão (null até escolher) e os dados de CNH vêm vazios.
+ */
 export interface Motorista {
   id: string;
+  tipo?: PerfilApp;
   nome: string;
   cpf: string; // mascarado
   cnh: string | null;
@@ -24,9 +31,20 @@ export interface SessaoResposta extends Tokens {
 }
 
 export interface EmpresaOpcao {
+  /** clientId do cliente, ou 'ADMIN' para entrar como administrador da oficina */
   clientId: string;
+  perfil?: PerfilApp;
   nome: string | null;
   oficina: string | null;
+}
+
+/** Cliente da oficina que o administrador pode escolher. */
+export interface ClienteOpcao {
+  id: string;
+  nome: string;
+  cnpj: string | null;
+  cidade: string | null;
+  caminhoes: number;
 }
 
 export interface Veiculo {

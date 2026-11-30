@@ -2,18 +2,17 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { basePrisma } from '../lib/prisma';
 import { getJwtSecret } from '../lib/security/jwtSecret';
-import { TOKEN_MOTORISTA } from './appMotorista.session';
+import { TOKEN_ADMIN, TOKEN_MOTORISTA } from './appMotorista.session';
 
 /**
- * Escopo do App Motorista. Toda consulta do app filtra por estes três campos
- * (oficina, cliente PJ e motorista), resolvidos no servidor a partir do token.
+ * Escopo do App Motorista, resolvido no servidor a partir do token.
+ * - MOTORISTA: oficina, cliente e motorista fixos; vê só os caminhões vinculados.
+ * - ADMIN: administrador da oficina; vê todos os caminhões do cliente escolhido
+ *   na sessão (clientId null = ainda não escolheu).
  */
-export interface DriverScope {
-  driverId: string;
-  companyId: string;
-  clientId: string;
-  sessionId: string;
-}
+export type DriverScope =
+  | { tipo: 'MOTORISTA'; driverId: string; userId: null; companyId: string; clientId: string; sessionId: string }
+  | { tipo: 'ADMIN'; driverId: null; userId: string; companyId: string; clientId: string | null; sessionId: string };
 
 export class AppError extends Error {
   constructor(public status: number, message: string, public code?: string) {
@@ -43,10 +42,59 @@ export function bloqueioDoMotorista(driver: {
   return null;
 }
 
+/** Usuário da oficina que pode usar o app como administrador (null = liberado). */
+export function bloqueioDoAdmin(user: {
+  status: string;
+  roleAdmin: boolean;
+  companyId: string | null;
+  clientId: string | null;
+  appAdminCredencial: { ativo: boolean } | null;
+}): { status: number; error: string; code: string } | null {
+  if (!user.appAdminCredencial) return { status: 403, error: 'Acesso ao aplicativo não liberado. Procure o administrador da oficina.', code: 'APP_ACCESS_MISSING' };
+  if (user.status !== 'ATIVO') return { status: 403, error: 'Usuário inativo. Procure o administrador da oficina.', code: 'DRIVER_INACTIVE' };
+  if (!user.appAdminCredencial.ativo) return { status: 403, error: 'Acesso ao aplicativo bloqueado. Procure o administrador da oficina.', code: 'APP_ACCESS_BLOCKED' };
+  if (!user.roleAdmin || !user.companyId || user.clientId) {
+    return { status: 403, error: 'Seu usuário não é mais administrador da oficina.', code: 'ADMIN_REVOKED' };
+  }
+  return null;
+}
+
+/** Cliente da sessão do administrador só vale se for da mesma oficina e estiver ativo. */
+export const clienteValidoParaAdmin = (client: { companyId: string | null; status: string } | null, companyId: string) =>
+  !!client && client.companyId === companyId && client.status !== 'INATIVO';
+
+async function escopoAdmin(decoded: any, res: Response): Promise<DriverScope | null> {
+  const [user, sessao] = await Promise.all([
+    basePrisma.user.findUnique({
+      where: { id: decoded.id },
+      select: {
+        id: true, status: true, roleAdmin: true, companyId: true, clientId: true,
+        appAdminCredencial: { select: { ativo: true, tokenVersion: true } },
+      },
+    }),
+    basePrisma.appAdminSession.findUnique({
+      where: { id: decoded.sid },
+      select: { userId: true, revogadaEm: true, expiraEm: true, clientId: true, client: { select: { companyId: true, status: true } } },
+    }),
+  ]);
+  if (!user || !sessao || sessao.userId !== user.id || sessao.revogadaEm || sessao.expiraEm <= new Date()
+    || (Number(decoded.tv) || 0) !== (user.appAdminCredencial?.tokenVersion ?? -1)) {
+    res.status(401).json({ error: 'Sessão encerrada. Entre novamente.', code: 'TOKEN_REVOKED' });
+    return null;
+  }
+  const bloqueio = bloqueioDoAdmin(user);
+  if (bloqueio) {
+    res.status(bloqueio.status).json({ error: bloqueio.error, code: bloqueio.code });
+    return null;
+  }
+  const clientId = sessao.clientId && clienteValidoParaAdmin(sessao.client, user.companyId!) ? sessao.clientId : null;
+  return { tipo: 'ADMIN', driverId: null, userId: user.id, companyId: user.companyId!, clientId, sessionId: decoded.sid };
+}
+
 /**
- * Autenticação das rotas do App Motorista. Aceita somente token do tipo "driver"
- * e revalida a cada requisição: sessão aberta, versão do token, motorista ativo,
- * acesso liberado e cliente ativo.
+ * Autenticação das rotas do App Motorista. Aceita somente tokens do app (motorista
+ * ou administrador da oficina) e revalida a cada requisição: sessão aberta, versão
+ * do token, cadastro ativo, acesso liberado e cliente ativo.
  */
 export async function driverAuthMiddleware(req: Request, res: Response, next: NextFunction) {
   const [scheme, token] = String(req.headers.authorization || '').split(' ');
@@ -59,11 +107,18 @@ export async function driverAuthMiddleware(req: Request, res: Response, next: Ne
     if (error?.name === 'TokenExpiredError') return res.status(401).json({ error: 'Sessão expirada.', code: 'TOKEN_EXPIRED' });
     return res.status(401).json({ error: 'Token inválido.', code: 'INVALID_TOKEN' });
   }
-  if (decoded?.typ !== TOKEN_MOTORISTA || !decoded.id || !decoded.sid) {
+  if ((decoded?.typ !== TOKEN_MOTORISTA && decoded?.typ !== TOKEN_ADMIN) || !decoded.id || !decoded.sid) {
     return res.status(401).json({ error: 'Token inválido.', code: 'INVALID_TOKEN' });
   }
 
   try {
+    if (decoded.typ === TOKEN_ADMIN) {
+      const scope = await escopoAdmin(decoded, res);
+      if (!scope) return;
+      (req as any).driverScope = scope;
+      return next();
+    }
+
     const [driver, sessao] = await Promise.all([
       basePrisma.fleetDriver.findUnique({
         where: { id: decoded.id },
@@ -85,7 +140,7 @@ export async function driverAuthMiddleware(req: Request, res: Response, next: Ne
     const bloqueio = bloqueioDoMotorista(driver);
     if (bloqueio) return res.status(bloqueio.status).json({ error: bloqueio.error, code: bloqueio.code });
 
-    (req as any).driverScope = { driverId: driver.id, companyId: driver.companyId, clientId: driver.clientId, sessionId: decoded.sid } satisfies DriverScope;
+    (req as any).driverScope = { tipo: 'MOTORISTA', driverId: driver.id, userId: null, companyId: driver.companyId, clientId: driver.clientId, sessionId: decoded.sid } satisfies DriverScope;
     return next();
   } catch (error) {
     console.error('[AppMotorista] Erro na autenticação:', error);

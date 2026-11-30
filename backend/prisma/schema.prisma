@@ -55,6 +55,10 @@ model User {
   portalAuditorias      PortalAuditoria[]
 
   solicitacoesCriadas  SolicitacaoOrcamento[] @relation("SolicitacaoSolicitante")
+
+  // App Motorista: administrador da oficina entra pelo CPF e vê as frotas dos clientes
+  appAdminCredencial AppAdminCredential?
+  appAdminSessoes    AppAdminSession[]
   ordensServicoGeradas OrdemServico[]         @relation("OrdemServicoGeradaPor")
 
   @@index([email])
@@ -178,6 +182,7 @@ model Client {
 
   portalUsers     User[]           @relation("ClientPortalUsers")
   fleetDrivers    FleetDriver[]
+  appAdminSessoes AppAdminSession[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -2321,4 +2326,44 @@ model OrdemServico {
   @@index([clientId])
   @@index([vehicleId])
   @@map("ordens_servico")
+}
+
+// App Motorista — acesso do administrador da oficina (usuário com roleAdmin).
+// Entra no app pelo CPF, escolhe um cliente da oficina e vê todos os caminhões dele.
+model AppAdminCredential {
+  userId             String    @id @map("user_id")
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // CPF só com dígitos: é o login no aplicativo
+  cpf                String    @unique
+  senhaHash          String    @map("senha_hash")
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  ativo              Boolean   @default(true)
+  tokenVersion       Int       @default(0) @map("token_version")
+  ultimoAcessoEm     DateTime? @map("ultimo_acesso_em")
+  senhaAlteradaEm    DateTime? @map("senha_alterada_em")
+  // Administrador que liberou o acesso
+  createdById        String?   @map("created_by")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@map("app_admin_credentials")
+}
+
+model AppAdminSession {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Cliente escolhido no app (null = ainda não escolheu)
+  clientId    String?   @map("client_id")
+  client      Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  refreshHash String    @unique @map("refresh_hash")
+  dispositivo String?
+  ip          String?
+  expiraEm    DateTime  @map("expira_em")
+  revogadaEm  DateTime? @map("revogada_em")
+  ultimoUsoEm DateTime? @map("ultimo_uso_em")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("app_admin_sessions")
 }

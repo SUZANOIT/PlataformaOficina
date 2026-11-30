@@ -10,6 +10,10 @@ import {
   abrirSessao, assinarTokenTrocaSenha, hashToken, revogarSessoes, rotacionarSessao, TOKEN_TROCA_SENHA,
 } from './appMotorista.session';
 import { AppError, bloqueioDoMotorista, getDriverScope, handleAppError } from './appMotorista.scope';
+import {
+  adminPorCpf, alterarSenhaAdmin, definirSenhaAdmin, loginAdmin, logoutAdmin, meAdmin, OPCAO_ADMIN, recuperarSenhaAdmin, refreshAdmin,
+} from './appMotorista.admin';
+import { TOKEN_TROCA_SENHA_ADMIN } from './appMotorista.session';
 
 // Mesmo custo de comparação quando o CPF não tem acesso (evita descobrir CPFs cadastrados)
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-not-used', 10);
@@ -53,6 +57,7 @@ const nomeEmpresa = (c: { empresa: string | null; nome: string } | null) => (c ?
 export function perfilMotorista(d: MotoristaCompleto) {
   return {
     id: d.id,
+    tipo: 'MOTORISTA' as const,
     nome: d.nome,
     cpf: mascararCpf(d.cpf),
     cnh: d.cnh,
@@ -94,12 +99,18 @@ export const AppMotoristaAuthController = {
       const cpf = somenteDigitos(body.cpf);
       if (!cpfValido(cpf)) return res.status(400).json({ error: 'CPF inválido.', code: 'INVALID_CPF' });
 
-      const candidatos = await motoristasPorCpf(cpf);
+      const [candidatos, admin] = await Promise.all([motoristasPorCpf(cpf), adminPorCpf(cpf)]);
       const corretos: MotoristaCompleto[] = [];
       for (const d of candidatos) {
         if (d.credencial && await bcrypt.compare(body.senha, d.credencial.senhaHash)) corretos.push(d);
       }
-      if (candidatos.length === 0) await bcrypt.compare(body.senha, DUMMY_HASH);
+      // Administrador da oficina (mesmo login por CPF)
+      const adminOk = !!admin && await bcrypt.compare(body.senha, admin.senhaHash);
+      if (candidatos.length === 0 && !admin) await bcrypt.compare(body.senha, DUMMY_HASH);
+
+      if (adminOk && (corretos.length === 0 || body.clientId === OPCAO_ADMIN)) {
+        return loginAdmin(req, res, admin!, body.dispositivo);
+      }
 
       if (corretos.length === 0) {
         await registrarAuditoria(req, { acao: 'APP_LOGIN', resultado: 'FALHA', detalhes: `CPF ${mascararCpf(cpf)}` });
@@ -107,18 +118,27 @@ export const AppMotoristaAuthController = {
       }
 
       let motorista = corretos[0];
-      if (corretos.length > 1) {
+      if (corretos.length > 1 || adminOk) {
         const escolhido = body.clientId ? corretos.find(d => d.clientId === body.clientId) : undefined;
         if (!escolhido) {
           return res.status(409).json({
             error: 'SELECT_EMPRESA',
             code: 'SELECT_EMPRESA',
             message: 'Seu CPF está cadastrado em mais de uma empresa. Escolha a empresa.',
-            empresas: corretos.map(d => ({
-              clientId: d.clientId,
-              nome: nomeEmpresa(d.client),
-              oficina: d.company ? d.company.nomeFantasia || d.company.razaoSocial : null,
-            })),
+            empresas: [
+              ...(adminOk ? [{
+                clientId: OPCAO_ADMIN,
+                perfil: 'ADMIN',
+                nome: 'Administrador da oficina',
+                oficina: admin!.user.company ? admin!.user.company.nomeFantasia || admin!.user.company.razaoSocial : null,
+              }] : []),
+              ...corretos.map(d => ({
+                clientId: d.clientId,
+                perfil: 'MOTORISTA',
+                nome: nomeEmpresa(d.client),
+                oficina: d.company ? d.company.nomeFantasia || d.company.razaoSocial : null,
+              })),
+            ],
           });
         }
         motorista = escolhido;
@@ -159,6 +179,9 @@ export const AppMotoristaAuthController = {
         decoded = jwt.verify(body.tempToken, getJwtSecret());
       } catch {
         return res.status(401).json({ error: 'Prazo para definir a senha expirou. Entre novamente.', code: 'TEMP_TOKEN_INVALID' });
+      }
+      if (decoded?.typ === TOKEN_TROCA_SENHA_ADMIN && decoded.id) {
+        return definirSenhaAdmin(req, res, decoded, body.novaSenha, body.dispositivo, validarNovaSenha);
       }
       if (decoded?.typ !== TOKEN_TROCA_SENHA || !decoded.id) {
         return res.status(401).json({ error: 'Token inválido.', code: 'TEMP_TOKEN_INVALID' });
@@ -201,7 +224,8 @@ export const AppMotoristaAuthController = {
     try {
       const { refreshToken } = z.object({ refreshToken: z.string().min(20).max(200) }).parse(req.body);
       const sessao = await basePrisma.fleetDriverSession.findUnique({ where: { refreshHash: hashToken(refreshToken) } });
-      if (!sessao || sessao.revogadaEm || sessao.expiraEm <= new Date()) {
+      if (!sessao) return refreshAdmin(req, res, hashToken(refreshToken));
+      if (sessao.revogadaEm || sessao.expiraEm <= new Date()) {
         return res.status(401).json({ error: 'Sessão encerrada. Entre novamente.', code: 'REFRESH_INVALID' });
       }
       const motorista = await carregarMotorista(sessao.driverId);
@@ -231,6 +255,9 @@ export const AppMotoristaAuthController = {
     try {
       const cpf = somenteDigitos(String(req.body?.cpf || ''));
       if (!cpfValido(cpf)) return res.status(400).json({ error: 'CPF inválido.', code: 'INVALID_CPF' });
+
+      const admin = await adminPorCpf(cpf);
+      if (admin) await recuperarSenhaAdmin(req, admin);
 
       const motoristas = (await motoristasPorCpf(cpf)).filter(d => !bloqueioDoMotorista(d));
       const limite = new Date(Date.now() - 15 * 60 * 1000);
@@ -269,6 +296,7 @@ export const AppMotoristaAuthController = {
   async logout(req: Request, res: Response) {
     try {
       const scope = getDriverScope(req);
+      if (scope.tipo === 'ADMIN') return logoutAdmin(req, res, scope);
       await basePrisma.fleetDriverSession.updateMany({ where: { id: scope.sessionId, revogadaEm: null }, data: { revogadaEm: new Date() } });
       await registrarAuditoria(req, { driverId: scope.driverId, companyId: scope.companyId, clientId: scope.clientId, acao: 'APP_LOGOUT', resultado: 'SUCESSO' });
       return res.status(204).send();
@@ -281,6 +309,7 @@ export const AppMotoristaAuthController = {
   async me(req: Request, res: Response) {
     try {
       const scope = getDriverScope(req);
+      if (scope.tipo === 'ADMIN') return meAdmin(res, scope);
       const motorista = await carregarMotorista(scope.driverId);
       if (!motorista) throw new AppError(404, 'Motorista não encontrado.');
       return res.json(perfilMotorista(motorista));
@@ -294,6 +323,7 @@ export const AppMotoristaAuthController = {
     try {
       const scope = getDriverScope(req);
       const body = z.object({ senhaAtual: z.string().min(1).max(200), novaSenha: z.string().min(1).max(200) }).parse(req.body);
+      if (scope.tipo === 'ADMIN') return alterarSenhaAdmin(req, res, scope, body.senhaAtual, body.novaSenha, validarNovaSenha);
       const motorista = await carregarMotorista(scope.driverId);
       if (!motorista?.credencial) throw new AppError(404, 'Motorista não encontrado.');
       if (!(await bcrypt.compare(body.senhaAtual, motorista.credencial.senhaHash))) {

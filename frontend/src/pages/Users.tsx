@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -24,12 +24,14 @@ import {
   ShieldCheck,
   CheckCircle,
   UserCheck,
-  XCircle
+  XCircle,
+  Smartphone
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../services/api';
 import { ModalFooterActions } from '../components/ui/ModalFooterActions';
 import { handleApiError } from '../utils/toast.helper';
+import { AcessoAppAdminModal } from '../components/users/AcessoAppAdminModal';
 
 // TypeScript Interface
 interface UserFormValues {
@@ -86,6 +88,8 @@ export function Users() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [acessoAppUser, setAcessoAppUser] = useState<{ id: string; nome?: string; name?: string } | null>(null);
+  const fecharAcessoApp = useCallback(() => setAcessoAppUser(null), []);
   
   // Filters state
   const [searchQuery, setSearchQuery] = useState('');
@@ -524,6 +528,16 @@ export function Users() {
                         </td>
                         <td className="p-4">
                           <div className="flex gap-2 justify-center lg:justify-end">
+                            {user.roleAdmin && (
+                              <button
+                                onClick={() => setAcessoAppUser(user)}
+                                className="p-2 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 rounded-lg transition-all"
+                                title="Acesso ao App Motorista"
+                                aria-label={`Acesso ao App Motorista de ${name}`}
+                              >
+                                <Smartphone size={16} />
+                              </button>
+                            )}
                             <button 
                               onClick={() => handleOpenEditModal(user)}
                               className="p-2 bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 rounded-lg transition-all"
@@ -602,6 +616,16 @@ export function Users() {
                   <div className="flex justify-between items-center pt-3.5 border-t border-border/50 text-xs">
                     <span className="text-muted-foreground">Criado em: {new Date(user.createdAt).toLocaleDateString('pt-BR')}</span>
                     <div className="flex gap-2">
+                      {user.roleAdmin && (
+                        <button
+                          onClick={() => setAcessoAppUser(user)}
+                          className="p-2 bg-amber-500/10 text-amber-600 rounded-lg transition hover:bg-amber-500/20"
+                          title="Acesso ao App Motorista"
+                          aria-label={`Acesso ao App Motorista de ${name}`}
+                        >
+                          <Smartphone size={14} />
+                        </button>
+                      )}
                       <button 
                         onClick={() => handleOpenEditModal(user)}
                         className="p-2 bg-blue-500/10 text-blue-600 rounded-lg transition hover:bg-blue-500/20"
@@ -629,6 +653,8 @@ export function Users() {
           </div>
         </>
       )}
+
+      {acessoAppUser && <AcessoAppAdminModal user={acessoAppUser} onClose={fecharAcessoApp} />}
 
       {/* Glassmorphic Edit/Create Modal */}
       {isModalOpen && (

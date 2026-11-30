@@ -28,7 +28,10 @@ const chave = (driverId: string) => `suzanoit.motorista.selecao.${driverId}`;
 
 export function SelecaoProvider({ children }: { children: ReactNode }) {
   const { motorista } = useAuth();
-  const driverId = motorista?.id;
+  // Administrador: a escolha é por cliente (trocar de cliente começa sem caminhão escolhido)
+  const driverId = !motorista ? undefined
+    : motorista.tipo === 'ADMIN' ? (motorista.empresa ? `${motorista.id}.${motorista.empresa.id}` : undefined)
+      : motorista.id;
   // Estado sempre associado ao motorista dono: trocar de motorista nunca mostra a escolha do anterior
   const [estado, setEstado] = useState<{ dono: string | null; selecao: Selecao | null }>({ dono: null, selecao: null });
   const carregada = !!driverId && estado.dono === driverId;
