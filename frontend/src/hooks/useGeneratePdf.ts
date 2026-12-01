@@ -23,16 +23,29 @@ const pdfOptions = (filename: string) => ({
   pagebreak:    { mode: ['css', 'legacy'], avoid: ['tr', '.avoid-page-break'] }
 });
 
+/**
+ * O CSS base do Tailwind deixa toda <img> como `display: block`. O html2canvas mede a linha
+ * de base das fontes com uma <img> criada no documento da página; como bloco, a medida sai
+ * errada e todo texto do PDF é desenhado mais abaixo (texto colado no fim das linhas das
+ * tabelas, sublinhado cortando o total). Durante a captura as imagens voltam a ser inline.
+ */
+const CORRECAO_TEXTO_PDF = 'img { display: inline-block; }';
+
 /** Gera o PDF de um elemento já renderizado e devolve o Blob (sem abrir aba nem baixar). */
 export async function renderElementToPdfBlob(element: HTMLElement, filename = 'documento.pdf'): Promise<Blob> {
   const originalScrollY = window.scrollY;
   const originalScrollX = window.scrollX;
+  const correcao = document.createElement('style');
+  correcao.setAttribute('data-pdf-render', '');
+  correcao.textContent = CORRECAO_TEXTO_PDF;
+  document.head.appendChild(correcao);
   window.scrollTo(0, 0);
   await new Promise(resolve => setTimeout(resolve, 300));
   try {
     const pdf = await html2pdf().set(pdfOptions(filename)).from(element).toPdf().get('pdf');
     return pdf.output('blob') as Blob;
   } finally {
+    correcao.remove();
     window.scrollTo(originalScrollX, originalScrollY);
   }
 }
