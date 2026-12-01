@@ -1030,7 +1030,7 @@ export const QuoteController = {
   },
 
   /**
-   * Atualiza o Status do Veículo (Diagnóstico, Manutenção, Aguardando Peça, Pronto) e registra a
+   * Atualiza o Status do Veículo (lista em services/vehicleStatus.service.ts) e registra a
    * movimentação no histórico. Não altera status do orçamento, aprovação nem financeiro.
    */
   async updateVehicleStatus(req: Request, res: Response) {
