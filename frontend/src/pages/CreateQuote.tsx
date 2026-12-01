@@ -327,8 +327,14 @@ export function CreateQuote() {
     setSearchPlatformTerm(p.nomeFantasia);
     setValue('plataformaGestaoId', p.id);
     setShowPlatformsDropdown(false);
+    // Com plataforma o veículo não é escolhido no orçamento
+    setSelectedVehicleId('');
+    fillVehicleFields(null);
     if (p.clienteId && p.clienteId !== selectedClientId) {
       selectClient(p.clienteId);
+    } else if (!p.clienteId && selectedPlatform?.clienteId && selectedPlatform.clienteId === selectedClientId) {
+      // O cliente veio da plataforma anterior: escolher de novo
+      selectClient('');
     }
   };
 
@@ -341,6 +347,8 @@ export function CreateQuote() {
   };
 
   const clearPlatformChoice = () => {
+    // Cliente que veio da plataforma removida: limpa
+    if (selectedPlatform?.clienteId && selectedPlatform.clienteId === selectedClientId) selectClient('');
     setSemPlataforma(false);
     setSelectedPlatform(null);
     setValue('plataformaGestaoId', '');
@@ -838,7 +846,8 @@ ${bankingText}`;
           toast.error(selectedPlatform ? 'Esta plataforma não tem cliente vinculado: selecione o cliente.' : 'Selecione o cliente.');
           return;
         }
-        if (!selectedVehicleId) {
+        // Com plataforma o veículo é opcional
+        if (!selectedVehicleId && !selectedPlatform) {
           toast.error('Selecione o veículo do cliente.');
           return;
         }
@@ -851,7 +860,7 @@ ${bankingText}`;
         plataformaGestaoId: selectedPlatform?.id || null,
         // Orçamento antigo sem veículo: segue o fluxo anterior (sem ids)
         clientId: legacyWithoutVehicle ? null : selectedClientId,
-        veiculoId: legacyWithoutVehicle ? null : selectedVehicleId,
+        veiculoId: legacyWithoutVehicle ? null : selectedVehicleId || null,
         isCloned: !!cloneId || isClonedQuote,
         clonedFromId: cloneId || null,
         client: {
@@ -1211,7 +1220,8 @@ ${bankingText}`;
           </div>
         </div>
 
-        {/* Section 3: Cliente */}
+        {/* Section 3: Cliente — com plataforma que tem cliente vinculado, o cliente vem dela e a seção não aparece */}
+        {!clientFromPlatform && (
         <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
             <h2 className="text-lg font-semibold flex items-center gap-2 mb-0">
@@ -1315,6 +1325,8 @@ ${bankingText}`;
                     <p className="text-xs text-muted-foreground">Esta plataforma não tem cliente vinculado: selecione o cliente (ou vincule-o no cadastro de Plataformas).</p>
                   )}
                 </div>
+                {/* Com plataforma o veículo não é escolhido aqui */}
+                {!selectedPlatform && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="quote-veiculo" className="text-sm font-medium">Veículo <span className="text-destructive">*</span></label>
@@ -1360,6 +1372,7 @@ ${bankingText}`;
                     </div>
                   )}
                 </div>
+                )}
               </div>
             </div>
             {/* Dados do cliente: só enquanto não há cliente selecionado (depois vêm do cadastro) */}
@@ -1612,6 +1625,7 @@ ${bankingText}`;
             </div>
           )}
         </div>
+        )}
 
         {/* Status do Veículo: só para orçamentos já salvos */}
         {id && vehicleStatusInfo && (

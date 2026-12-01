@@ -168,7 +168,8 @@ type QuoteInput = z.infer<typeof createQuoteSchema>;
  * Cliente e veículo do orçamento a partir do cadastro (da oficina do usuário):
  * - com plataforma que tem cliente vinculado, o cliente é sempre esse;
  * - "Sem Plataforma" (ou plataforma sem cliente vinculado), o cliente escolhido é obrigatório;
- * - o veículo é obrigatório e precisa pertencer ao cliente.
+ * - sem plataforma o veículo é obrigatório; com plataforma é opcional. Informado, precisa
+ *   pertencer ao cliente.
  * Nome e CNPJ do cliente ficam como estão no cadastro; contato e endereço são atualizados com o
  * formulário, como no fluxo anterior. O veículo não muda de dono nem de placa.
  */
@@ -194,18 +195,21 @@ async function resolveCadastro(data: QuoteInput, existing?: { plataformaGestaoId
     }
   }
   if (!clientId) return { error: 'Selecione o cliente.' } as const;
-  if (!data.veiculoId) return { error: 'Selecione o veículo do cliente.' } as const;
+  if (!data.veiculoId && !data.plataformaGestaoId) return { error: 'Selecione o veículo do cliente.' } as const;
 
   const client = await prisma.client.findFirst({ where: { id: clientId } });
   if (!client) return { error: 'Cliente não encontrado.' } as const;
 
-  const vehicle = await prisma.vehicle.findFirst({ where: { id: data.veiculoId } });
-  if (!vehicle || vehicle.clienteId !== client.id) {
+  const vehicle = data.veiculoId ? await prisma.vehicle.findFirst({ where: { id: data.veiculoId } }) : null;
+  if (data.veiculoId && (!vehicle || vehicle.clienteId !== client.id)) {
     return { error: 'O veículo selecionado não pertence ao cliente informado.' } as const;
   }
 
   const { nome: _nome, cnpj: _cnpj, ...contato } = data.client;
   const updatedClient = await prisma.client.update({ where: { id: client.id }, data: contato });
+
+  // Com plataforma e sem veículo: orçamento sem veículo vinculado
+  if (!vehicle) return { client: updatedClient, vehicle: null } as const;
 
   const hodometro = data.veiculoHodometro ? (parseInt(data.veiculoHodometro.replace(/\D/g, '')) || 0) : 0;
   if (hodometro > vehicle.kmAtual) {
@@ -414,13 +418,13 @@ export const QuoteController = {
       // Cliente (da plataforma ou escolhido) e veículo do cadastro: obrigatórios em todo orçamento novo
       const resolved = await resolveCadastro(data);
       if ('error' in resolved) return res.status(400).json({ error: resolved.error });
-      const manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } } | null = resolved;
+      const manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } | null } | null = resolved;
 
       // Prevenir duplicação de cliente: busca por CNPJ, E-mail ou Nome antes de criar
       const client = manual ? manual.client : await resolveClientForQuote(data.client);
 
       // Resolve or create vehicle
-      let veiculoId: string | null = manual ? manual.vehicle.id : null;
+      let veiculoId: string | null = manual ? manual.vehicle?.id ?? null : null;
       if (!manual && data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
         const cleanPlate = data.veiculoPlaca.toUpperCase().replace(/[\s-]/g, "");
         const cleanChassi = data.veiculoChassi ? data.veiculoChassi.trim() : '';
@@ -751,7 +755,7 @@ export const QuoteController = {
 
       // Cliente e veículo do cadastro. Só orçamentos antigos sem veículo vinculado podem continuar
       // no fluxo anterior (dados digitados); quem já tem veículo não pode perdê-lo.
-      let manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } } | null = null;
+      let manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } | null } | null = null;
       if (data.clientId || data.veiculoId || existingQuote.veiculoId) {
         const resolved = await resolveCadastro(data, existingQuote);
         if ('error' in resolved) return res.status(400).json({ error: resolved.error });
@@ -761,7 +765,7 @@ export const QuoteController = {
       const client = manual ? manual.client : await resolveClientForQuote(data.client, existingQuote.client);
 
       // Resolve or create vehicle
-      let veiculoId: string | null = manual ? manual.vehicle.id : null;
+      let veiculoId: string | null = manual ? manual.vehicle?.id ?? null : null;
       if (!manual && data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
         const cleanPlate = data.veiculoPlaca.toUpperCase().replace(/[\s-]/g, "");
         const cleanChassi = data.veiculoChassi ? data.veiculoChassi.trim() : '';
