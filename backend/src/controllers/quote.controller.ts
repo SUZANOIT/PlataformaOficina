@@ -170,8 +170,8 @@ type QuoteInput = z.infer<typeof createQuoteSchema>;
  * Cliente e veículo do orçamento a partir do cadastro (da oficina do usuário):
  * - com plataforma que tem cliente vinculado, o cliente é sempre esse;
  * - "Sem Plataforma" (ou plataforma sem cliente vinculado), o cliente escolhido é obrigatório;
- * - sem plataforma o veículo é obrigatório; com plataforma é opcional. Informado, precisa
- *   pertencer ao cliente.
+ * - o veículo é obrigatório (com ou sem plataforma) e precisa pertencer ao cliente; o Status do
+ *   Veículo do orçamento é o dele.
  * Nome e CNPJ do cliente ficam como estão no cadastro; contato e endereço são atualizados com o
  * formulário, como no fluxo anterior. O veículo não muda de dono nem de placa.
  */
@@ -197,7 +197,7 @@ async function resolveCadastro(data: QuoteInput, existing?: { plataformaGestaoId
     }
   }
   if (!clientId) return { error: 'Selecione o cliente.' } as const;
-  if (!data.veiculoId && !data.plataformaGestaoId) return { error: 'Selecione o veículo do cliente.' } as const;
+  if (!data.veiculoId) return { error: 'Selecione o veículo do cliente.' } as const;
 
   const client = await prisma.client.findFirst({ where: { id: clientId } });
   if (!client) return { error: 'Cliente não encontrado.' } as const;
