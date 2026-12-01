@@ -4,34 +4,53 @@ import { ArrowLeft, ChevronRight, Search, X } from 'lucide-react';
 import { portalGestorApi } from '../../services/portalGestor';
 import { useAuth } from '../../hooks/useAuth';
 import { VehicleCockpitTabs, type VehicleCockpitTab } from '../../components/fleet/VehicleCockpitTabs';
-import { Card, EmptyState, Loadable, PageHeader, StatusBadge, Table, btnSecondary, formatDate, inputClass, useLoad } from './ui';
+import { Card, EmptyState, Loadable, PageHeader, Table, btnPrimary, btnSecondary, formatDate, inputClass, useLoad } from './ui';
 import { VehicleStatusBadge } from '../../components/VehicleStatus';
-import { formatDateTime } from '../../utils/vehicleStatus';
+import { VEHICLE_STATUS_OPTIONS, normalizeVehicleStatus } from '../../utils/vehicleStatus';
+import { toast } from 'sonner';
 
-/** Status do Veículo informado pela oficina na OS mais recente (lista em utils/vehicleStatus.ts). */
-function Atendimento({ a, compact = false }: { a?: { status: string; atualizadoEm: string | null; quoteId: string; numeroOrcamento: number } | null; compact?: boolean }) {
-  if (!a) return <span className="text-sm text-muted-foreground">—</span>;
+/** Status do Veículo (cadastro do veículo; a oficina e o cliente podem alterar). */
+const statusDe = (v: { status?: string | null }) => normalizeVehicleStatus(v.status);
+
+const STATUS_FILTROS = [{ value: 'all', label: 'Todos' }, ...VEHICLE_STATUS_OPTIONS.map(s => ({ value: s as string, label: s as string }))];
+
+/** Cliente altera o status do veículo da sua empresa (fica registrado nos eventos do veículo). */
+function StatusEditor({ vehicleId, status, onSaved }: { vehicleId: string; status: string | null; onSaved: () => void }) {
+  const [valor, setValor] = useState(status || '');
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  const alterado = !!valor && valor !== status;
+  const salvar = async () => {
+    setSalvando(true);
+    setErro('');
+    try {
+      await portalGestorApi.atualizarStatusVeiculo(vehicleId, valor);
+      toast.success(`Status do veículo: ${valor}`);
+      onSaved();
+    } catch (e: unknown) {
+      setErro((e as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Não foi possível salvar o status.');
+    } finally {
+      setSalvando(false);
+    }
+  };
   return (
-    <span className={compact ? 'inline-flex flex-wrap items-center gap-x-2 gap-y-1' : 'block'}>
-      <VehicleStatusBadge status={a.status} />
-      <Link
-        to={`/portal/ordens-servico?abrir=${a.quoteId}`}
-        onClick={e => e.stopPropagation()}
-        className={`${compact ? '' : 'mt-1 block '}whitespace-nowrap text-xs text-link hover:underline`}
-      >
-        OS #{a.numeroOrcamento}{a.atualizadoEm ? ` · ${formatDateTime(a.atualizadoEm)}` : ''}
-      </Link>
-    </span>
+    <Card className="mb-4 p-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-[14rem] flex-1">
+          <label htmlFor="portal-status-veiculo" className="text-xs font-medium text-muted-foreground">Status do veículo</label>
+          <select id="portal-status-veiculo" value={valor} onChange={e => setValor(e.target.value)} className={`${inputClass} mt-1`}>
+            {!valor && <option value="">Selecione</option>}
+            {VEHICLE_STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </div>
+        <button type="button" onClick={salvar} disabled={!alterado || salvando} className={btnPrimary}>
+          {salvando ? 'Salvando...' : 'Salvar status'}
+        </button>
+      </div>
+      {erro && <p className="mt-2 text-sm text-rose-600" role="alert">{erro}</p>}
+    </Card>
   );
 }
-
-const STATUS_FILTROS = [
-  { value: 'all', label: 'Todos' },
-  { value: 'ATIVO', label: 'Ativos' },
-  { value: 'EM_MANUTENCAO', label: 'Em manutenção' },
-  { value: 'INATIVO', label: 'Inativos' },
-  { value: 'VENDIDO', label: 'Vendidos' },
-];
 
 const km = (v: unknown) => `${Number(v || 0).toLocaleString('pt-BR')} km`;
 const frotaTexto = (v: any) => [v.frota, v.subfrota].filter(Boolean).join(' / ');
@@ -46,13 +65,13 @@ export function PortalVeiculos() {
 
   const contagem = useMemo(() => {
     const c: Record<string, number> = { all: todos.length };
-    todos.forEach(v => { c[v.status] = (c[v.status] || 0) + 1; });
+    todos.forEach(v => { const s = statusDe(v) || ''; c[s] = (c[s] || 0) + 1; });
     return c;
   }, [todos]);
 
   const termo = search.trim().toLowerCase();
   const veiculos = useMemo(() => todos.filter(v =>
-    (status === 'all' || v.status === status) &&
+    (status === 'all' || statusDe(v) === status) &&
     (!termo || [v.placa, v.marca, v.modelo, v.prefixo, v.frota, v.subfrota].some(x => (x || '').toLowerCase().includes(termo)))
   ), [todos, status, termo]);
   const temFiltro = status !== 'all' || !!termo;
@@ -116,7 +135,7 @@ export function PortalVeiculos() {
             <>
               {/* Computador: tabela */}
               <div className="hidden lg:block">
-                <Table head={['Veículo', 'Status do veículo', 'Frota / Subfrota', 'KM atual', 'Motorista', 'Último serviço', 'Cadastro', '']}>
+                <Table head={['Veículo', 'Status', 'Frota / Subfrota', 'KM atual', 'Motorista', 'Último serviço', '']}>
                   {veiculos.map(v => (
                     <tr key={v.id} className="hover:bg-muted/40">
                       <td className="px-4 py-3">
@@ -126,12 +145,11 @@ export function PortalVeiculos() {
                           {v.anoFabricacao}/{v.anoModelo}{v.prefixo ? ` · Prefixo ${v.prefixo}` : ''}
                         </span>
                       </td>
-                      <td className="px-4 py-3"><Atendimento a={v.atendimento} /></td>
+                      <td className="px-4 py-3"><VehicleStatusBadge status={statusDe(v)} /></td>
                       <td className="px-4 py-3 text-foreground">{frotaTexto(v) || <span className="text-muted-foreground">—</span>}</td>
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-foreground">{km(v.kmAtual)}</td>
                       <td className="max-w-[12rem] truncate px-4 py-3 text-foreground" title={motoristasTexto(v)}>{motoristasTexto(v) || <span className="text-muted-foreground">—</span>}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-foreground">{formatDate(v.dataUltimoServico)}</td>
-                      <td className="px-4 py-3"><StatusBadge status={v.status} /></td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <Link to={`/portal/veiculos/${v.id}`} className={`${btnSecondary} h-8 px-3 text-xs`}>
                           Ver detalhes <ChevronRight size={14} aria-hidden="true" />
@@ -153,14 +171,8 @@ export function PortalVeiculos() {
                           <p className="truncate text-sm font-medium text-foreground">{v.marca} {v.modelo}</p>
                           <p className="text-xs text-muted-foreground">{v.anoFabricacao}/{v.anoModelo}{v.prefixo ? ` · Prefixo ${v.prefixo}` : ''}</p>
                         </div>
-                        <StatusBadge status={v.status} />
+                        <VehicleStatusBadge status={statusDe(v)} />
                       </div>
-                      {v.atendimento && (
-                        <div className="mt-3">
-                          <p className="text-xs text-muted-foreground">Status do veículo</p>
-                          <div className="mt-1"><Atendimento a={v.atendimento} compact /></div>
-                        </div>
-                      )}
                       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                         <div><dt className="text-xs text-muted-foreground">KM atual</dt><dd className="tabular-nums text-foreground">{km(v.kmAtual)}</dd></div>
                         <div><dt className="text-xs text-muted-foreground">Último serviço</dt><dd className="text-foreground">{formatDate(v.dataUltimoServico)}</dd></div>
@@ -208,16 +220,14 @@ export function PortalVeiculoDetalhe() {
               <PageHeader
                 title={`${details.infoCadastral.placa} · ${details.infoCadastral.marca} ${details.infoCadastral.modelo}`}
                 description={[details.infoCadastral.frota, details.infoCadastral.subfrota].filter(Boolean).join(' / ') || undefined}
-                actions={<StatusBadge status={details.infoCadastral.status} />}
+                actions={<VehicleStatusBadge status={statusDe(details.infoCadastral)} className="px-3 py-1 text-xs" />}
               />
-              {details.atendimento && (
-                <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Status do veículo na oficina</p>
-                    <div className="mt-1"><Atendimento a={details.atendimento} compact /></div>
-                  </div>
-                </Card>
-              )}
+              <StatusEditor
+                key={`${details.infoCadastral.id}-${details.infoCadastral.status}`}
+                vehicleId={details.infoCadastral.id}
+                status={statusDe(details.infoCadastral)}
+                onSaved={state.reload}
+              />
               <Card className="overflow-hidden">
                 <VehicleCockpitTabs vehicleDetails={vehicleDetails} detailsTab={tab} setDetailsTab={setTab} audience="portal" />
               </Card>

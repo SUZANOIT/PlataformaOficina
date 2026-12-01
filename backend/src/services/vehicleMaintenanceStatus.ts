@@ -4,13 +4,13 @@
  * Manutenção = Ordem de Serviço (orçamento aprovado/em execução/faturado/pago) do veículo,
  * ou evento de revisão, manutenção ou troca de óleo (motor/câmbio) registrado no veículo.
  * Veículo "sem manutenção" = ativo e sem nenhuma manutenção nos últimos `dias` dias
- * (inclui os que nunca tiveram manutenção). Veículos inativos ou vendidos não entram;
- * veículos com status "Em manutenção" contam como atendidos.
+ * (inclui os que nunca tiveram manutenção). Veículos Indisponíveis ou Baixados não entram;
+ * veículos na oficina (Em Manutenção, Aguardando Peça, Em Diagnóstico) contam como atendidos.
  */
+import { isVehicleInactive, isVehicleInShop } from './vehicleStatus.service';
 
 export const MAINTENANCE_EVENT_TYPES = ['TROCA_OLEO_MOTOR', 'TROCA_OLEO_CAMBIO', 'REVISAO', 'MANUTENCAO'];
 export const PERIOD_OPTIONS = [30, 60, 90, 180, 365];
-export const INACTIVE_VEHICLE_STATUS = ['INATIVO', 'VENDIDO'];
 
 export interface MaintVehicle {
   id: string;
@@ -58,7 +58,7 @@ export function summarizeMaintenance(
   dias: number,
   now: Date = new Date(),
 ) {
-  const ativos = vehicles.filter(v => !INACTIVE_VEHICLE_STATUS.includes((v.status || '').toUpperCase()));
+  const ativos = vehicles.filter(v => !isVehicleInactive(v.status));
   const faixas = FAIXAS.map(f => ({ key: f.key, label: f.label, total: 0 }));
   const semManutencao: MaintenanceSummaryRow[] = [];
   const porCliente = new Map<string, { clienteId: string; cliente: string; total: number; semManutencao: number }>();
@@ -75,7 +75,7 @@ export function summarizeMaintenance(
     const cli = porCliente.get(v.clienteId) || { clienteId: v.clienteId, cliente: v.clienteNome, total: 0, semManutencao: 0 };
     cli.total += 1;
 
-    const emManutencao = (v.status || '').toUpperCase() === 'EM_MANUTENCAO';
+    const emManutencao = isVehicleInShop(v.status);
     const atrasado = !emManutencao && (diasSem === null || diasSem > dias);
     if (atrasado) {
       cli.semManutencao += 1;

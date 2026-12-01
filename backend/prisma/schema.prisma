@@ -538,7 +538,9 @@ model Vehicle {
   combustivel   String?
   tipoVeiculo   String?
   kmAtual       Int     @default(0)
-  status        String  @default("ATIVO") // ATIVO, EM_MANUTENCAO, INATIVO, VENDIDO
+  // Status do Veículo: Disponível, Em Uso, Reservado, Em Manutenção, Aguardando Peça, Em Diagnóstico,
+  // Indisponível, Baixado (services/vehicleStatus.service.ts). Atualizado também pelo orçamento e pelo portal.
+  status        String  @default("Disponível")
   observacoes   String?
 
   companyId String?

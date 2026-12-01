@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { computeWarranty } from '../services/warranty.service';
-import { VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, isVehicleStatus, toVehicleStatusHistory } from '../services/vehicleStatus.service';
+import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, isVehicleStatus, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
 import { prisma, basePrisma } from '../lib/prisma';
@@ -481,7 +481,7 @@ export const QuoteController = {
               kmAtual: hodometro,
               clienteId: client.id,
               companyId: finalCompanyId,
-              status: 'ATIVO',
+              status: VEHICLE_DEFAULT_STATUS,
               observacoes: `Criado automaticamente via Novo Orçamento`
             }
           });
@@ -822,7 +822,7 @@ export const QuoteController = {
               kmAtual: hodometro,
               clienteId: client.id,
               companyId: data.companyId,
-              status: 'ATIVO',
+              status: VEHICLE_DEFAULT_STATUS,
               observacoes: `Criado automaticamente via Edição de Orçamento`
             }
           });
@@ -937,6 +937,10 @@ export const QuoteController = {
               createdAt: vehicleStatusChange.at,
             },
           });
+          // O cadastro do veículo acompanha o status informado no orçamento
+          if (veiculoId && isVehicleStatus(vehicleStatusChange.status)) {
+            await applyVehicleStatus(tx, veiculoId, vehicleStatusChange.status, `orçamento #${existingQuote.numeroOrcamento} — ${vehicleStatusChange.userName}`);
+          }
         }
 
         try {
@@ -1081,7 +1085,7 @@ export const QuoteController = {
 
       const quote = await prisma.quote.findFirst({
         where: { id },
-        select: { id: true, companyId: true, statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true },
+        select: { id: true, companyId: true, numeroOrcamento: true, veiculoId: true, statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true },
       });
       if (!quote) {
         return res.status(404).json({ error: 'Orçamento não encontrado.' });
@@ -1121,6 +1125,9 @@ export const QuoteController = {
             createdAt: now,
           },
         });
+        if (quote.veiculoId) {
+          await applyVehicleStatus(tx, quote.veiculoId, status, `orçamento #${quote.numeroOrcamento} — ${userName}`);
+        }
         return true;
       });
 

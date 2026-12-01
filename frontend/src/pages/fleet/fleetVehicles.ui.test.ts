@@ -11,29 +11,31 @@ import {
 } from './fleetVehicles.ui';
 
 describe('indicadores e status da frota', () => {
-  it('conta apenas os status reais e mantém vendidos só no total', () => {
+  it('conta em uso, fora de uso e na oficina (aceita os códigos antigos)', () => {
     const counts = countVehiclesByStatus([
-      { status: 'ATIVO' },
-      { status: 'ATIVO' },
+      { status: 'Disponível' },
+      { status: 'Em Uso' },
+      { status: 'Aguardando Peça' },
+      { status: 'Baixado' },
       { status: 'INATIVO' },
       { status: 'EM_MANUTENCAO' },
-      { status: 'VENDIDO' },
-      { status: null },
     ]);
 
-    expect(counts).toEqual({ total: 6, active: 2, inactive: 1, maintenance: 1 });
+    // Na oficina é um subconjunto dos em uso
+    expect(counts).toEqual({ total: 6, active: 4, inactive: 2, maintenance: 2 });
   });
 
-  it('liga cada indicador ao filtro de status já existente', () => {
+  it('liga cada indicador ao filtro de status', () => {
     expect(fleetKpiStatus('total')).toBe('all');
     expect(fleetKpiStatus('active')).toBe('ATIVO');
-    expect(fleetKpiStatus('inactive')).toBe('INATIVO');
-    expect(fleetKpiStatus('maintenance')).toBe('EM_MANUTENCAO');
+    expect(fleetKpiStatus('inactive')).toBe('INATIVOS');
+    expect(fleetKpiStatus('maintenance')).toBe('NA_OFICINA');
   });
 
-  it('traduz o status com texto, inclusive o valor vazio', () => {
-    expect(fleetStatusLabel('EM_MANUTENCAO')).toBe('Em manutenção');
-    expect(fleetStatusLabel('ATIVO')).toBe('Ativo');
+  it('traduz o status com texto, inclusive códigos antigos e o valor vazio', () => {
+    expect(fleetStatusLabel('Em Manutenção')).toBe('Em Manutenção');
+    expect(fleetStatusLabel('VENDIDO')).toBe('Baixado');
+    expect(fleetStatusLabel('NA_OFICINA')).toBe('Na oficina');
     expect(fleetStatusLabel(null)).toBe('Não informado');
   });
 });

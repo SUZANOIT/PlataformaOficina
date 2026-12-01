@@ -1,3 +1,4 @@
+import { isVehicleInShop, isVehicleInactive, normalizeVehicleStatus } from '../../utils/vehicleStatus';
 export interface FleetStatusCounts {
   total: number;
   active: number;
@@ -32,20 +33,19 @@ export function fleetYearLabel(fabricacao: unknown, modelo: unknown): string {
   return `${fabEmpty ? EMPTY : fabricacao} / ${modEmpty ? EMPTY : modelo}`;
 }
 
+/** Rótulo do status do veículo ou do filtro (ATIVO = em uso, INATIVOS = fora de uso, NA_OFICINA). */
 export function fleetStatusLabel(status: string | null | undefined): string {
   switch (status) {
     case 'ATIVO':
-      return 'Ativo';
-    case 'EM_MANUTENCAO':
-      return 'Em manutenção';
-    case 'INATIVO':
-      return 'Inativo';
-    case 'VENDIDO':
-      return 'Vendido';
+      return 'Em uso (exceto fora de uso)';
+    case 'INATIVOS':
+      return 'Fora de uso (Indisponível/Baixado)';
+    case 'NA_OFICINA':
+      return 'Na oficina';
     case 'all':
       return 'Todos os status';
     default:
-      return status ? status.replaceAll('_', ' ') : EMPTY;
+      return normalizeVehicleStatus(status) || EMPTY;
   }
 }
 
@@ -56,18 +56,19 @@ export function fleetKpiStatus(kpi: 'total' | 'active' | 'inactive' | 'maintenan
     case 'active':
       return 'ATIVO';
     case 'inactive':
-      return 'INATIVO';
+      return 'INATIVOS';
     case 'maintenance':
-      return 'EM_MANUTENCAO';
+      return 'NA_OFICINA';
   }
 }
 
 export function countVehiclesByStatus(vehicles: { status?: string | null }[]): FleetStatusCounts {
   const counts: FleetStatusCounts = { total: vehicles.length, active: 0, inactive: 0, maintenance: 0 };
   for (const vehicle of vehicles) {
-    if (vehicle.status === 'ATIVO') counts.active += 1;
-    else if (vehicle.status === 'INATIVO') counts.inactive += 1;
-    else if (vehicle.status === 'EM_MANUTENCAO') counts.maintenance += 1;
+    // Em uso = não está fora de uso; na oficina é um subconjunto dos em uso
+    if (isVehicleInactive(vehicle.status)) counts.inactive += 1;
+    else counts.active += 1;
+    if (isVehicleInShop(vehicle.status)) counts.maintenance += 1;
   }
   return counts;
 }
