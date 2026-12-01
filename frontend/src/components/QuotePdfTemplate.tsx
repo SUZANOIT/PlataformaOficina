@@ -308,9 +308,9 @@ export const QuotePdfTemplate = forwardRef<HTMLDivElement, QuotePdfTemplateProps
               <div className="flex bg-indigo-900 text-white text-[9px] font-bold uppercase tracking-widest rounded-t-md">
                 <div className="py-2 px-3 text-left" style={{ width: '35%' }}>Descrição do Produto</div>
                 <div className="py-2 px-3 text-left" style={{ width: '15%' }}>Código</div>
-                <div className="py-2 px-3 text-left" style={{ width: '15%' }}>Tipo</div>
+                <div className="py-2 px-3 text-left" style={{ width: '12%' }}>Tipo</div>
                 <div className="py-2 px-3 text-center" style={{ width: '8%' }}>Qtd</div>
-                <div className="py-2 px-3 text-right" style={{ width: '13%' }}>Valor Unit.</div>
+                <div className="py-2 px-3 text-right" style={{ width: '16%' }}>Valor Unit.</div>
                 <div className="py-2 px-3 text-right" style={{ width: '14%' }}>Total</div>
               </div>
 
@@ -329,13 +329,13 @@ export const QuotePdfTemplate = forwardRef<HTMLDivElement, QuotePdfTemplateProps
                        <div className="py-2 px-3 text-left break-words whitespace-pre-wrap text-slate-600 font-medium" style={{ width: '15%' }}>
                          {item.codigoPeca || '-'}
                        </div>
-                       <div className="py-2 px-3 text-left break-words whitespace-pre-wrap text-slate-600 font-medium" style={{ width: '15%' }}>
+                       <div className="py-2 px-3 text-left break-words whitespace-pre-wrap text-slate-600 font-medium" style={{ width: '12%' }}>
                          {item.tipoPeca || '-'}
                        </div>
                        <div className="py-2 px-3 text-center text-slate-600 font-medium" style={{ width: '8%' }}>
                          {q}
                        </div>
-                       <div className="py-2 px-3 text-right text-slate-600 font-medium" style={{ width: '13%' }}>
+                       <div className="py-2 px-3 text-right text-slate-600 font-medium" style={{ width: '16%' }}>
                          {formatCurrency(vu)}
                        </div>
                        <div className="py-2 px-3 text-right text-indigo-950 font-bold" style={{ width: '14%' }}>
@@ -783,9 +783,9 @@ export const QuotePdfTemplate = forwardRef<HTMLDivElement, QuotePdfTemplateProps
             <div className="flex bg-slate-900 text-white text-[9px] font-bold uppercase tracking-wider rounded-t-md">
               <div className="py-1.5 px-3 text-left" style={{ width: '35%' }}>Descrição do Produto</div>
               <div className="py-1.5 px-3 text-left" style={{ width: '15%' }}>Código</div>
-              <div className="py-1.5 px-3 text-left" style={{ width: '15%' }}>Tipo</div>
+              <div className="py-1.5 px-3 text-left" style={{ width: '12%' }}>Tipo</div>
               <div className="py-1.5 px-3 text-center" style={{ width: '8%' }}>Qtd</div>
-              <div className="py-1.5 px-3 text-right" style={{ width: '13%' }}>Valor Unit.</div>
+              <div className="py-1.5 px-3 text-right" style={{ width: '16%' }}>Valor Unit.</div>
               <div className="py-1.5 px-3 text-right" style={{ width: '14%' }}>Total</div>
             </div>
 
@@ -804,13 +804,13 @@ export const QuotePdfTemplate = forwardRef<HTMLDivElement, QuotePdfTemplateProps
                      <div className="py-1 px-3 text-left break-words whitespace-pre-wrap text-slate-600 font-medium" style={{ width: '15%' }}>
                        {item.codigoPeca || '-'}
                      </div>
-                     <div className="py-1 px-3 text-left break-words whitespace-pre-wrap text-slate-600 font-medium" style={{ width: '15%' }}>
+                     <div className="py-1 px-3 text-left break-words whitespace-pre-wrap text-slate-600 font-medium" style={{ width: '12%' }}>
                        {item.tipoPeca || '-'}
                      </div>
                      <div className="py-1 px-3 text-center text-slate-600 font-medium" style={{ width: '8%' }}>
                        {q}
                      </div>
-                     <div className="py-1 px-3 text-right text-slate-600 font-medium" style={{ width: '13%' }}>
+                     <div className="py-1 px-3 text-right text-slate-600 font-medium" style={{ width: '16%' }}>
                        {formatCurrency(vu)}
                      </div>
                      <div className="py-1 px-3 text-right text-slate-900 font-semibold" style={{ width: '14%' }}>
