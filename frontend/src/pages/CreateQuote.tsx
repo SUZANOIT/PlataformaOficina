@@ -850,8 +850,7 @@ ${bankingText}`;
           toast.error(selectedPlatform ? 'Esta plataforma não tem cliente vinculado: selecione o cliente.' : 'Selecione o cliente.');
           return;
         }
-        // Com plataforma o veículo é opcional
-        if (!selectedVehicleId && !selectedPlatform) {
+        if (!selectedVehicleId) {
           toast.error('Selecione o veículo do cliente.');
           return;
         }
@@ -905,6 +904,7 @@ ${bankingText}`;
       if (isEditing && id) {
         savedData = await quoteService.updateQuote(id, payload);
         reset(buildFormDataFromQuote(savedData));
+        setOriginalVeiculoId(savedData.veiculoId || null);
         // Status pode ter mudado para "Pago": recarrega a garantia calculada pelo backend
         quoteService.getQuote(id).then(d => {
           setGarantiaInfo(d.garantiaInfo || null);
@@ -1235,13 +1235,14 @@ ${bankingText}`;
           </div>
         </div>
 
-        {/* Section 3: Cliente — com plataforma que tem cliente vinculado, o cliente vem dela e a seção não aparece */}
-        {!clientFromPlatform && (
+        {/* Section 3: Cliente e Veículo — com plataforma que tem cliente vinculado, o cliente vem dela
+            (não aparece) e só o Veículo é pedido */}
+        {(
         <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
             <h2 className="text-lg font-semibold flex items-center gap-2 mb-0">
               <span className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center text-sm">3</span>
-              Dados do Cliente
+              {clientFromPlatform && selectedClientId === selectedPlatform?.clienteId ? 'Veículo' : 'Dados do Cliente'}
             </h2>
             {!hideClientDetails && (isViewing ? (watch('veiculoPlaca') || watch('veiculoModelo')) : (legacyWithoutVehicle || watch('veiculoPlaca'))) && (
               <button
@@ -1263,6 +1264,7 @@ ${bankingText}`;
                 <p className="text-sm text-amber-700 dark:text-amber-300">Orçamento antigo sem veículo vinculado. Selecione o veículo do cliente para vinculá-lo.</p>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {!(clientFromPlatform && selectedClientId === selectedPlatform?.clienteId) && (
                 <div className="space-y-2">
                   <label htmlFor="quote-cliente" className="text-sm font-medium">Cliente <span className="text-destructive">*</span></label>
                   {(() => {
@@ -1340,8 +1342,9 @@ ${bankingText}`;
                     <p className="text-xs text-muted-foreground">Esta plataforma não tem cliente vinculado: selecione o cliente (ou vincule-o no cadastro de Plataformas).</p>
                   )}
                 </div>
-                {/* Com plataforma o veículo não é escolhido aqui */}
-                {!selectedPlatform && (
+                )}
+                {/* Veículo: obrigatório, com ou sem plataforma (o Status do Veículo é o dele) */}
+                {(
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="quote-veiculo" className="text-sm font-medium">Veículo <span className="text-destructive">*</span></label>
@@ -1651,6 +1654,12 @@ ${bankingText}`;
             onChange={setPendingStatusVeiculo}
             readOnly={isViewing}
             onOpenHistory={() => setIsHistoryModalOpen(true)}
+            // Sem veículo vinculado: permite vincular um veículo do cliente (o status passa a ser o dele)
+            vinculo={!originalVeiculoId ? {
+              vehicles: clientVehicles,
+              selectedId: selectedVehicleId,
+              onSelect: (vid: string) => selectVehicle(vid),
+            } : null}
             veiculo={[watch('veiculoPlaca'), [watch('veiculoMarca'), watch('veiculoModelo')].filter(Boolean).join(' ')].filter(Boolean).join(' — ')}
           />
         )}

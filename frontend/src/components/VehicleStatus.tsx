@@ -61,6 +61,7 @@ export function VehicleStatusCard({
   readOnly = false,
   veiculo,
   onOpenHistory,
+  vinculo,
 }: {
   saved: VehicleStatusState;
   /** Status escolhido e ainda não salvo (null = sem alteração) */
@@ -70,6 +71,15 @@ export function VehicleStatusCard({
   veiculo?: string;
   /** Abre o histórico do orçamento (onde ficam as alterações do status) */
   onOpenHistory?: () => void;
+  /**
+   * Orçamento sem veículo vinculado: o status fica só no orçamento e não aparece em Meus Veículos
+   * do portal. Permite escolher o veículo do cliente (gravado ao salvar o orçamento).
+   */
+  vinculo?: {
+    vehicles: { id: string; placa?: string | null; marca?: string | null; modelo?: string | null }[];
+    selectedId: string;
+    onSelect: (id: string) => void;
+  } | null;
 }) {
 
   const current = value ?? saved.statusVeiculo;
@@ -86,6 +96,35 @@ export function VehicleStatusCard({
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
+          {vinculo && (
+            <div className="mb-3 space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                Orçamento sem veículo vinculado: o status fica só neste orçamento e não aparece no Portal do Cliente (Meus Veículos).
+              </p>
+              {vinculo.vehicles.length > 0 ? (
+                <>
+                  <label htmlFor="status-veiculo-vinculo" className="text-xs font-medium">Vincular veículo do cliente</label>
+                  <select
+                    id="status-veiculo-vinculo"
+                    value={vinculo.selectedId}
+                    disabled={readOnly}
+                    onChange={(e) => vinculo.onSelect(e.target.value)}
+                    className="w-full px-3 py-2 bg-input/50 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  >
+                    <option value="">Selecione o veículo</option>
+                    {vinculo.vehicles.map((v) => (
+                      <option key={v.id} value={v.id}>{[v.placa, [v.marca, v.modelo].filter(Boolean).join(' ')].filter(Boolean).join(' — ')}</option>
+                    ))}
+                  </select>
+                  {vinculo.selectedId && (
+                    <p className="text-xs text-amber-800 dark:text-amber-200">O veículo será vinculado ao clicar em Atualizar Orçamento.</p>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">O cliente não tem veículos cadastrados.</p>
+              )}
+            </div>
+          )}
           <label htmlFor="status-veiculo" className="text-sm font-medium">Situação do atendimento</label>
           <select
             id="status-veiculo"
