@@ -380,7 +380,8 @@ export function CreateQuote() {
   const isViewing = window.location.pathname.includes('/quotes/view/');
   // Garantia calculada pelo backend (mesma fonte do Portal do Cliente)
   const [garantiaInfo, setGarantiaInfo] = useState<GarantiaInfo | null>(null);
-  // Status do Veículo (salvo à parte, na hora, pelo cartão VehicleStatusCard)
+  // Status do Veículo gravado; a escolha nova (pendingStatusVeiculo) vai junto ao salvar o orçamento
+  const [pendingStatusVeiculo, setPendingStatusVeiculo] = useState<string | null>(null);
   const [vehicleStatusInfo, setVehicleStatusInfo] = useState<{
     statusVeiculo: string | null;
     statusVeiculoAtualizadoEm: string | null;
@@ -550,6 +551,7 @@ export function CreateQuote() {
         reset(buildFormDataFromQuote(data));
         isInitialStatusEffect.current = true;
         setGarantiaInfo(isEditing || isViewing ? data.garantiaInfo || null : null);
+        setPendingStatusVeiculo(null);
         setVehicleStatusInfo(isEditing || isViewing ? {
           statusVeiculo: data.statusVeiculo || null,
           statusVeiculoAtualizadoEm: data.statusVeiculoAtualizadoEm || null,
@@ -861,6 +863,8 @@ ${bankingText}`;
         // Orçamento antigo sem veículo: segue o fluxo anterior (sem ids)
         clientId: legacyWithoutVehicle ? null : selectedClientId,
         veiculoId: legacyWithoutVehicle ? null : selectedVehicleId || null,
+        // Status do Veículo escolhido no cartão: gravado junto com o orçamento
+        ...(isEditing && pendingStatusVeiculo ? { statusVeiculo: pendingStatusVeiculo } : {}),
         isCloned: !!cloneId || isClonedQuote,
         clonedFromId: cloneId || null,
         client: {
@@ -900,7 +904,16 @@ ${bankingText}`;
         savedData = await quoteService.updateQuote(id, payload);
         reset(buildFormDataFromQuote(savedData));
         // Status pode ter mudado para "Pago": recarrega a garantia calculada pelo backend
-        quoteService.getQuote(id).then(d => setGarantiaInfo(d.garantiaInfo || null)).catch(() => undefined);
+        quoteService.getQuote(id).then(d => {
+          setGarantiaInfo(d.garantiaInfo || null);
+          // Status do Veículo salvo junto: atualiza o cartão (e o histórico)
+          setVehicleStatusInfo({
+            statusVeiculo: d.statusVeiculo || null,
+            statusVeiculoAtualizadoEm: d.statusVeiculoAtualizadoEm || null,
+            statusVeiculoAtualizadoPor: d.statusVeiculoAtualizadoPor || null,
+          });
+          setPendingStatusVeiculo(null);
+        }).catch(() => undefined);
         isInitialStatusEffect.current = true;
         if (savedData.plataformaGestao) {
           setSelectedPlatform(savedData.plataformaGestao);
@@ -1630,9 +1643,12 @@ ${bankingText}`;
         {/* Status do Veículo: só para orçamentos já salvos */}
         {id && vehicleStatusInfo && (
           <VehicleStatusCard
-            key={id}
+            key={`${id}-${vehicleStatusInfo.statusVeiculoAtualizadoEm || ''}`}
             quoteId={id}
-            initial={vehicleStatusInfo}
+            saved={vehicleStatusInfo}
+            value={pendingStatusVeiculo}
+            onChange={setPendingStatusVeiculo}
+            readOnly={isViewing}
             veiculo={[watch('veiculoPlaca'), [watch('veiculoMarca'), watch('veiculoModelo')].filter(Boolean).join(' ')].filter(Boolean).join(' — ')}
           />
         )}

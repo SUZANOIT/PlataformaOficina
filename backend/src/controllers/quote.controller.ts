@@ -53,6 +53,8 @@ const createQuoteSchema = z.object({
   // Cliente e veículo do cadastro (com plataforma, o cliente é o vinculado a ela)
   clientId: z.string().nullish(),
   veiculoId: z.string().nullish(),
+  // Status do Veículo: gravado junto com o orçamento ao clicar em "Atualizar Orçamento"
+  statusVeiculo: z.string().nullish(),
   osExterna: z.string().max(100).nullish(),
   oficinaId: z.string().nullish(),
   notaFiscalDescricao: z.string().nullish(),
@@ -840,6 +842,18 @@ export const QuoteController = {
         valorCompraFornecedor: item.valorCompraFornecedor,
       }));
 
+      // Status do Veículo alterado no formulário: grava junto com o orçamento, com histórico
+      if (data.statusVeiculo && !isVehicleStatus(data.statusVeiculo)) {
+        return res.status(400).json({ error: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
+      }
+      const vehicleStatusChange = data.statusVeiculo && data.statusVeiculo !== existingQuote.statusVeiculo
+        ? await (async () => {
+            const uid = (req as any).userId as string | undefined;
+            const u = uid ? await basePrisma.user.findUnique({ where: { id: uid }, select: { name: true } }) : null;
+            return { status: data.statusVeiculo as string, anterior: existingQuote.statusVeiculo, userId: uid || null, userName: u?.name || (req as any).userName || 'Sistema', at: new Date() };
+          })()
+        : null;
+
       let quote = await prisma.$transaction(async (tx) => {
         const existingReceivablesCount = await tx.financialReceivable.count({ where: { quoteId: id } });
         const financialReceivablesData = buildApprovalReceivables({
@@ -887,6 +901,11 @@ export const QuoteController = {
             total: data.total,
             valorEntrada: data.valorEntrada,
             status: resolveQuoteStatus({ status: data.status, condicaoPagamento: data.condicaoPagamento, valorEntrada: data.valorEntrada, isCurio: !!isCurio }),
+            ...(vehicleStatusChange ? {
+              statusVeiculo: vehicleStatusChange.status,
+              statusVeiculoAtualizadoEm: vehicleStatusChange.at,
+              statusVeiculoAtualizadoPor: vehicleStatusChange.userName,
+            } : {}),
             items: {
               deleteMany: {},
               create: quoteItems,
@@ -904,6 +923,21 @@ export const QuoteController = {
             mecanico: true
           }
         });
+
+        if (vehicleStatusChange) {
+          await tx.quoteHistory.create({
+            data: {
+              quoteId: id,
+              companyId: existingQuote.companyId,
+              userId: vehicleStatusChange.userId,
+              userName: vehicleStatusChange.userName,
+              action: VEHICLE_STATUS_HISTORY_ACTION,
+              description: 'STATUS DO VEÍCULO ALTERADO',
+              details: JSON.stringify({ de: vehicleStatusChange.anterior || 'Não informado', para: vehicleStatusChange.status }),
+              createdAt: vehicleStatusChange.at,
+            },
+          });
+        }
 
         try {
           const userId = (req as any).userId || undefined;
