@@ -731,9 +731,11 @@ export const QuoteController = {
         return res.status(404).json({ error: 'Quote not found' });
       }
 
-      const role = (req as any).role;
+      // Administrador: permissão "Administrador" do usuário (roleAdmin) ou perfil ADMIN/ADMINISTRADOR
+      const role = String((req as any).role || '').toUpperCase();
+      const isAdmin = !!(req as any).roles?.admin || role === 'ADMIN' || role === 'ADMINISTRADOR';
       if (existingQuote.status === 'Pago') {
-        if (role !== 'ADMIN' && role !== 'ADMINISTRADOR') {
+        if (!isAdmin) {
           return res.status(403).json({ error: 'Somente o administrador pode editar ou alterar o status de um orçamento Pago.' });
         }
       }
