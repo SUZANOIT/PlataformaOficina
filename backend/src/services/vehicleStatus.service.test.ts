@@ -5,13 +5,13 @@ import { VEHICLE_STATUSES, isVehicleStatus, toVehicleStatusHistory } from './veh
 let n = 0;
 const check = (name: string, fn: () => void) => { fn(); n++; console.log(`ok - ${name}`); };
 
-check('quatro status, na ordem do atendimento', () => {
-  assert.deepStrictEqual([...VEHICLE_STATUSES], ['Diagnóstico', 'Manutenção', 'Aguardando Peça', 'Pronto']);
+check('oito status, na ordem definida', () => {
+  assert.deepStrictEqual([...VEHICLE_STATUSES], ['Disponível', 'Em Uso', 'Reservado', 'Em Manutenção', 'Aguardando Peça', 'Em Diagnóstico', 'Indisponível', 'Baixado']);
 });
 
 check('valida só os status da lista', () => {
   for (const s of VEHICLE_STATUSES) assert.ok(isVehicleStatus(s));
-  for (const s of ['', 'pronto', 'Pago', 'Aprovado', null, undefined, 1]) assert.ok(!isVehicleStatus(s));
+  for (const s of ['', 'disponível', 'Pronto', 'Diagnóstico', 'Manutenção', 'Pago', 'Aprovado', null, undefined, 1]) assert.ok(!isVehicleStatus(s));
 });
 
 check('histórico: usuário só quando pedido; registros inválidos ignorados', () => {

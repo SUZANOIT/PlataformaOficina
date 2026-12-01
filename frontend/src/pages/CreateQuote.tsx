@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, Trash2, FileDown, Search, Loader2, DollarSign } from 'lucide-react';
+import { Plus, Trash2, FileDown, Search, Loader2, DollarSign, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { quoteService } from '../services/quoteService';
 import { platformService } from '../services/platformService';
@@ -327,8 +327,14 @@ export function CreateQuote() {
     setSearchPlatformTerm(p.nomeFantasia);
     setValue('plataformaGestaoId', p.id);
     setShowPlatformsDropdown(false);
+    // Com plataforma o veículo não é escolhido no orçamento
+    setSelectedVehicleId('');
+    fillVehicleFields(null);
     if (p.clienteId && p.clienteId !== selectedClientId) {
       selectClient(p.clienteId);
+    } else if (!p.clienteId && selectedPlatform?.clienteId && selectedPlatform.clienteId === selectedClientId) {
+      // O cliente veio da plataforma anterior: escolher de novo
+      selectClient('');
     }
   };
 
@@ -341,6 +347,8 @@ export function CreateQuote() {
   };
 
   const clearPlatformChoice = () => {
+    // Cliente que veio da plataforma removida: limpa
+    if (selectedPlatform?.clienteId && selectedPlatform.clienteId === selectedClientId) selectClient('');
     setSemPlataforma(false);
     setSelectedPlatform(null);
     setValue('plataformaGestaoId', '');
@@ -352,8 +360,6 @@ export function CreateQuote() {
   // Com plataforma: o cliente vem da plataforma; os dados do cliente e o cadastro de veículo
   // só aparecem sem plataforma
   const hideClientDetails = !!selectedPlatform;
-  // Com cliente selecionado, os dados dele vêm do cadastro: os campos não aparecem no orçamento
-  const hideClientFields = hideClientDetails || !!selectedClientId;
   useEffect(() => {
     const handleResize = () => {
       setIsMobile(window.innerWidth < 768);
@@ -374,7 +380,8 @@ export function CreateQuote() {
   const isViewing = window.location.pathname.includes('/quotes/view/');
   // Garantia calculada pelo backend (mesma fonte do Portal do Cliente)
   const [garantiaInfo, setGarantiaInfo] = useState<GarantiaInfo | null>(null);
-  // Status do Veículo (salvo à parte, na hora, pelo cartão VehicleStatusCard)
+  // Status do Veículo gravado; a escolha nova (pendingStatusVeiculo) vai junto ao salvar o orçamento
+  const [pendingStatusVeiculo, setPendingStatusVeiculo] = useState<string | null>(null);
   const [vehicleStatusInfo, setVehicleStatusInfo] = useState<{
     statusVeiculo: string | null;
     statusVeiculoAtualizadoEm: string | null;
@@ -384,6 +391,9 @@ export function CreateQuote() {
   const isCloned = !!cloneId || isClonedQuote;
   // Orçamento antigo sem veículo vinculado: pode ser salvo como antes até que se escolha um veículo
   const legacyWithoutVehicle = (isEditing || isViewing) && !originalVeiculoId && !selectedVehicleId;
+  // Dados do cliente (nome, contato, endereço) vêm do cadastro: os campos não aparecem em orçamento
+  // novo nem com cliente selecionado; só num orçamento antigo sem veículo e sem cliente escolhido
+  const hideClientFields = hideClientDetails || !!selectedClientId || !legacyWithoutVehicle;
 
   // Load companies
   useEffect(() => {
@@ -541,6 +551,7 @@ export function CreateQuote() {
         reset(buildFormDataFromQuote(data));
         isInitialStatusEffect.current = true;
         setGarantiaInfo(isEditing || isViewing ? data.garantiaInfo || null : null);
+        setPendingStatusVeiculo(null);
         setVehicleStatusInfo(isEditing || isViewing ? {
           statusVeiculo: data.statusVeiculo || null,
           statusVeiculoAtualizadoEm: data.statusVeiculoAtualizadoEm || null,
@@ -837,7 +848,8 @@ ${bankingText}`;
           toast.error(selectedPlatform ? 'Esta plataforma não tem cliente vinculado: selecione o cliente.' : 'Selecione o cliente.');
           return;
         }
-        if (!selectedVehicleId) {
+        // Com plataforma o veículo é opcional
+        if (!selectedVehicleId && !selectedPlatform) {
           toast.error('Selecione o veículo do cliente.');
           return;
         }
@@ -850,7 +862,9 @@ ${bankingText}`;
         plataformaGestaoId: selectedPlatform?.id || null,
         // Orçamento antigo sem veículo: segue o fluxo anterior (sem ids)
         clientId: legacyWithoutVehicle ? null : selectedClientId,
-        veiculoId: legacyWithoutVehicle ? null : selectedVehicleId,
+        veiculoId: legacyWithoutVehicle ? null : selectedVehicleId || null,
+        // Status do Veículo escolhido no cartão: gravado junto com o orçamento
+        ...(isEditing && pendingStatusVeiculo ? { statusVeiculo: pendingStatusVeiculo } : {}),
         isCloned: !!cloneId || isClonedQuote,
         clonedFromId: cloneId || null,
         client: {
@@ -890,7 +904,16 @@ ${bankingText}`;
         savedData = await quoteService.updateQuote(id, payload);
         reset(buildFormDataFromQuote(savedData));
         // Status pode ter mudado para "Pago": recarrega a garantia calculada pelo backend
-        quoteService.getQuote(id).then(d => setGarantiaInfo(d.garantiaInfo || null)).catch(() => undefined);
+        quoteService.getQuote(id).then(d => {
+          setGarantiaInfo(d.garantiaInfo || null);
+          // Status do Veículo salvo junto: atualiza o cartão (e o histórico)
+          setVehicleStatusInfo({
+            statusVeiculo: d.statusVeiculo || null,
+            statusVeiculoAtualizadoEm: d.statusVeiculoAtualizadoEm || null,
+            statusVeiculoAtualizadoPor: d.statusVeiculoAtualizadoPor || null,
+          });
+          setPendingStatusVeiculo(null);
+        }).catch(() => undefined);
         isInitialStatusEffect.current = true;
         if (savedData.plataformaGestao) {
           setSelectedPlatform(savedData.plataformaGestao);
@@ -1210,7 +1233,8 @@ ${bankingText}`;
           </div>
         </div>
 
-        {/* Section 3: Cliente */}
+        {/* Section 3: Cliente — com plataforma que tem cliente vinculado, o cliente vem dela e a seção não aparece */}
+        {!clientFromPlatform && (
         <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
             <h2 className="text-lg font-semibold flex items-center gap-2 mb-0">
@@ -1243,9 +1267,11 @@ ${bankingText}`;
                     const locked = isViewing || !platformChosen || (clientFromPlatform && selectedClientId === selectedPlatform?.clienteId);
                     const selectedName = clientOptions.find((c) => c.id === selectedClientId)?.nome || (selectedClientId ? watch('client.nome') : '') || '';
                     const termo = clientQuery.trim().toLowerCase();
-                    const resultados = termo.length >= 3
-                      ? clientOptions.filter((c) => (c.nome || '').toLowerCase().includes(termo)).slice(0, 30)
-                      : [];
+                    // Lista completa ao abrir; com 3 letras ou mais, filtra pelo nome
+                    const filtrando = termo.length >= 3;
+                    const resultados = filtrando
+                      ? clientOptions.filter((c) => (c.nome || '').toLowerCase().includes(termo))
+                      : clientOptions;
                     return (
                       <div className="relative">
                         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -1254,11 +1280,11 @@ ${bankingText}`;
                           type="text"
                           autoComplete="off"
                           role="combobox"
-                          aria-expanded={clientSearchOpen && termo.length >= 3}
+                          aria-expanded={clientSearchOpen}
                           aria-controls="quote-cliente-resultados"
                           disabled={locked}
                           value={clientSearchOpen ? clientQuery : selectedName}
-                          placeholder={platformChosen ? 'Digite ao menos 3 letras do nome' : 'Escolha a plataforma primeiro'}
+                          placeholder={platformChosen ? 'Selecione na lista ou digite ao menos 3 letras do nome' : 'Escolha a plataforma primeiro'}
                           onFocus={() => { setClientQuery(''); setClientSearchOpen(true); }}
                           onChange={(e) => { setClientQuery(e.target.value); setClientSearchOpen(true); }}
                           onBlur={() => setTimeout(() => setClientSearchOpen(false), 200)}
@@ -1266,20 +1292,26 @@ ${bankingText}`;
                             if (e.key === 'Escape') setClientSearchOpen(false);
                             if (e.key === 'Enter') {
                               e.preventDefault();
-                              if (resultados.length === 1) {
+                              if (filtrando && resultados.length === 1) {
                                 selectClient(resultados[0].id);
                                 setClientSearchOpen(false);
                               }
                             }
                           }}
-                          className="w-full pl-9 pr-4 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-70"
+                          className="w-full pl-9 pr-9 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-70"
                         />
+                        <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                         {clientSearchOpen && !locked && (
                           <div id="quote-cliente-resultados" role="listbox" className="absolute z-50 w-full mt-1 bg-background/95 backdrop-blur-md border border-border rounded-xl shadow-xl max-h-60 overflow-y-auto divide-y divide-border/50">
-                            {termo.length < 3 ? (
-                              <p className="px-4 py-3 text-xs text-muted-foreground">Digite ao menos 3 caracteres para buscar.</p>
-                            ) : resultados.length === 0 ? (
-                              <p className="px-4 py-3 text-xs text-muted-foreground">Nenhum cliente encontrado.</p>
+                            <p className="sticky top-0 bg-background/95 px-4 py-2 text-xs text-muted-foreground">
+                              {filtrando
+                                ? `${resultados.length} ${resultados.length === 1 ? 'cliente encontrado' : 'clientes encontrados'}`
+                                : termo.length > 0
+                                  ? 'Digite ao menos 3 letras para filtrar · todos os clientes'
+                                  : `Todos os clientes (${clientOptions.length}) · digite ao menos 3 letras para filtrar`}
+                            </p>
+                            {resultados.length === 0 ? (
+                              <p className="px-4 py-3 text-xs text-muted-foreground">{clientOptions.length === 0 ? 'Carregando clientes...' : 'Nenhum cliente encontrado.'}</p>
                             ) : resultados.map((c) => (
                               <button
                                 key={c.id}
@@ -1306,6 +1338,8 @@ ${bankingText}`;
                     <p className="text-xs text-muted-foreground">Esta plataforma não tem cliente vinculado: selecione o cliente (ou vincule-o no cadastro de Plataformas).</p>
                   )}
                 </div>
+                {/* Com plataforma o veículo não é escolhido aqui */}
+                {!selectedPlatform && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="quote-veiculo" className="text-sm font-medium">Veículo <span className="text-destructive">*</span></label>
@@ -1351,6 +1385,7 @@ ${bankingText}`;
                     </div>
                   )}
                 </div>
+                )}
               </div>
             </div>
             {/* Dados do cliente: só enquanto não há cliente selecionado (depois vêm do cadastro) */}
@@ -1603,13 +1638,17 @@ ${bankingText}`;
             </div>
           )}
         </div>
+        )}
 
         {/* Status do Veículo: só para orçamentos já salvos */}
         {id && vehicleStatusInfo && (
           <VehicleStatusCard
-            key={id}
+            key={`${id}-${vehicleStatusInfo.statusVeiculoAtualizadoEm || ''}`}
             quoteId={id}
-            initial={vehicleStatusInfo}
+            saved={vehicleStatusInfo}
+            value={pendingStatusVeiculo}
+            onChange={setPendingStatusVeiculo}
+            readOnly={isViewing}
             veiculo={[watch('veiculoPlaca'), [watch('veiculoMarca'), watch('veiculoModelo')].filter(Boolean).join(' ')].filter(Boolean).join(' — ')}
           />
         )}

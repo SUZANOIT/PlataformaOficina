@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Truck, Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { Truck } from 'lucide-react';
 import { api } from '../services/api';
 import {
   VEHICLE_STATUS_OPTIONS,
@@ -53,47 +52,36 @@ type VehicleStatusState = {
 };
 
 /**
- * (Monte com key={quoteId}: o estado inicial vem de `initial` só na montagem.)
- * Cartão da oficina: mostra e altera o Status do Veículo do orçamento. A alteração é salva na hora
- * (independente do botão Salvar do orçamento) e não muda status, aprovação nem financeiro.
+ * Cartão da oficina: mostra o Status do Veículo do orçamento e permite escolher um novo.
+ * A escolha só é gravada quando o orçamento é salvo ("Atualizar Orçamento"), junto com ele.
+ * Não muda status, aprovação nem financeiro. Monte com key que mude após salvar, para recarregar o histórico.
  */
 export function VehicleStatusCard({
   quoteId,
-  initial,
+  saved,
+  value,
+  onChange,
+  readOnly = false,
   veiculo,
 }: {
   quoteId: string;
-  initial: VehicleStatusState;
+  saved: VehicleStatusState;
+  /** Status escolhido e ainda não salvo (null = sem alteração) */
+  value: string | null;
+  onChange: (status: string | null) => void;
+  readOnly?: boolean;
   veiculo?: string;
 }) {
-  const [state, setState] = useState<VehicleStatusState>(initial);
   const [history, setHistory] = useState<VehicleStatusHistoryEntry[]>([]);
-  const [saving, setSaving] = useState(false);
 
-  const loadHistory = () =>
+  useEffect(() => {
     api.get(`/quotes/${quoteId}/status-veiculo`)
       .then((res) => setHistory(res.data || []))
       .catch(() => setHistory([]));
+  }, [quoteId]);
 
-  useEffect(() => {
-    loadHistory();
-  }, [quoteId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const change = async (status: string) => {
-    if (!status || status === state.statusVeiculo) return;
-    setSaving(true);
-    try {
-      const res = await api.patch(`/quotes/${quoteId}/status-veiculo`, { status });
-      setState(res.data);
-      toast.success(`Status do veículo: ${status}`);
-      loadHistory();
-    } catch (error: unknown) {
-      const msg = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      toast.error(msg || 'Não foi possível atualizar o status do veículo.');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const current = value ?? saved.statusVeiculo;
+  const pendente = value !== null && value !== saved.statusVeiculo;
 
   return (
     <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
@@ -102,32 +90,35 @@ export function VehicleStatusCard({
           <Truck size={20} className="text-primary" aria-hidden="true" />
           Status do Veículo
         </h2>
-        <VehicleStatusBadge status={state.statusVeiculo} className="self-start sm:self-auto text-xs px-3 py-1" />
+        <VehicleStatusBadge status={saved.statusVeiculo} className="self-start sm:self-auto text-xs px-3 py-1" />
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
           <label htmlFor="status-veiculo" className="text-sm font-medium">Situação do atendimento</label>
-          <div className="relative">
-            <select
-              id="status-veiculo"
-              value={state.statusVeiculo || ''}
-              disabled={saving}
-              onChange={(e) => change(e.target.value)}
-              className="w-full px-4 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-60"
-            >
-              {!state.statusVeiculo && <option value="">Selecione o status</option>}
-              {VEHICLE_STATUS_OPTIONS.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-            {saving && <Loader2 size={16} className="absolute right-9 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" />}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {veiculo ? `${veiculo} · ` : ''}
-            {state.statusVeiculoAtualizadoEm
-              ? `Atualizado em ${formatDateTime(state.statusVeiculoAtualizadoEm)}${state.statusVeiculoAtualizadoPor ? ` por ${state.statusVeiculoAtualizadoPor}` : ''}`
-              : 'Ainda não informado'}
-          </p>
+          <select
+            id="status-veiculo"
+            value={current || ''}
+            disabled={readOnly}
+            onChange={(e) => onChange(e.target.value === saved.statusVeiculo ? null : e.target.value || null)}
+            className={`w-full px-4 py-2 bg-input/50 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-60 ${pendente ? 'border-amber-500' : 'border-border'}`}
+          >
+            {!current && <option value="">Selecione o status</option>}
+            {VEHICLE_STATUS_OPTIONS.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+          {pendente ? (
+            <p className="text-xs font-medium text-amber-700 dark:text-amber-300" role="status">
+              Alteração pendente ({saved.statusVeiculo || 'Não informado'} → {value}): será salva ao clicar em Atualizar Orçamento.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {veiculo ? `${veiculo} · ` : ''}
+              {saved.statusVeiculoAtualizadoEm
+                ? `Atualizado em ${formatDateTime(saved.statusVeiculoAtualizadoEm)}${saved.statusVeiculoAtualizadoPor ? ` por ${saved.statusVeiculoAtualizadoPor}` : ''}`
+                : 'Ainda não informado'}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">Não altera o status do orçamento, a aprovação nem o financeiro. O cliente acompanha pelo portal.</p>
         </div>
         <div className="space-y-2">
