@@ -15,6 +15,7 @@ import { calculateTaxes } from '../utils/taxCalculator';
 import { calculateMargin } from '../utils/marginCalculator';
 import { api } from '../services/api';
 import { WarrantyDetails, type GarantiaInfo } from '../components/WarrantyInfo';
+import { VehicleStatusCard } from '../components/VehicleStatus';
 
 type QuoteFormValues = {
   companyId: string;
@@ -321,6 +322,12 @@ export function CreateQuote() {
   const isViewing = window.location.pathname.includes('/quotes/view/');
   // Garantia calculada pelo backend (mesma fonte do Portal do Cliente)
   const [garantiaInfo, setGarantiaInfo] = useState<GarantiaInfo | null>(null);
+  // Status do Veículo (salvo à parte, na hora, pelo cartão VehicleStatusCard)
+  const [vehicleStatusInfo, setVehicleStatusInfo] = useState<{
+    statusVeiculo: string | null;
+    statusVeiculoAtualizadoEm: string | null;
+    statusVeiculoAtualizadoPor: string | null;
+  } | null>(null);
   const isEditing = !!id && !isViewing;
   const isCloned = !!cloneId || isClonedQuote;
 
@@ -494,6 +501,11 @@ export function CreateQuote() {
         reset(buildFormDataFromQuote(data));
         isInitialStatusEffect.current = true;
         setGarantiaInfo(isEditing || isViewing ? data.garantiaInfo || null : null);
+        setVehicleStatusInfo(isEditing || isViewing ? {
+          statusVeiculo: data.statusVeiculo || null,
+          statusVeiculoAtualizadoEm: data.statusVeiculoAtualizadoEm || null,
+          statusVeiculoAtualizadoPor: data.statusVeiculoAtualizadoPor || null,
+        } : null);
         
         if (data.history && data.history.length > 0) {
           setLastHistoryEvent(data.history[0]);
@@ -1484,6 +1496,16 @@ ${bankingText}`;
             </div>
           )}
         </div>
+
+        {/* Status do Veículo: só para orçamentos já salvos */}
+        {id && vehicleStatusInfo && (
+          <VehicleStatusCard
+            key={id}
+            quoteId={id}
+            initial={vehicleStatusInfo}
+            veiculo={[watch('veiculoPlaca'), [watch('veiculoMarca'), watch('veiculoModelo')].filter(Boolean).join(' ')].filter(Boolean).join(' — ')}
+          />
+        )}
 
         {/* Section 4: Itens */}
         <div className="bg-card border border-border p-6 rounded-xl shadow-sm">

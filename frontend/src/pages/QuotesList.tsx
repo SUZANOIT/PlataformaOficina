@@ -6,6 +6,7 @@ import { QUOTE_STATUS_OPTIONS } from '../utils/constants';
 import { AttachmentsUpload } from '../components/AttachmentsUpload';
 import { ReportPrintHeader } from '../components/ReportPrintHeader';
 import { WarrantyBadge } from '../components/WarrantyInfo';
+import { VehicleStatusBadge } from '../components/VehicleStatus';
 
 // Anexos de NF (peças e serviço) e comprovantes: liberados a partir de "Aguardando Pagamento"
 const canAttach = (status: string) => status === 'Aguardando Pagamento' || status === 'Pago';
@@ -543,6 +544,9 @@ export function QuotesList() {
                     <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-semibold border truncate text-center ${getStatusBadgeClasses(quote.status)}`}>
                       {(quote.status === 'Orçamento' || quote.status === 'Em Andamento') ? 'Aguardando Aprovação' : (quote.status || 'Aguardando Aprovação')}
                     </span>
+                    {quote.statusVeiculo && (
+                      <VehicleStatusBadge status={quote.statusVeiculo} className="mt-1.5 flex w-fit" />
+                    )}
                   </td>
                   <td className="p-4 font-semibold text-slate-700 text-sm truncate">
                     {formatCurrency(quote.items?.filter((i: any) => i.tipo === 'Peça').reduce((acc: number, i: any) => acc + Number(i.valorTotal || 0), 0) || 0)}
