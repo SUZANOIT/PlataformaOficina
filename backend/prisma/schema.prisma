@@ -55,6 +55,10 @@ model User {
   portalAuditorias      PortalAuditoria[]
 
   solicitacoesCriadas  SolicitacaoOrcamento[] @relation("SolicitacaoSolicitante")
+
+  // App Motorista: administrador da oficina entra pelo CPF e vê as frotas dos clientes
+  appAdminCredencial AppAdminCredential?
+  appAdminSessoes    AppAdminSession[]
   ordensServicoGeradas OrdemServico[]         @relation("OrdemServicoGeradaPor")
 
   @@index([email])
@@ -125,6 +129,9 @@ model Company {
   plataformaContratoHistories PlataformaContratoHistory[]
 
   fleetDrivers       FleetDriver[]
+  checklistModelos   ChecklistModelo[]
+  inspecoes          Inspecao[]
+  ocorrencias        Ocorrencia[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -180,6 +187,9 @@ model Client {
 
   portalUsers     User[]           @relation("ClientPortalUsers")
   fleetDrivers    FleetDriver[]
+  appAdminSessoes AppAdminSession[]
+  inspecoes       Inspecao[]
+  ocorrencias     Ocorrencia[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -554,6 +564,9 @@ model Vehicle {
   events           VehicleEvent[]
   quotes           Quote[]
   fleetDrivers     FleetDriver[]
+  motoristasVinculados FleetDriverVehicle[]
+  inspecoes            Inspecao[]
+  ocorrencias          Ocorrencia[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -689,11 +702,91 @@ model FleetDriver {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  // App Motorista (acesso por CPF)
+  credencial  FleetDriverCredential?
+  sessoes     FleetDriverSession[]
+  // Caminhões autorizados (N:N). O campo vehicleId acima é legado: guarda o
+  // primeiro vínculo para as telas antigas e não deve ser usado em código novo.
+  veiculosVinculados FleetDriverVehicle[]
+
   @@unique([clientId, cpf])
   @@index([companyId])
   @@index([clientId])
   @@index([vehicleId])
   @@map("fleet_drivers")
+}
+
+// Vínculo motorista ↔ caminhão (administrado pelo gestor no Portal do Gestor)
+model FleetDriverVehicle {
+  driverId    String      @map("driver_id")
+  driver      FleetDriver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  vehicleId   String      @map("vehicle_id")
+  vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  // Usuário (gestor) que criou o vínculo
+  createdById String?     @map("created_by")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@id([driverId, vehicleId])
+  @@index([vehicleId])
+  @@map("fleet_driver_vehicles")
+}
+
+// App Motorista: credencial de acesso do motorista (separada de fleet_drivers
+// para que o hash da senha nunca seja devolvido pelas telas do portal)
+model FleetDriverCredential {
+  driverId           String      @id @map("driver_id")
+  driver             FleetDriver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  senhaHash          String      @map("senha_hash")
+  // Senha provisória gerada pelo gestor: troca obrigatória no primeiro acesso
+  mustChangePassword Boolean     @default(true) @map("must_change_password")
+  // Acesso ao app liberado pelo gestor (independe do status do cadastro do motorista)
+  ativo              Boolean     @default(true)
+  // Incrementado ao trocar/redefinir a senha ou bloquear: invalida todos os tokens
+  tokenVersion       Int         @default(0) @map("token_version")
+  ultimoAcessoEm     DateTime?   @map("ultimo_acesso_em")
+  senhaAlteradaEm    DateTime?   @map("senha_alterada_em")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  @@map("fleet_driver_credentials")
+}
+
+// App Motorista: sessões (refresh token rotativo, guardado apenas como hash)
+model FleetDriverSession {
+  id          String      @id @default(uuid())
+  driverId    String      @map("driver_id")
+  driver      FleetDriver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  refreshHash String      @unique @map("refresh_hash")
+  dispositivo String?
+  ip          String?
+  expiraEm    DateTime    @map("expira_em")
+  revogadaEm  DateTime?   @map("revogada_em")
+  ultimoUsoEm DateTime?   @map("ultimo_uso_em")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@index([driverId])
+  @@map("fleet_driver_sessions")
+}
+
+// Trilha de auditoria persistida do App Motorista (acessos, envios, avaliações)
+model AppAuditoria {
+  id        String   @id @default(uuid())
+  companyId String?  @map("empresa_id")
+  clientId  String?  @map("cliente_id")
+  driverId  String?  @map("driver_id")
+  userId    String?  @map("usuario_id")
+  acao      String
+  resultado String // SUCESSO, FALHA, BLOQUEADO
+  detalhes  String?  @db.Text
+  ip        String?
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([companyId])
+  @@index([driverId])
+  @@index([acao])
+  @@index([createdAt])
+  @@map("app_auditoria")
 }
 
 model Collaborator {
@@ -2278,4 +2371,190 @@ model OrdemServico {
   @@index([clientId])
   @@index([vehicleId])
   @@map("ordens_servico")
+}
+
+// App Motorista — acesso do administrador da oficina (usuário com roleAdmin).
+// Entra no app pelo CPF, escolhe um cliente da oficina e vê todos os caminhões dele.
+model AppAdminCredential {
+  userId             String    @id @map("user_id")
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // CPF só com dígitos: é o login no aplicativo
+  cpf                String    @unique
+  // Sem uso: o administrador entra no app com a senha do sistema web (users.password)
+  senhaHash          String?   @map("senha_hash")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  ativo              Boolean   @default(true)
+  tokenVersion       Int       @default(0) @map("token_version")
+  ultimoAcessoEm     DateTime? @map("ultimo_acesso_em")
+  senhaAlteradaEm    DateTime? @map("senha_alterada_em")
+  // Administrador que liberou o acesso
+  createdById        String?   @map("created_by")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@map("app_admin_credentials")
+}
+
+model AppAdminSession {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Cliente escolhido no app (null = ainda não escolheu)
+  clientId    String?   @map("client_id")
+  client      Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  refreshHash String    @unique @map("refresh_hash")
+  dispositivo String?
+  ip          String?
+  expiraEm    DateTime  @map("expira_em")
+  revogadaEm  DateTime? @map("revogada_em")
+  ultimoUsoEm DateTime? @map("ultimo_uso_em")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("app_admin_sessions")
+}
+
+// ---------------------------------------------------------------------------
+// App Motorista — Checklist (Fase 5)
+// ---------------------------------------------------------------------------
+
+// Modelo de checklist da oficina. A gravidade e o "impeditivo" de cada item são
+// definidos pelo administrador; o motorista só responde OK / NÃO OK / N/A.
+model ChecklistModelo {
+  id          String                @id @default(uuid())
+  companyId   String                @map("empresa_id")
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tipo        String // PRE_VIAGEM, RETORNO
+  // Incrementada a cada alteração; a inspeção guarda a versão usada
+  versao      Int                   @default(1)
+  atualizadoPor String?             @map("atualizado_por")
+  createdAt   DateTime              @default(now()) @map("created_at")
+  updatedAt   DateTime              @updatedAt @map("updated_at")
+  itens       ChecklistModeloItem[]
+
+  @@unique([companyId, tipo])
+  @@map("checklist_modelos")
+}
+
+model ChecklistModeloItem {
+  id              String          @id @default(uuid())
+  modeloId        String          @map("modelo_id")
+  modelo          ChecklistModelo @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  categoria       String // A..F
+  ordem           Int             @default(0)
+  descricao       String
+  gravidade       String // CRITICA, ALTA, MEDIA, BAIXA
+  // NÃO OK em item impeditivo reprova a inspeção e bloqueia o caminhão
+  impeditivo      Boolean         @default(false)
+  fotoObrigatoria Boolean         @default(true) @map("foto_obrigatoria")
+  // Permite "Não se aplica" (ex.: extintor quando exigido, tacógrafo quando aplicável)
+  permiteNa       Boolean         @default(false) @map("permite_na")
+  // Itens removidos ficam inativos (as inspeções guardam uma cópia do item)
+  ativo           Boolean         @default(true)
+
+  @@index([modeloId])
+  @@map("checklist_modelo_itens")
+}
+
+// Inspeção enviada pelo app. Finalizada = imutável.
+model Inspecao {
+  id               String             @id // UUID gerado no aparelho (idempotência)
+  companyId        String             @map("empresa_id")
+  company          Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId         String             @map("cliente_id")
+  client           Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId        String             @map("vehicle_id")
+  vehicle          Vehicle            @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  // Autor: motorista ou administrador da oficina
+  driverId         String?            @map("driver_id")
+  userId           String?            @map("usuario_id")
+  autorNome        String             @map("autor_nome")
+  autorCpf         String             @map("autor_cpf") // mascarado
+  tipo             String // PRE_VIAGEM, RETORNO
+  // APROVADO, AGUARDANDO_AVALIACAO, REPROVADO, AGUARDANDO_MANUTENCAO
+  status           String
+  motivo           String?
+  modeloId         String             @map("modelo_id")
+  modeloVersao     Int                @map("modelo_versao")
+  km               Int
+  observacoes      String?            @db.Text
+  iniciadaEm       DateTime           @map("iniciada_em") // relógio do aparelho
+  finalizadaEm     DateTime           @map("finalizada_em") // relógio do aparelho
+  recebidaEm       DateTime           @default(now()) @map("recebida_em") // relógio do servidor
+  declaracaoAceita Boolean            @map("declaracao_aceita")
+  // SHA-256 do conteúdo da inspeção (confirmação eletrônica)
+  conteudoHash     String             @map("conteudo_hash")
+  dispositivo      String?
+  totalNaoOk       Int                @default(0) @map("total_nao_ok")
+  totalImpeditivos Int                @default(0) @map("total_impeditivos")
+  // Checklist de retorno: inspeção de saída que ele encerra (uma volta por saída)
+  inspecaoSaidaId  String?            @unique @map("inspecao_saida_id")
+  inspecaoSaida    Inspecao?          @relation("SaidaRetorno", fields: [inspecaoSaidaId], references: [id], onDelete: SetNull)
+  retorno          Inspecao?          @relation("SaidaRetorno")
+  combustivel      String? // RESERVA, UM_QUARTO, METADE, TRES_QUARTOS, CHEIO
+  condicaoGeral    String?            @map("condicao_geral") // BOA, REGULAR, RUIM
+  totalNovasAvarias Int               @default(0) @map("total_novas_avarias")
+  respostas        InspecaoResposta[]
+  ocorrencias      Ocorrencia[]
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([vehicleId, recebidaEm])
+  @@index([driverId])
+  @@map("inspecoes")
+}
+
+model InspecaoResposta {
+  id          String      @id @default(uuid())
+  inspecaoId  String      @map("inspecao_id")
+  inspecao    Inspecao    @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  itemId      String      @map("item_id")
+  // Cópia do item no momento da inspeção
+  categoria   String
+  ordem       Int         @default(0)
+  descricao   String
+  gravidade   String
+  impeditivo  Boolean
+  resposta    String // OK, NAO_OK, NA
+  observacao  String?     @db.Text
+  respondidoEm DateTime?  @map("respondido_em")
+  // Retorno: NÃO OK em item que estava OK na saída (ou não foi avaliado nela)
+  novaAvaria  Boolean     @default(false) @map("nova_avaria")
+  // Retorno: resposta do mesmo item na inspeção de saída
+  respostaSaida String?   @map("resposta_saida")
+  ocorrencia  Ocorrencia?
+
+  @@unique([inspecaoId, itemId])
+  @@map("inspecao_respostas")
+}
+
+// Irregularidade (NÃO OK). Impeditiva aberta = caminhão bloqueado.
+model Ocorrencia {
+  id           String           @id @default(uuid())
+  companyId    String           @map("empresa_id")
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId     String           @map("cliente_id")
+  client       Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId    String           @map("vehicle_id")
+  vehicle      Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  inspecaoId   String           @map("inspecao_id")
+  inspecao     Inspecao         @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  respostaId   String           @unique @map("resposta_id")
+  resposta     InspecaoResposta @relation(fields: [respostaId], references: [id], onDelete: Cascade)
+  categoria    String
+  item         String
+  observacao   String?          @db.Text
+  gravidade    String
+  impeditiva   Boolean
+  novaAvaria   Boolean          @default(false) @map("nova_avaria")
+  status       String           @default("ABERTA") // ABERTA, RESOLVIDA
+  resolucao    String?          @db.Text
+  resolvidaEm  DateTime?        @map("resolvida_em")
+  resolvidaPor String?          @map("resolvida_por")
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([vehicleId, status])
+  @@map("ocorrencias")
 }

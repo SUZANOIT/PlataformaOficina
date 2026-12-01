@@ -11,6 +11,7 @@ import { Suppliers } from './pages/Suppliers';
 import { Collaborators } from './pages/Collaborators';
 import { Platforms } from './pages/Platforms';
 import { Users } from './pages/Users';
+import { ChecklistApp } from './pages/ChecklistApp';
 import { FinancialDashboard } from './pages/financial/FinancialDashboard';
 import { FinancialPayables } from './pages/financial/FinancialPayables';
 import { FinancialReceivables } from './pages/financial/FinancialReceivables';
@@ -169,6 +170,7 @@ function App() {
               <Route path="solicitacoes-orcamento/:id" element={<SolicitacoesOrcamento />} />
               <Route path="users" element={<Users />} />
               <Route path="settings/email" element={<EmailConfig />} />
+              <Route path="settings/app-motorista" element={<ChecklistApp />} />
               <Route path="settings/my-plan" element={<MyPlan />} />
               
               {/* Rotas Licenciadas do Módulo Oficina */}

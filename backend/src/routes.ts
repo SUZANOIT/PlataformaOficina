@@ -47,6 +47,9 @@ import { portalGestorRoutes } from './portalGestor/portalGestor.routes';
 import { PortalGestorAuthController, PortalAccessController } from './portalGestor/portalGestor.auth.controller';
 import { isPortalAllowedPath } from './portalGestor/portalGestor.scope';
 import { ManutencaoOficinaController } from './manutencao/manutencao.controller';
+import { appMotoristaRoutes } from './appMotorista/appMotorista.routes';
+import { AppAdminOficinaController } from './appMotorista/appMotorista.admin';
+import { ChecklistOficinaController } from './checklist/checklist.oficina.controller';
 const onboardingController = new OnboardingController();
 const webhookController = new WebhookController();
 
@@ -64,6 +67,10 @@ const authMiddleware = async (req: Request, res: Response, next: NextFunction) =
     const decoded = jwt.verify(token, getJwtSecret()) as any;
     // Token temporário de troca de senha não dá acesso às rotas autenticadas
     if (decoded.requirePasswordChange) {
+      return res.status(401).json({ error: 'Invalid token', code: 'INVALID_TOKEN' });
+    }
+    // Tokens do App Motorista (typ) só valem em /app-motorista
+    if (decoded.typ) {
       return res.status(401).json({ error: 'Invalid token', code: 'INVALID_TOKEN' });
     }
     (req as any).userId = decoded.id;
@@ -242,7 +249,7 @@ const authMiddleware = async (req: Request, res: Response, next: NextFunction) =
   }
 };
 
-// Rota pública /debug/run-migrate removida: o schema é aplicado no start do deploy (prisma db push).
+// Rota pública /debug/run-migrate removida: as migrations são aplicadas no start do deploy (prisma migrate deploy).
 
 // Auth
 routes.post('/auth/register', authRateLimit(null), AuthController.register);
@@ -317,6 +324,17 @@ routes.get('/users', AuthController.listUsers);
 routes.post('/users', AuthController.createUser);
 routes.put('/users/:id', AuthController.updateUser);
 routes.delete('/users/:id', AuthController.deleteUser);
+// App Motorista: acesso do administrador da oficina ao aplicativo (CPF + senha provisória)
+routes.get('/users/:id/acesso-app', AppAdminOficinaController.getAcesso);
+routes.post('/users/:id/acesso-app', AppAdminOficinaController.gerarAcesso);
+routes.put('/users/:id/acesso-app/status', AppAdminOficinaController.setStatus);
+
+// App Motorista: checklist configurável e ocorrências (administrador da oficina)
+routes.use('/checklist-app', authMiddleware);
+routes.get('/checklist-app/modelo', ChecklistOficinaController.modelo);
+routes.put('/checklist-app/modelo', ChecklistOficinaController.salvar);
+routes.get('/checklist-app/ocorrencias', ChecklistOficinaController.ocorrencias);
+routes.put('/checklist-app/ocorrencias/:id/resolver', ChecklistOficinaController.resolver);
 
 // Empresas
 routes.use('/companies', authMiddleware);
@@ -667,6 +685,9 @@ routes.use('/portal-contabilidade/impostos', authMiddleware, portalImpostoRoutes
 
 // === Portal do Gestor de Frota ===
 routes.use('/portal-gestor', authMiddleware, portalGestorRoutes);
+
+// App Motorista (Android): autenticação própria por CPF (ver appMotorista.scope.ts)
+routes.use('/app-motorista', appMotoristaRoutes);
 
 // === Oficina: solicitações de orçamento do Portal do Gestor e notificações ===
 routes.get('/oficina/solicitacoes', authMiddleware, ManutencaoOficinaController.listar);

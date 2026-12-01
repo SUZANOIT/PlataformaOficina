@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { GlobalBreadcrumbs } from './GlobalBreadcrumbs';
 import { 
+  ClipboardCheck,
   LayoutDashboard, 
   FileText, 
   LogOut, 
@@ -625,6 +626,16 @@ export function Layout() {
                   <Users size={16} className="text-muted-foreground" />
                   <span>Usuários</span>
                 </Link>
+                {user?.roleAdmin && (
+                  <Link 
+                    to="/settings/app-motorista" 
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
+                  >
+                    <ClipboardCheck size={16} className="text-muted-foreground" />
+                    <span>App Motorista</span>
+                  </Link>
+                )}
                 <Link 
                   to="/settings/email" 
                   onClick={() => setIsMobileMenuOpen(false)}
@@ -1125,6 +1136,15 @@ export function Layout() {
                   <Users size={16} className="text-muted-foreground" />
                   <span>Usuários</span>
                 </Link>
+                {user?.roleAdmin && (
+                  <Link 
+                    to="/settings/app-motorista" 
+                    className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
+                  >
+                    <ClipboardCheck size={16} className="text-muted-foreground" />
+                    <span>App Motorista</span>
+                  </Link>
+                )}
                 <Link 
                   to="/settings/email" 
                   className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"

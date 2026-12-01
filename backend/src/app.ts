@@ -32,7 +32,9 @@ app.use(cors({
 }));
 
 // Rotas de autenticação não precisam de corpo grande
-app.use(['/auth', '/api/auth', '/api/saas/auth'], express.json({ limit: '20kb' }));
+app.use(['/auth', '/api/auth', '/api/saas/auth', '/app-motorista/auth'], express.json({ limit: '20kb' }));
+// Inspeção do app: ~70 respostas com descrição cabem com folga em 300kb (fotos vão por upload próprio na Fase 7)
+app.use('/app-motorista/inspecoes', express.json({ limit: '300kb' }));
 // XML em base64 no upload fiscal excedem o limite padrão (~100kb) do express.json
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));

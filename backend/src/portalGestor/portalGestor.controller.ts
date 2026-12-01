@@ -108,7 +108,11 @@ async function loadClientVehiclesFull(scope: PortalScope, extra: any = {}) {
       events: { orderBy: { data: 'desc' } },
       trocasOleoMotor: { orderBy: { dataTroca: 'desc' }, include: { oficina: { select: { nome: true } } } },
       trocasOleoCambio: { orderBy: { dataTroca: 'desc' }, include: { oficina: { select: { nome: true } } } },
-      fleetDrivers: { where: { status: 'ATIVO' }, select: { id: true, nome: true } },
+      motoristasVinculados: {
+        where: { driver: { status: 'ATIVO' } },
+        select: { driver: { select: { id: true, nome: true } } },
+        orderBy: { createdAt: 'asc' },
+      },
     },
     orderBy: [{ subfrota: 'asc' }, { placa: 'asc' }],
   });
@@ -120,7 +124,7 @@ function vehicleCard(v: any) {
     marca: v.marca, modelo: v.modelo, versao: v.versao, anoFabricacao: v.anoFabricacao, anoModelo: v.anoModelo,
     cor: v.cor, combustivel: v.combustivel, tipoVeiculo: v.tipoVeiculo, chassi: v.chassi, renavam: v.renavam,
     kmAtual: v.kmAtual, status: v.status, statusAtualizadoEm: v.statusAtualizadoEm ?? null, observacoes: v.observacoes,
-    motoristas: v.fleetDrivers || [],
+    motoristas: (v.motoristasVinculados || []).map((m: any) => m.driver),
   };
 }
 
@@ -212,10 +216,64 @@ const driverSchema = z.object({
   validadeCnh: z.string().nullish().transform(v => (v ? new Date(v) : null)),
   telefone: z.string().max(30).nullish(),
   email: z.string().email().max(200).nullish().or(z.literal('')),
+  // Caminhões autorizados (N:N). vehicleId é o formato antigo (um único caminhão).
+  vehicleIds: z.array(z.string().max(64)).max(200).optional(),
   vehicleId: z.string().nullish(),
   status: z.enum(['ATIVO', 'INATIVO']).optional(),
   observacoes: z.string().max(1000).nullish(),
 });
+
+/**
+ * Caminhões do motorista a partir do corpo da requisição.
+ * - vehicleIds informado: substitui todos os vínculos (lista vazia remove todos).
+ * - só vehicleId (formato antigo): acrescenta esse caminhão, sem remover os demais.
+ * - nenhum dos dois: vínculos não mudam (null).
+ * Todos os caminhões precisam pertencer ao cliente do gestor.
+ */
+async function resolverVinculos(scope: PortalScope, data: { vehicleIds?: string[]; vehicleId?: string | null }) {
+  const substituir = data.vehicleIds !== undefined;
+  const ids = substituir ? [...new Set(data.vehicleIds)] : data.vehicleId ? [data.vehicleId] : [];
+  if (!substituir && ids.length === 0) return null;
+  if (ids.length > 0) {
+    const validos = await basePrisma.vehicle.count({ where: vehicleWhere(scope, { id: { in: ids } }) });
+    if (validos !== ids.length) {
+      const err: any = new Error('Veículo inválido para esta empresa.');
+      err.status = 400;
+      throw err;
+    }
+  }
+  return { ids, substituir };
+}
+
+async function aplicarVinculos(tx: Prisma.TransactionClient, scope: PortalScope, driverId: string, vinc: { ids: string[]; substituir: boolean }) {
+  if (vinc.substituir) await tx.fleetDriverVehicle.deleteMany({ where: { driverId, vehicleId: { notIn: vinc.ids } } });
+  if (vinc.ids.length > 0) {
+    await tx.fleetDriverVehicle.createMany({
+      data: vinc.ids.map(vehicleId => ({ driverId, vehicleId, createdById: scope.userId })),
+      skipDuplicates: true,
+    });
+  }
+  // Campo legado (telas antigas): primeiro caminhão vinculado
+  const primeiro = await tx.fleetDriverVehicle.findFirst({ where: { driverId }, orderBy: { createdAt: 'asc' }, select: { vehicleId: true } });
+  await tx.fleetDriver.update({ where: { id: driverId }, data: { vehicleId: primeiro?.vehicleId || null } });
+}
+
+const driverInclude = {
+  vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
+  veiculosVinculados: {
+    select: { vehicle: { select: { id: true, placa: true, marca: true, modelo: true, frota: true, status: true } } },
+    orderBy: { createdAt: 'asc' as const },
+  },
+  // Situação do acesso ao App Motorista (nunca o hash da senha)
+  credencial: { select: { ativo: true, mustChangePassword: true, ultimoAcessoEm: true } },
+} satisfies Prisma.FleetDriverInclude;
+
+/** Motorista para o portal: sem ids internos e com a lista de caminhões vinculados. */
+function driverView(d: Prisma.FleetDriverGetPayload<{ include: typeof driverInclude }>) {
+  const { companyId, clientId, veiculosVinculados, ...rest } = d;
+  const veiculos = veiculosVinculados.map(v => v.vehicle);
+  return { ...rest, veiculos, vehicleIds: veiculos.map(v => v.id) };
+}
 
 export const PortalGestorController = {
   // ---------------- Dashboard ----------------
@@ -895,10 +953,10 @@ export const PortalGestorController = {
       const scope = getPortalScope(req);
       const drivers = await basePrisma.fleetDriver.findMany({
         where: { clientId: scope.clientId, companyId: scope.companyId },
-        include: { vehicle: { select: { id: true, placa: true, marca: true, modelo: true } } },
+        include: driverInclude,
         orderBy: { nome: 'asc' },
       });
-      return res.json(drivers.map(({ companyId, clientId, ...d }) => d));
+      return res.json(drivers.map(driverView));
     } catch (error) {
       return handlePortalError(res, error, 'listDrivers');
     }
@@ -907,16 +965,17 @@ export const PortalGestorController = {
   async createDriver(req: Request, res: Response) {
     try {
       const scope = getPortalScope(req);
-      const data = driverSchema.parse(req.body);
-      if (data.vehicleId && !(await findScopedVehicle(scope, data.vehicleId))) {
-        return res.status(400).json({ error: 'Veículo inválido para esta empresa.' });
-      }
-      const driver = await basePrisma.fleetDriver.create({
-        data: { ...data, email: data.email || null, vehicleId: data.vehicleId || null, companyId: scope.companyId, clientId: scope.clientId },
+      const { vehicleIds, vehicleId, ...data } = driverSchema.parse(req.body);
+      const vinculos = await resolverVinculos(scope, { vehicleIds, vehicleId });
+      const driver = await basePrisma.$transaction(async tx => {
+        const criado = await tx.fleetDriver.create({
+          data: { ...data, email: data.email || null, companyId: scope.companyId, clientId: scope.clientId },
+        });
+        if (vinculos) await aplicarVinculos(tx, scope, criado.id, vinculos);
+        return tx.fleetDriver.findUniqueOrThrow({ where: { id: criado.id }, include: driverInclude });
       });
-      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_CREATE_DRIVER', `Motorista ${driver.id} criado`, 'SUCCESS');
-      const { companyId, clientId, ...rest } = driver;
-      return res.status(201).json(rest);
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_CREATE_DRIVER', `Motorista ${driver.id} criado (${driver.veiculosVinculados.length} caminhão(ões))`, 'SUCCESS');
+      return res.status(201).json(driverView(driver));
     } catch (error) {
       return handlePortalError(res, error, 'createDriver');
     }
@@ -925,19 +984,21 @@ export const PortalGestorController = {
   async updateDriver(req: Request, res: Response) {
     try {
       const scope = getPortalScope(req);
-      const data = driverSchema.parse(req.body);
-      if (data.vehicleId && !(await findScopedVehicle(scope, data.vehicleId))) {
-        return res.status(400).json({ error: 'Veículo inválido para esta empresa.' });
-      }
-      const r = await basePrisma.fleetDriver.updateMany({
-        where: { id: req.params.id as string, clientId: scope.clientId, companyId: scope.companyId },
-        data: { ...data, email: data.email || null, vehicleId: data.vehicleId || null },
+      const { vehicleIds, vehicleId, ...data } = driverSchema.parse(req.body);
+      const vinculos = await resolverVinculos(scope, { vehicleIds, vehicleId });
+      const id = req.params.id as string;
+      const driver = await basePrisma.$transaction(async tx => {
+        const r = await tx.fleetDriver.updateMany({
+          where: { id, clientId: scope.clientId, companyId: scope.companyId },
+          data: { ...data, email: data.email || null },
+        });
+        if (r.count !== 1) return null;
+        if (vinculos) await aplicarVinculos(tx, scope, id, vinculos);
+        return tx.fleetDriver.findUniqueOrThrow({ where: { id }, include: driverInclude });
       });
-      if (r.count !== 1) return res.status(404).json({ error: 'Motorista não encontrado' });
-      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_UPDATE_DRIVER', `Motorista ${req.params.id} atualizado`, 'SUCCESS');
-      const driver = await basePrisma.fleetDriver.findFirst({ where: { id: req.params.id as string, clientId: scope.clientId } });
-      const { companyId, clientId, ...rest } = driver!;
-      return res.json(rest);
+      if (!driver) return res.status(404).json({ error: 'Motorista não encontrado' });
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_UPDATE_DRIVER', `Motorista ${id} atualizado (${driver.veiculosVinculados.length} caminhão(ões))`, 'SUCCESS');
+      return res.json(driverView(driver));
     } catch (error) {
       return handlePortalError(res, error, 'updateDriver');
     }
