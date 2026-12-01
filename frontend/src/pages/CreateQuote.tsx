@@ -133,6 +133,9 @@ export function CreateQuote() {
   // Veículo que o orçamento já tinha ao abrir (orçamentos antigos podem não ter)
   const [originalVeiculoId, setOriginalVeiculoId] = useState<string | null>(null);
   const [isQuickVehicleOpen, setIsQuickVehicleOpen] = useState(false);
+  // Busca de cliente por nome (a partir de 3 caracteres)
+  const [clientQuery, setClientQuery] = useState('');
+  const [clientSearchOpen, setClientSearchOpen] = useState(false);
   const [clientOptions, setClientOptions] = useState<ClientOption[]>([]);
   const [selectedClientId, setSelectedClientId] = useState('');
   const [clientVehicles, setClientVehicles] = useState<VehicleOption[]>([]);
@@ -346,6 +349,11 @@ export function CreateQuote() {
   // Cliente travado: identificado pela plataforma escolhida
   const clientFromPlatform = !!selectedPlatform?.clienteId;
   const platformChosen = semPlataforma || !!selectedPlatform;
+  // Com plataforma: o cliente vem da plataforma; os dados do cliente e o cadastro de veículo
+  // só aparecem sem plataforma
+  const hideClientDetails = !!selectedPlatform;
+  // Com cliente selecionado, os dados dele vêm do cadastro: os campos não aparecem no orçamento
+  const hideClientFields = hideClientDetails || !!selectedClientId;
   useEffect(() => {
     const handleResize = () => {
       setIsMobile(window.innerWidth < 768);
@@ -1209,7 +1217,7 @@ ${bankingText}`;
               <span className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center text-sm">3</span>
               Dados do Cliente
             </h2>
-            {(isViewing ? (watch('veiculoPlaca') || watch('veiculoModelo')) : (legacyWithoutVehicle || watch('veiculoPlaca'))) && (
+            {!hideClientDetails && (isViewing ? (watch('veiculoPlaca') || watch('veiculoModelo')) : (legacyWithoutVehicle || watch('veiculoPlaca'))) && (
               <button
                 type="button"
                 onClick={() => setIsVehicleModalOpen(true)}
@@ -1231,23 +1239,66 @@ ${bankingText}`;
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label htmlFor="quote-cliente" className="text-sm font-medium">Cliente <span className="text-destructive">*</span></label>
-                  <select
-                    id="quote-cliente"
-                    value={selectedClientId}
-                    disabled={isViewing || !platformChosen || (clientFromPlatform && selectedClientId === selectedPlatform?.clienteId)}
-                    onChange={(e) => selectClient(e.target.value)}
-                    className="w-full px-4 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-70"
-                  >
-                    <option value="">Selecione o cliente</option>
-                    {selectedClientId && !clientOptions.some((c) => c.id === selectedClientId) && (
-                      <option value={selectedClientId}>{watch('client.nome') || 'Cliente do orçamento'}</option>
-                    )}
-                    {clientOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nome}{c.cnpj ? ` — ${c.cnpj}` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  {(() => {
+                    const locked = isViewing || !platformChosen || (clientFromPlatform && selectedClientId === selectedPlatform?.clienteId);
+                    const selectedName = clientOptions.find((c) => c.id === selectedClientId)?.nome || (selectedClientId ? watch('client.nome') : '') || '';
+                    const termo = clientQuery.trim().toLowerCase();
+                    const resultados = termo.length >= 3
+                      ? clientOptions.filter((c) => (c.nome || '').toLowerCase().includes(termo)).slice(0, 30)
+                      : [];
+                    return (
+                      <div className="relative">
+                        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                        <input
+                          id="quote-cliente"
+                          type="text"
+                          autoComplete="off"
+                          role="combobox"
+                          aria-expanded={clientSearchOpen && termo.length >= 3}
+                          aria-controls="quote-cliente-resultados"
+                          disabled={locked}
+                          value={clientSearchOpen ? clientQuery : selectedName}
+                          placeholder={platformChosen ? 'Digite ao menos 3 letras do nome' : 'Escolha a plataforma primeiro'}
+                          onFocus={() => { setClientQuery(''); setClientSearchOpen(true); }}
+                          onChange={(e) => { setClientQuery(e.target.value); setClientSearchOpen(true); }}
+                          onBlur={() => setTimeout(() => setClientSearchOpen(false), 200)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setClientSearchOpen(false);
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (resultados.length === 1) {
+                                selectClient(resultados[0].id);
+                                setClientSearchOpen(false);
+                              }
+                            }
+                          }}
+                          className="w-full pl-9 pr-4 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-70"
+                        />
+                        {clientSearchOpen && !locked && (
+                          <div id="quote-cliente-resultados" role="listbox" className="absolute z-50 w-full mt-1 bg-background/95 backdrop-blur-md border border-border rounded-xl shadow-xl max-h-60 overflow-y-auto divide-y divide-border/50">
+                            {termo.length < 3 ? (
+                              <p className="px-4 py-3 text-xs text-muted-foreground">Digite ao menos 3 caracteres para buscar.</p>
+                            ) : resultados.length === 0 ? (
+                              <p className="px-4 py-3 text-xs text-muted-foreground">Nenhum cliente encontrado.</p>
+                            ) : resultados.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                role="option"
+                                aria-selected={c.id === selectedClientId}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => { selectClient(c.id); setClientSearchOpen(false); }}
+                                className={`w-full text-left px-4 py-2.5 text-sm hover:bg-muted/70 ${c.id === selectedClientId ? 'bg-primary/5 font-semibold' : ''}`}
+                              >
+                                <span className="block text-foreground">{c.nome}</span>
+                                {c.cnpj && <span className="block text-xs text-muted-foreground">CNPJ: {c.cnpj}</span>}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {clientFromPlatform && selectedClientId === selectedPlatform?.clienteId && (
                     <p className="text-xs text-muted-foreground">Cliente vinculado à plataforma {selectedPlatform?.nomeFantasia}.</p>
                   )}
@@ -1258,7 +1309,7 @@ ${bankingText}`;
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="quote-veiculo" className="text-sm font-medium">Veículo <span className="text-destructive">*</span></label>
-                    {selectedClientId && !isViewing && clientVehicles.length > 0 && (
+                    {selectedClientId && !isViewing && !hideClientDetails && clientVehicles.length > 0 && (
                       <button type="button" onClick={() => setIsQuickVehicleOpen(true)} className="text-xs font-semibold text-primary hover:underline">
                         + Cadastrar novo veículo
                       </button>
@@ -1289,16 +1340,22 @@ ${bankingText}`;
                   {selectedClientId && !loadingVehicles && clientVehicles.length === 0 && (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="text-amber-700 dark:text-amber-300">Este cliente ainda não possui veículos cadastrados.</span>
-                      {!isViewing && (
+                      {!isViewing && !hideClientDetails && (
                         <button type="button" onClick={() => setIsQuickVehicleOpen(true)} className="font-semibold text-primary hover:underline">
                           Cadastrar veículo
                         </button>
+                      )}
+                      {!isViewing && hideClientDetails && (
+                        <span className="text-muted-foreground">Cadastre o veículo no módulo de Frota.</span>
                       )}
                     </div>
                   )}
                 </div>
               </div>
             </div>
+            {/* Dados do cliente: só enquanto não há cliente selecionado (depois vêm do cadastro) */}
+            {!hideClientFields && (
+              <>
             <div className={`space-y-2 lg:col-span-3 ${legacyWithoutVehicle ? '' : 'hidden'}`}>
               <label className="text-sm font-medium">Buscar por CNPJ</label>
               <div className="flex gap-2">
@@ -1494,10 +1551,12 @@ ${bankingText}`;
                 <option value="MG">Minas Gerais</option>
               </select>
             </div>
+              </>
+            )}
           </div>
 
           {/* Resumo do Veículo */}
-          {(watch('veiculoMarca') || watch('veiculoModelo') || watch('veiculoAno') || watch('veiculoPlaca') || watch('veiculoPrefixo')) && (
+          {!hideClientDetails && (watch('veiculoMarca') || watch('veiculoModelo') || watch('veiculoAno') || watch('veiculoPlaca') || watch('veiculoPrefixo')) && (
             <div className="mt-6 p-4 bg-muted/30 rounded-lg flex items-center justify-between text-sm border border-border/80 animate-in fade-in slide-in-from-top-1 duration-200">
               <div className="flex items-center gap-3">
                 <span className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center">🚗</span>
