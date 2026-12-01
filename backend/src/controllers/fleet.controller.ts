@@ -755,9 +755,20 @@ export const fleetController = {
         }
       }
 
+      // Status do Veículo alterado na Frota: guarda quando e quem (fonte única do status)
+      const statusMudou = !!data.status && normalizeVehicleStatus(oldVehicle.status) !== data.status;
+      const statusExtra = statusMudou
+        ? {
+            statusAtualizadoEm: new Date(),
+            statusAtualizadoPor: userId
+              ? (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name || null
+              : null,
+          }
+        : {};
+
       const vehicle = await prisma.vehicle.update({
         where: { id },
-        data,
+        data: { ...data, ...statusExtra },
         include: { client: true },
       });
 
@@ -774,7 +785,7 @@ export const fleetController = {
         });
       }
 
-      if (data.status && data.status !== oldVehicle.status) {
+      if (statusMudou) {
         await prisma.vehicleEvent.create({
           data: {
             veiculoId: vehicle.id,

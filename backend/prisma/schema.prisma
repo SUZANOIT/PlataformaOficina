@@ -541,6 +541,9 @@ model Vehicle {
   // Status do Veículo: Disponível, Em Uso, Reservado, Em Manutenção, Aguardando Peça, Em Diagnóstico,
   // Indisponível, Baixado (services/vehicleStatus.service.ts). Atualizado também pelo orçamento e pelo portal.
   status        String  @default("Disponível")
+  // Quando e por quem o status foi alterado por último (orçamento, Frota ou Portal do Cliente)
+  statusAtualizadoEm  DateTime?
+  statusAtualizadoPor String?   @db.VarChar(255)
   observacoes   String?
 
   companyId String?

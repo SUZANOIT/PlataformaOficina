@@ -70,25 +70,74 @@ export function toVehicleStatusHistory(
 }
 
 /**
- * Grava o Status do Veículo no cadastro do veículo e registra a alteração nos eventos dele.
- * `db` é o cliente Prisma (ou a transação) já no escopo da oficina; sem mudança, não grava nada.
+ * Grava o Status do Veículo no cadastro do veículo (fonte única do status), com data e autor,
+ * e registra a alteração nos eventos do veículo. `db` é o cliente Prisma (ou a transação) no
+ * escopo da oficina; sem mudança, não grava nada.
  */
 export async function applyVehicleStatus(
   db: { vehicle: any; vehicleEvent: any },
   vehicleId: string,
   status: VehicleStatus,
   origem: string,
+  por?: string | null,
 ) {
   const current = await db.vehicle.findFirst({ where: { id: vehicleId }, select: { id: true, status: true } });
-  if (!current || current.status === status) return false;
-  await db.vehicle.update({ where: { id: vehicleId }, data: { status } });
+  if (!current || normalizeVehicleStatus(current.status) === status) return false;
+  const now = new Date();
+  await db.vehicle.update({
+    where: { id: vehicleId },
+    data: { status, statusAtualizadoEm: now, statusAtualizadoPor: por || null },
+  });
   await db.vehicleEvent.create({
     data: {
       veiculoId: vehicleId,
       tipo: 'ALTERACAO',
-      data: new Date(),
+      data: now,
       descricao: `Alteração de status do veículo: de "${normalizeVehicleStatus(current.status) || current.status}" para "${status}" (${origem})`,
     },
   });
   return true;
+}
+
+type QuoteVehicleStatusFields = {
+  veiculoId?: string | null;
+  statusVeiculo?: string | null;
+  statusVeiculoAtualizadoEm?: Date | null;
+  statusVeiculoAtualizadoPor?: string | null;
+  veiculo?: { status: string | null; statusAtualizadoEm: Date | null; statusAtualizadoPor: string | null } | null;
+};
+
+/** Campos do veículo usados para o status efetivo (incluir em `select`/`include` do orçamento). */
+export const QUOTE_VEHICLE_STATUS_SELECT = {
+  select: { status: true, statusAtualizadoEm: true, statusAtualizadoPor: true },
+} as const;
+
+/**
+ * Status do Veículo exibido para um orçamento: com veículo vinculado, é sempre o do cadastro do
+ * veículo (o mesmo da Frota e do Portal do Cliente); sem veículo, o gravado no orçamento.
+ */
+export function effectiveVehicleStatus(q: QuoteVehicleStatusFields) {
+  if (q.veiculo) {
+    return {
+      statusVeiculo: normalizeVehicleStatus(q.veiculo.status),
+      statusVeiculoAtualizadoEm: q.veiculo.statusAtualizadoEm,
+      statusVeiculoAtualizadoPor: q.veiculo.statusAtualizadoPor,
+    };
+  }
+  return {
+    statusVeiculo: q.statusVeiculo ?? null,
+    statusVeiculoAtualizadoEm: q.statusVeiculoAtualizadoEm ?? null,
+    statusVeiculoAtualizadoPor: q.statusVeiculoAtualizadoPor ?? null,
+  };
+}
+
+/** Movimentações do status a partir dos eventos do veículo (sem a origem, que pode citar usuários). */
+export function vehicleStatusHistoryFromEvents(events: { data: Date; descricao: string }[]): VehicleStatusHistoryEntry[] {
+  const out: VehicleStatusHistoryEntry[] = [];
+  for (const e of events) {
+    const m = /de "([^"]*)" para "([^"]*)"/.exec(e.descricao || '');
+    if (!m) continue;
+    out.push({ data: e.data, statusAnterior: normalizeVehicleStatus(m[1]) || m[1] || null, status: normalizeVehicleStatus(m[2]) || m[2] });
+  }
+  return out;
 }

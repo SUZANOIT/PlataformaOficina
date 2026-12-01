@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react';
 import { Truck } from 'lucide-react';
-import { api } from '../services/api';
 import {
   VEHICLE_STATUS_OPTIONS,
   VEHICLE_STATUS_STYLES,
@@ -54,31 +52,25 @@ type VehicleStatusState = {
 /**
  * Cartão da oficina: mostra o Status do Veículo do orçamento e permite escolher um novo.
  * A escolha só é gravada quando o orçamento é salvo ("Atualizar Orçamento"), junto com ele.
- * Não muda status, aprovação nem financeiro. Monte com key que mude após salvar, para recarregar o histórico.
+ * Não muda status, aprovação nem financeiro. As alterações ficam no histórico do orçamento.
  */
 export function VehicleStatusCard({
-  quoteId,
   saved,
   value,
   onChange,
   readOnly = false,
   veiculo,
+  onOpenHistory,
 }: {
-  quoteId: string;
   saved: VehicleStatusState;
   /** Status escolhido e ainda não salvo (null = sem alteração) */
   value: string | null;
   onChange: (status: string | null) => void;
   readOnly?: boolean;
   veiculo?: string;
+  /** Abre o histórico do orçamento (onde ficam as alterações do status) */
+  onOpenHistory?: () => void;
 }) {
-  const [history, setHistory] = useState<VehicleStatusHistoryEntry[]>([]);
-
-  useEffect(() => {
-    api.get(`/quotes/${quoteId}/status-veiculo`)
-      .then((res) => setHistory(res.data || []))
-      .catch(() => setHistory([]));
-  }, [quoteId]);
 
   const current = value ?? saved.statusVeiculo;
   const pendente = value !== null && value !== saved.statusVeiculo;
@@ -121,10 +113,13 @@ export function VehicleStatusCard({
           )}
           <p className="text-xs text-muted-foreground">Não altera o status do orçamento, a aprovação nem o financeiro. O cliente acompanha pelo portal.</p>
         </div>
-        <div className="space-y-2">
-          <span className="text-sm font-medium">Histórico</span>
-          <VehicleStatusTimeline entries={history} showUser />
-        </div>
+        {onOpenHistory && (
+          <div className="flex items-start md:justify-end">
+            <button type="button" onClick={onOpenHistory} className="text-sm font-medium text-primary hover:underline">
+              🔍 Ver Histórico do Orçamento
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

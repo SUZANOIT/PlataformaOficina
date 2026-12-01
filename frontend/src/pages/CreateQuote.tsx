@@ -1646,11 +1646,11 @@ ${bankingText}`;
         {id && vehicleStatusInfo && (
           <VehicleStatusCard
             key={`${id}-${vehicleStatusInfo.statusVeiculoAtualizadoEm || ''}`}
-            quoteId={id}
             saved={vehicleStatusInfo}
             value={pendingStatusVeiculo}
             onChange={setPendingStatusVeiculo}
             readOnly={isViewing}
+            onOpenHistory={() => setIsHistoryModalOpen(true)}
             veiculo={[watch('veiculoPlaca'), [watch('veiculoMarca'), watch('veiculoModelo')].filter(Boolean).join(' ')].filter(Boolean).join(' — ')}
           />
         )}
