@@ -680,6 +680,12 @@ export const fleetController = {
       const userId = (req as any).userId || null;
       const data = createVehicleSchema.parse(req.body);
 
+      // O cliente precisa ser da oficina do usuário
+      const owner = await prisma.client.findFirst({ where: { id: data.clienteId }, select: { id: true } });
+      if (!owner) {
+        return res.status(400).json({ error: 'Cliente não encontrado.' });
+      }
+
       // Check duplicate plate
       const existing = await prisma.vehicle.findUnique({
         where: { placa: data.placa },

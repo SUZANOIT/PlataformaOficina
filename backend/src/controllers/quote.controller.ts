@@ -48,10 +48,9 @@ const createQuoteSchema = z.object({
   veiculoSubfrota: z.string().nullish(),
   veiculoHodometro: z.string().nullish(),
   veiculoTipo: z.string().nullish(),
+  // Plataforma de gestão; nulo = "Sem Plataforma" (não é uma plataforma gravada no banco)
   plataformaGestaoId: z.string().nullish(),
-  // "Sem Plataforma": orçamento sem plataforma de gestão (plataformaGestaoId nulo), com cliente e
-  // veículo escolhidos do cadastro. Não é uma plataforma gravada no banco.
-  semPlataforma: z.boolean().optional().default(false),
+  // Cliente e veículo do cadastro (com plataforma, o cliente é o vinculado a ela)
   clientId: z.string().nullish(),
   veiculoId: z.string().nullish(),
   osExterna: z.string().max(100).nullish(),
@@ -166,19 +165,38 @@ async function resolveClientForQuote(
 type QuoteInput = z.infer<typeof createQuoteSchema>;
 
 /**
- * "Sem Plataforma": usa o cliente e o veículo escolhidos do cadastro (da oficina do usuário) e
- * garante que o veículo pertence ao cliente. Nome e CNPJ do cliente ficam como estão no cadastro;
- * contato e endereço são atualizados com o formulário, como no fluxo normal. O veículo não muda
- * de dono nem de placa.
+ * Cliente e veículo do orçamento a partir do cadastro (da oficina do usuário):
+ * - com plataforma que tem cliente vinculado, o cliente é sempre esse;
+ * - "Sem Plataforma" (ou plataforma sem cliente vinculado), o cliente escolhido é obrigatório;
+ * - o veículo é obrigatório e precisa pertencer ao cliente.
+ * Nome e CNPJ do cliente ficam como estão no cadastro; contato e endereço são atualizados com o
+ * formulário, como no fluxo anterior. O veículo não muda de dono nem de placa.
  */
-async function resolveSemPlataforma(data: QuoteInput) {
-  if (data.plataformaGestaoId) {
-    return { error: 'Orçamento "Sem Plataforma" não pode ter plataforma de gestão vinculada.' } as const;
+async function resolveCadastro(data: QuoteInput, existing?: { plataformaGestaoId: string | null; clientId: string }) {
+  let clientId = data.clientId || null;
+  // Orçamento já gravado que mantém plataforma e cliente: preserva o vínculo antigo
+  const unchanged = !!existing && !!clientId
+    && (existing.plataformaGestaoId || null) === (data.plataformaGestaoId || null)
+    && existing.clientId === clientId;
+  if (data.plataformaGestaoId && !unchanged) {
+    const platform = await prisma.plataformaGestao.findFirst({
+      where: { id: data.plataformaGestaoId },
+      select: { id: true, clienteId: true },
+    });
+    if (!platform) return { error: 'Plataforma de gestão não encontrada.' } as const;
+    if (platform.clienteId) {
+      if (clientId && clientId !== platform.clienteId) {
+        return { error: 'O cliente informado não é o cliente vinculado à plataforma de gestão.' } as const;
+      }
+      clientId = platform.clienteId;
+    } else if (!clientId) {
+      return { error: 'Esta plataforma não tem cliente vinculado: selecione o cliente.' } as const;
+    }
   }
-  if (!data.clientId) return { error: 'Selecione o cliente.' } as const;
+  if (!clientId) return { error: 'Selecione o cliente.' } as const;
   if (!data.veiculoId) return { error: 'Selecione o veículo do cliente.' } as const;
 
-  const client = await prisma.client.findFirst({ where: { id: data.clientId } });
+  const client = await prisma.client.findFirst({ where: { id: clientId } });
   if (!client) return { error: 'Cliente não encontrado.' } as const;
 
   const vehicle = await prisma.vehicle.findFirst({ where: { id: data.veiculoId } });
@@ -393,15 +411,10 @@ export const QuoteController = {
         return res.status(400).json({ error: 'Quote must contain at least one item' });
       }
 
-      // "Sem Plataforma": cliente e veículo do cadastro; sem plataforma, o veículo é obrigatório
-      let manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } } | null = null;
-      if (data.semPlataforma) {
-        const resolved = await resolveSemPlataforma(data);
-        if ('error' in resolved) return res.status(400).json({ error: resolved.error });
-        manual = resolved;
-      } else if (!data.veiculoPlaca || data.veiculoPlaca.trim() === '') {
-        return res.status(400).json({ error: 'Informe o veículo do orçamento.' });
-      }
+      // Cliente (da plataforma ou escolhido) e veículo do cadastro: obrigatórios em todo orçamento novo
+      const resolved = await resolveCadastro(data);
+      if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+      const manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } } | null = resolved;
 
       // Prevenir duplicação de cliente: busca por CNPJ, E-mail ou Nome antes de criar
       const client = manual ? manual.client : await resolveClientForQuote(data.client);
@@ -736,9 +749,11 @@ export const QuoteController = {
         (company.nomeFantasia || '').toLowerCase().includes('curió')
       );
 
+      // Cliente e veículo do cadastro. Só orçamentos antigos sem veículo vinculado podem continuar
+      // no fluxo anterior (dados digitados); quem já tem veículo não pode perdê-lo.
       let manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } } | null = null;
-      if (data.semPlataforma) {
-        const resolved = await resolveSemPlataforma(data);
+      if (data.clientId || data.veiculoId || existingQuote.veiculoId) {
+        const resolved = await resolveCadastro(data, existingQuote);
         if ('error' in resolved) return res.status(400).json({ error: resolved.error });
         manual = resolved;
       }

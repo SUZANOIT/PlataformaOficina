@@ -170,6 +170,8 @@ model Client {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   quotes          Quote[]
+  // Plataformas de gestão que têm este cliente como cliente vinculado
+  plataformasGestao PlataformaGestao[] @relation("PlataformaCliente")
   towingQuotes    TowingQuote[]
   guiaTransportes GuiaTransporte[]
   // Pasta do cliente no armazenamento (ex.: clientes/12345678000195-transportes-x-1a2b3c4d/)
@@ -832,6 +834,11 @@ model PlataformaGestao {
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
 
+  // Cliente vinculado: ao escolher a plataforma no orçamento, o cliente é este (e os veículos, os dele).
+  // Preenchido pelo CNPJ igual ao da plataforma (migração 20261206120000) e ajustável no cadastro.
+  clienteId String?
+  cliente   Client? @relation("PlataformaCliente", fields: [clienteId], references: [id], onDelete: SetNull)
+
   quotes Quote[]
 
   contratoVersao         Int   @default(1)
@@ -854,6 +861,7 @@ model PlataformaGestao {
   @@unique([companyId, cnpjSemMascara])
   @@index([cnpj])
   @@index([companyId])
+  @@index([clienteId])
 }
 
 model SalaryAdvance {

@@ -16,6 +16,7 @@ import { calculateMargin } from '../utils/marginCalculator';
 import { api } from '../services/api';
 import { WarrantyDetails, type GarantiaInfo } from '../components/WarrantyInfo';
 import { VehicleStatusCard } from '../components/VehicleStatus';
+import { QuickVehicleModal } from '../components/QuickVehicleModal';
 
 type QuoteFormValues = {
   companyId: string;
@@ -123,9 +124,15 @@ export function CreateQuote() {
   const [showPlatformsDropdown, setShowPlatformsDropdown] = useState(false);
   const [selectedPlatform, setSelectedPlatform] = useState<any>(null);
 
-  // "Sem Plataforma": ausência de plataforma (plataformaGestaoId nulo), não é uma plataforma cadastrada.
-  // Cliente e veículo são escolhidos do cadastro e o veículo tem de ser do cliente.
+  // Cliente e veículo vêm do cadastro:
+  // - plataforma com cliente vinculado: o cliente é identificado automaticamente;
+  // - "Sem Plataforma" (plataformaGestaoId nulo, não é uma plataforma cadastrada) ou plataforma sem
+  //   cliente vinculado: o cliente é escolhido manualmente.
+  // O veículo é escolhido entre os do cliente e é obrigatório.
   const [semPlataforma, setSemPlataforma] = useState(false);
+  // Veículo que o orçamento já tinha ao abrir (orçamentos antigos podem não ter)
+  const [originalVeiculoId, setOriginalVeiculoId] = useState<string | null>(null);
+  const [isQuickVehicleOpen, setIsQuickVehicleOpen] = useState(false);
   const [clientOptions, setClientOptions] = useState<ClientOption[]>([]);
   const [selectedClientId, setSelectedClientId] = useState('');
   const [clientVehicles, setClientVehicles] = useState<VehicleOption[]>([]);
@@ -263,6 +270,65 @@ export function CreateQuote() {
     }
   };
 
+  // Lista de clientes da oficina (carregada uma vez)
+  const clientsPromise = useRef<Promise<ClientOption[]> | null>(null);
+  const getClients = (): Promise<ClientOption[]> => {
+    if (!clientsPromise.current) {
+      clientsPromise.current = api.get('/registry/clients')
+        .then((res) => {
+          const list = [...((res.data || []) as ClientOption[])].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+          setClientOptions(list);
+          return list;
+        })
+        .catch(() => {
+          clientsPromise.current = null;
+          toast.error('Não foi possível carregar os clientes.');
+          return [];
+        });
+    }
+    return clientsPromise.current;
+  };
+
+  useEffect(() => {
+    getClients();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Seleciona o cliente do cadastro: preenche os dados e carrega os veículos dele. */
+  const selectClient = async (clientId: string, opts: { keepVehicleId?: string | null } = {}) => {
+    setSelectedClientId(clientId);
+    setSelectedVehicleId('');
+    if (!opts.keepVehicleId) fillVehicleFields(null);
+    if (!clientId) {
+      setClientVehicles([]);
+      return [] as VehicleOption[];
+    }
+    const client = (await getClients()).find((c) => c.id === clientId);
+    if (client) handleSelectClient(client);
+    const list = await loadClientVehicles(clientId);
+    if (opts.keepVehicleId && list.some((v) => v.id === opts.keepVehicleId)) {
+      setSelectedVehicleId(opts.keepVehicleId);
+    }
+    return list;
+  };
+
+  const selectVehicle = (vehicleId: string, list: VehicleOption[] = clientVehicles) => {
+    setSelectedVehicleId(vehicleId);
+    fillVehicleFields(list.find((v) => v.id === vehicleId) || null);
+  };
+
+  /** Plataforma escolhida: com cliente vinculado, o cliente é identificado automaticamente. */
+  const choosePlatform = (p: any) => {
+    setSemPlataforma(false);
+    setSelectedPlatform(p);
+    setSearchPlatformTerm(p.nomeFantasia);
+    setValue('plataformaGestaoId', p.id);
+    setShowPlatformsDropdown(false);
+    if (p.clienteId && p.clienteId !== selectedClientId) {
+      selectClient(p.clienteId);
+    }
+  };
+
   const enterSemPlataforma = () => {
     setSemPlataforma(true);
     setSelectedPlatform(null);
@@ -271,37 +337,15 @@ export function CreateQuote() {
     setShowPlatformsDropdown(false);
   };
 
-  const exitSemPlataforma = () => {
+  const clearPlatformChoice = () => {
     setSemPlataforma(false);
-    setSelectedClientId('');
-    setSelectedVehicleId('');
-    setClientVehicles([]);
+    setSelectedPlatform(null);
+    setValue('plataformaGestaoId', '');
   };
 
-  const handleSemPlataformaClient = async (clientId: string) => {
-    setSelectedClientId(clientId);
-    setSelectedVehicleId('');
-    fillVehicleFields(null);
-    const client = clientOptions.find((c) => c.id === clientId);
-    if (client) handleSelectClient(client);
-    await loadClientVehicles(clientId);
-  };
-
-  const handleSemPlataformaVehicle = (vehicleId: string) => {
-    setSelectedVehicleId(vehicleId);
-    fillVehicleFields(clientVehicles.find((v) => v.id === vehicleId) || null);
-  };
-
-  useEffect(() => {
-    if (!semPlataforma || clientOptions.length > 0) return;
-    api.get('/registry/clients')
-      .then((res) => setClientOptions(
-        [...((res.data || []) as ClientOption[])].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'))
-      ))
-      .catch(() => toast.error('Não foi possível carregar os clientes.'));
-  }, [semPlataforma, clientOptions.length]);
-
-
+  // Cliente travado: identificado pela plataforma escolhida
+  const clientFromPlatform = !!selectedPlatform?.clienteId;
+  const platformChosen = semPlataforma || !!selectedPlatform;
   useEffect(() => {
     const handleResize = () => {
       setIsMobile(window.innerWidth < 768);
@@ -330,6 +374,8 @@ export function CreateQuote() {
   } | null>(null);
   const isEditing = !!id && !isViewing;
   const isCloned = !!cloneId || isClonedQuote;
+  // Orçamento antigo sem veículo vinculado: pode ser salvo como antes até que se escolha um veículo
+  const legacyWithoutVehicle = (isEditing || isViewing) && !originalVeiculoId && !selectedVehicleId;
 
   // Load companies
   useEffect(() => {
@@ -363,26 +409,12 @@ export function CreateQuote() {
     (async () => {
       try {
         const { data: sol } = await api.get(`/oficina/solicitacoes/${solicitacaoId}`);
-        const [clientsRes, vehicleRes] = await Promise.all([
-          api.get('/registry/clients'),
-          api.get(`/fleet/vehicles/${sol.veiculo.id}`).catch(() => ({ data: null })),
-        ]);
         if (cancelled) return;
-        const client = (clientsRes.data || []).find((c: any) => c.id === sol.cliente.id);
-        if (client) handleSelectClient(client);
-        const v = vehicleRes.data || sol.veiculo;
-        setValue('veiculoPlaca', v.placa || '');
-        setValue('veiculoMarca', v.marca || '');
-        setValue('veiculoModelo', v.modelo || '');
-        if (v.anoFabricacao) setValue('veiculoAnoFabricacao', String(v.anoFabricacao));
-        if (v.anoModelo) { setValue('veiculoAnoModelo', String(v.anoModelo)); setValue('veiculoAno', String(v.anoModelo)); }
-        if (v.chassi) setValue('veiculoChassi', v.chassi);
-        if (v.renavam) setValue('veiculoRenavam', v.renavam);
-        if (v.frota) setValue('veiculoFrota', v.frota);
-        if (v.subfrota) setValue('veiculoSubfrota', v.subfrota);
-        if (v.prefixo) setValue('veiculoPrefixo', v.prefixo);
-        if (v.tipoVeiculo) setValue('veiculoTipo', v.tipoVeiculo);
-        if (v.kmAtual) setValue('veiculoHodometro', String(v.kmAtual));
+        // Solicitação do portal: sem plataforma, com o cliente e o veículo do pedido (do cadastro)
+        enterSemPlataforma();
+        const list = await selectClient(sol.cliente.id);
+        if (cancelled) return;
+        if (list.some((v) => v.id === sol.veiculo.id)) selectVehicle(sol.veiculo.id, list);
         setValue('observacao', `Solicitação #${sol.protocolo} (Portal do Gestor de Frota): ${sol.descricao}`);
         setSolicitacaoInfo({ protocolo: sol.protocolo, cliente: sol.cliente.nome, placa: sol.veiculo.placa });
       } catch (error) {
@@ -511,28 +543,22 @@ export function CreateQuote() {
           setLastHistoryEvent(data.history[0]);
         }
 
-        setSemPlataforma(false);
-        setSelectedClientId('');
-        setSelectedVehicleId('');
-        setClientVehicles([]);
+        // Plataforma (ou "Sem Plataforma"), cliente e veículo do orçamento, sem sobrescrever os dados gravados
         if (data.plataformaGestao) {
+          setSemPlataforma(false);
           setSelectedPlatform(data.plataformaGestao);
           setSearchPlatformTerm(data.plataformaGestao.nomeFantasia);
         } else {
+          setSemPlataforma(true);
           setSelectedPlatform(null);
-          setSearchPlatformTerm('');
-          // Sem plataforma e com veículo do cadastro do cliente: abre como "Sem Plataforma"
-          if (data.clientId && data.veiculoId) {
-            const res = await api.get(`/fleet/vehicles?clienteId=${encodeURIComponent(data.clientId)}`).catch(() => ({ data: [] }));
-            const list: VehicleOption[] = res.data || [];
-            if (list.some((v) => v.id === data.veiculoId)) {
-              setSemPlataforma(true);
-              setSearchPlatformTerm('Sem Plataforma');
-              setSelectedClientId(data.clientId);
-              setClientVehicles(list);
-              setSelectedVehicleId(data.veiculoId);
-            }
-          }
+          setSearchPlatformTerm('Sem Plataforma');
+        }
+        setOriginalVeiculoId(isEditing || isViewing ? data.veiculoId || null : null);
+        setSelectedClientId(data.clientId || '');
+        setSelectedVehicleId('');
+        const list = data.clientId ? await loadClientVehicles(data.clientId) : [];
+        if (data.veiculoId && list.some((v) => v.id === data.veiculoId)) {
+          setSelectedVehicleId(data.veiculoId);
         }
       } catch (error) {
         toast.error('Erro ao carregar os dados do orçamento.');
@@ -792,30 +818,31 @@ ${bankingText}`;
       }
 
 
-      // Veículo obrigatório; "Sem Plataforma" exige cliente e veículo do cadastro.
-      // (Na edição de orçamentos antigos sem veículo, o fluxo anterior é mantido.)
-      if (semPlataforma) {
+      // Plataforma (ou "Sem Plataforma"), cliente e veículo do cadastro são obrigatórios.
+      // Só orçamentos antigos sem veículo vinculado podem ser salvos sem escolher um.
+      if (!legacyWithoutVehicle) {
+        if (!platformChosen) {
+          toast.error('Selecione a Plataforma de Gestão ou "Sem Plataforma".');
+          return;
+        }
         if (!selectedClientId) {
-          toast.error('Selecione o cliente.');
+          toast.error(selectedPlatform ? 'Esta plataforma não tem cliente vinculado: selecione o cliente.' : 'Selecione o cliente.');
           return;
         }
         if (!selectedVehicleId) {
           toast.error('Selecione o veículo do cliente.');
           return;
         }
-      } else if (!isEditing && !(data.veiculoPlaca || '').trim()) {
-        toast.error('Informe o veículo do orçamento.');
-        return;
       }
 
       const { plataformaGestao: _pg, oficina: _of, ...formData } = data as QuoteFormValues & { plataformaGestao?: unknown; oficina?: unknown };
 
       const payload = {
         ...formData,
-        semPlataforma,
-        clientId: semPlataforma ? selectedClientId : null,
-        veiculoId: semPlataforma ? selectedVehicleId : null,
-        ...(semPlataforma ? { plataformaGestaoId: null } : {}),
+        plataformaGestaoId: selectedPlatform?.id || null,
+        // Orçamento antigo sem veículo: segue o fluxo anterior (sem ids)
+        clientId: legacyWithoutVehicle ? null : selectedClientId,
+        veiculoId: legacyWithoutVehicle ? null : selectedVehicleId,
         isCloned: !!cloneId || isClonedQuote,
         clonedFromId: cloneId || null,
         client: {
@@ -1067,13 +1094,10 @@ ${bankingText}`;
                   value={searchPlatformTerm}
                   disabled={isViewing}
                   onChange={(e) => {
-                    if (semPlataforma) exitSemPlataforma();
+                    if (semPlataforma) setSemPlataforma(false);
                     setSearchPlatformTerm(e.target.value);
                     setShowPlatformsDropdown(true);
-                    if (!e.target.value) {
-                      setSelectedPlatform(null);
-                      setValue('plataformaGestaoId', '');
-                    }
+                    if (!e.target.value) clearPlatformChoice();
                   }}
                   onFocus={() => !isViewing && setShowPlatformsDropdown(true)}
                   onBlur={() => {
@@ -1087,10 +1111,8 @@ ${bankingText}`;
                   <button
                     type="button"
                     onClick={() => {
-                      exitSemPlataforma();
-                      setSelectedPlatform(null);
+                      clearPlatformChoice();
                       setSearchPlatformTerm('');
-                      setValue('plataformaGestaoId', '');
                     }}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground font-bold p-1 bg-secondary/60 hover:bg-secondary rounded-sm transition-all text-xs"
                     title="Limpar plataforma"
@@ -1131,13 +1153,7 @@ ${bankingText}`;
                       <button
                         key={p.id}
                         type="button"
-                        onClick={() => {
-                          exitSemPlataforma();
-                          setSelectedPlatform(p);
-                          setSearchPlatformTerm(p.nomeFantasia);
-                          setValue('plataformaGestaoId', p.id);
-                          setShowPlatformsDropdown(false);
-                        }}
+                        onClick={() => choosePlatform(p)}
                         className={`w-full text-left px-4 py-3 text-sm hover:bg-muted/70 transition-colors flex items-center justify-between gap-2 ${
                           selectedPlatform?.id === p.id ? 'bg-primary/5 font-semibold' : ''
                         }`}
@@ -1193,7 +1209,7 @@ ${bankingText}`;
               <span className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center text-sm">3</span>
               Dados do Cliente
             </h2>
-            {(isViewing ? (watch('veiculoPlaca') || watch('veiculoModelo')) : (!semPlataforma || watch('veiculoPlaca'))) && (
+            {(isViewing ? (watch('veiculoPlaca') || watch('veiculoModelo')) : (legacyWithoutVehicle || watch('veiculoPlaca'))) && (
               <button
                 type="button"
                 onClick={() => setIsVehicleModalOpen(true)}
@@ -1204,15 +1220,23 @@ ${bankingText}`;
             )}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {semPlataforma && (
-              <div className="lg:col-span-3 md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-lg border border-primary/30 bg-primary/5">
+            {/* Cliente e veículo do cadastro (com plataforma vinculada, o cliente é identificado automaticamente) */}
+            <div className="lg:col-span-3 md:col-span-2 space-y-3 p-4 rounded-lg border border-primary/30 bg-primary/5">
+              {!platformChosen && !isViewing && (
+                <p className="text-sm text-muted-foreground">Escolha a Plataforma de Gestão ou "Sem Plataforma" para selecionar o cliente e o veículo.</p>
+              )}
+              {legacyWithoutVehicle && !isViewing && (
+                <p className="text-sm text-amber-700 dark:text-amber-300">Orçamento antigo sem veículo vinculado. Selecione o veículo do cliente para vinculá-lo.</p>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Cliente <span className="text-destructive">*</span></label>
+                  <label htmlFor="quote-cliente" className="text-sm font-medium">Cliente <span className="text-destructive">*</span></label>
                   <select
+                    id="quote-cliente"
                     value={selectedClientId}
-                    disabled={isViewing}
-                    onChange={(e) => handleSemPlataformaClient(e.target.value)}
-                    className="w-full px-4 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    disabled={isViewing || !platformChosen || (clientFromPlatform && selectedClientId === selectedPlatform?.clienteId)}
+                    onChange={(e) => selectClient(e.target.value)}
+                    className="w-full px-4 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-70"
                   >
                     <option value="">Selecione o cliente</option>
                     {selectedClientId && !clientOptions.some((c) => c.id === selectedClientId) && (
@@ -1224,13 +1248,27 @@ ${bankingText}`;
                       </option>
                     ))}
                   </select>
+                  {clientFromPlatform && selectedClientId === selectedPlatform?.clienteId && (
+                    <p className="text-xs text-muted-foreground">Cliente vinculado à plataforma {selectedPlatform?.nomeFantasia}.</p>
+                  )}
+                  {selectedPlatform && !selectedPlatform.clienteId && !isViewing && (
+                    <p className="text-xs text-muted-foreground">Esta plataforma não tem cliente vinculado: selecione o cliente (ou vincule-o no cadastro de Plataformas).</p>
+                  )}
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Veículo <span className="text-destructive">*</span></label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="quote-veiculo" className="text-sm font-medium">Veículo <span className="text-destructive">*</span></label>
+                    {selectedClientId && !isViewing && clientVehicles.length > 0 && (
+                      <button type="button" onClick={() => setIsQuickVehicleOpen(true)} className="text-xs font-semibold text-primary hover:underline">
+                        + Cadastrar novo veículo
+                      </button>
+                    )}
+                  </div>
                   <select
+                    id="quote-veiculo"
                     value={selectedVehicleId}
-                    disabled={isViewing || !selectedClientId || loadingVehicles}
-                    onChange={(e) => handleSemPlataformaVehicle(e.target.value)}
+                    disabled={isViewing || !selectedClientId || loadingVehicles || clientVehicles.length === 0}
+                    onChange={(e) => selectVehicle(e.target.value)}
                     className="w-full px-4 py-2 bg-input/50 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-60"
                   >
                     <option value="">
@@ -1240,18 +1278,28 @@ ${bankingText}`;
                           ? 'Carregando veículos...'
                           : clientVehicles.length > 0
                             ? 'Selecione o veículo'
-                            : 'Nenhum veículo cadastrado para este cliente'}
+                            : 'Nenhum veículo cadastrado'}
                     </option>
                     {clientVehicles.map((v) => (
                       <option key={v.id} value={v.id}>
-                        {[v.placa, [v.marca, v.modelo].filter(Boolean).join(' '), v.prefixo ? `Prefixo ${v.prefixo}` : null].filter(Boolean).join(' — ')}
+                        {[v.placa, [v.marca, v.modelo].filter(Boolean).join(' '), v.frota ? `Frota ${v.frota}` : null, v.prefixo ? `Prefixo ${v.prefixo}` : null].filter(Boolean).join(' — ')}
                       </option>
                     ))}
                   </select>
+                  {selectedClientId && !loadingVehicles && clientVehicles.length === 0 && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="text-amber-700 dark:text-amber-300">Este cliente ainda não possui veículos cadastrados.</span>
+                      {!isViewing && (
+                        <button type="button" onClick={() => setIsQuickVehicleOpen(true)} className="font-semibold text-primary hover:underline">
+                          Cadastrar veículo
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
-            )}
-            <div className={`space-y-2 lg:col-span-3 ${semPlataforma ? 'hidden' : ''}`}>
+            </div>
+            <div className={`space-y-2 lg:col-span-3 ${legacyWithoutVehicle ? '' : 'hidden'}`}>
               <label className="text-sm font-medium">Buscar por CNPJ</label>
               <div className="flex gap-2">
                 <input 
@@ -1288,8 +1336,8 @@ ${bankingText}`;
               <input 
                 {...register('client.nome')}
                 disabled={isViewing}
-                readOnly={semPlataforma}
-                title={semPlataforma ? 'Cliente selecionado do cadastro' : undefined}
+                readOnly={!legacyWithoutVehicle}
+                title={!legacyWithoutVehicle ? 'Dados do cadastro do cliente' : undefined}
                 onChange={async (e) => {
                   const val = e.target.value;
                   register('client.nome').onChange(e);
@@ -1474,7 +1522,7 @@ ${bankingText}`;
                 >
                   {isViewing ? 'Visualizar' : 'Editar'}
                 </button>
-                {!isViewing && !semPlataforma && (
+                {!isViewing && legacyWithoutVehicle && (
                   <>
                     <span className="text-muted-foreground/30 text-xs">|</span>
                     <button
@@ -2135,6 +2183,20 @@ ${bankingText}`;
       </div>
 
       {/* Modal Veículo */}
+      {isQuickVehicleOpen && selectedClientId && (
+        <QuickVehicleModal
+          clienteId={selectedClientId}
+          clienteNome={watch('client.nome')}
+          onClose={() => setIsQuickVehicleOpen(false)}
+          onCreated={async (vehicle) => {
+            setIsQuickVehicleOpen(false);
+            toast.success(`Veículo ${vehicle.placa} cadastrado.`);
+            const list = await loadClientVehicles(selectedClientId);
+            selectVehicle(vehicle.id, list);
+          }}
+        />
+      )}
+
       {isVehicleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div 
@@ -2199,8 +2261,8 @@ ${bankingText}`;
                   <input 
                     {...register('veiculoPlaca')}
                     disabled={isViewing}
-                    readOnly={semPlataforma}
-                    title={semPlataforma ? 'Veículo selecionado do cadastro do cliente' : undefined}
+                    readOnly={!legacyWithoutVehicle}
+                    title={!legacyWithoutVehicle ? 'Veículo selecionado do cadastro do cliente' : undefined}
                     onChange={(e) => {
                       e.target.value = e.target.value.toUpperCase();
                       register('veiculoPlaca').onChange(e);

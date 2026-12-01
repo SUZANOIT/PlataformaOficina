@@ -7,6 +7,7 @@ import { platformService } from '../services/platformService';
 import { useBreadcrumbs } from '../context/BreadcrumbContext';
 import { handleApiError } from '../utils/toast.helper';
 import { ModalFooterActions } from '../components/ui/ModalFooterActions';
+import { api } from '../services/api';
 
 export function Platforms() {
   useBreadcrumbs([{ label: 'Plataformas de Gestão' }]);
@@ -48,6 +49,9 @@ export function Platforms() {
   const [cidade, setCidade] = useState('');
   const [estado, setEstado] = useState('');
   const [cep, setCep] = useState('');
+  // Cliente vinculado: no orçamento, escolher esta plataforma já identifica o cliente
+  const [clienteId, setClienteId] = useState('');
+  const [clientOptions, setClientOptions] = useState<{ id: string; nome: string; cnpj?: string | null }[]>([]);
 
   // Valores Contratuais
   const [valorBaseGuincho, setValorBaseGuincho] = useState<number>(0);
@@ -63,6 +67,15 @@ export function Platforms() {
   const [historyList, setHistoryList] = useState<any[]>([]);
   const [historyPlatform, setHistoryPlatform] = useState<any>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+
+  useEffect(() => {
+    if (!isModalOpen || clientOptions.length > 0) return;
+    api.get('/registry/clients')
+      .then((res) => setClientOptions(
+        [...(res.data || [])].sort((a: { nome?: string }, b: { nome?: string }) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'))
+      ))
+      .catch(() => toast.error('Não foi possível carregar os clientes.'));
+  }, [isModalOpen, clientOptions.length]);
 
   const fetchPlatforms = async () => {
     setIsLoadingList(true);
@@ -100,6 +113,7 @@ export function Platforms() {
     setResponsavel('');
     setStatus('ATIVO');
     setObservacoes('');
+    setClienteId('');
     setEndereco('');
     setCidade('');
     setEstado('');
@@ -127,6 +141,7 @@ export function Platforms() {
     setResponsavel(platform.responsavel || '');
     setStatus(platform.status || 'ATIVO');
     setObservacoes(platform.observacoes || '');
+    setClienteId(platform.clienteId || '');
     setEndereco(platform.endereco || '');
     setCidade(platform.cidade || '');
     setEstado(platform.estado || '');
@@ -264,6 +279,8 @@ export function Platforms() {
       valorDeslocamento,
       valorHoraTecnica,
       valorHoraEspecializada,
+      // Cadastro novo sem cliente: o backend vincula pelo CNPJ. Edição sem cliente: desvincula.
+      clienteId: clienteId || (selectedPlatform ? null : undefined),
     };
 
     try {
@@ -475,6 +492,7 @@ export function Platforms() {
                         <ChevronRight className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${expandedId === platform.id ? 'rotate-90' : ''}`} />
                         <span>
                           <span className="block font-medium text-foreground hover:text-primary">{platform.nomeFantasia}</span>
+                          {platform.cliente && <span className="block text-xs text-muted-foreground">Cliente: {platform.cliente.nome}</span>}
                           <span className="block text-xs text-muted-foreground font-normal mt-0.5">{platform.cnpj}</span>
                         </span>
                       </button>
@@ -880,6 +898,21 @@ export function Platforms() {
                       <option value="ATIVO">ATIVO</option>
                       <option value="INATIVO">INATIVO</option>
                     </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label htmlFor="plataforma-cliente" className="block text-xs font-semibold text-muted-foreground mb-1">Cliente vinculado</label>
+                    <select
+                      id="plataforma-cliente"
+                      value={clienteId}
+                      onChange={(e) => setClienteId(e.target.value)}
+                      className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="">{selectedPlatform ? 'Nenhum (cliente escolhido no orçamento)' : 'Automático pelo CNPJ da plataforma'}</option>
+                      {clientOptions.map((c) => (
+                        <option key={c.id} value={c.id}>{c.nome}{c.cnpj ? ` — ${c.cnpj}` : ''}</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-muted-foreground">No orçamento, ao escolher esta plataforma, o cliente e os veículos dele são carregados automaticamente.</p>
                   </div>
                   <div className="md:col-span-2">
                     <label className="block text-xs font-semibold text-muted-foreground mb-1">Observações Internas</label>
