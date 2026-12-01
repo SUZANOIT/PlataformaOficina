@@ -148,12 +148,13 @@ export const RegistryController = {
           towingQuotes: {
             where: { status: { in: ['Pago', 'Parcialmente Pago'] } },
             select: { valorTotal: true }
-          }
+          },
+          _count: { select: { veiculos: true } }
         }
       });
       
       const response = clients.map((c: any) => {
-        const { quotes, towingQuotes, ...rest } = c;
+        const { quotes, towingQuotes, _count, ...rest } = c;
         
         const quotesTotal = (quotes || []).reduce((acc: number, q: any) => acc + (Number(q.total) || 0), 0);
         const towingTotal = (towingQuotes || []).reduce((acc: number, q: any) => acc + (Number(q.valorTotal) || 0), 0);
@@ -162,7 +163,8 @@ export const RegistryController = {
         return {
           ...rest,
           hasRevenue: valorTotal > 0,
-          valorTotal
+          valorTotal,
+          totalVeiculos: _count?.veiculos ?? 0
         };
       });
 

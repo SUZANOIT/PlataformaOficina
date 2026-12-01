@@ -14,6 +14,8 @@ export interface PortalScope {
   userId: string;
   companyId: string;
   clientId: string;
+  /** Administrador da oficina visualizando o portal como o cliente (somente leitura). */
+  impersonatedBy?: string;
 }
 
 export const PORTAL_ROLE = 'GESTOR_FROTA';

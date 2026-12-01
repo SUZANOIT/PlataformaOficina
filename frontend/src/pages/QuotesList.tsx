@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { QUOTE_STATUS_OPTIONS } from '../utils/constants';
 import { AttachmentsUpload } from '../components/AttachmentsUpload';
 import { ReportPrintHeader } from '../components/ReportPrintHeader';
+import { WarrantyBadge } from '../components/WarrantyInfo';
+import { VehicleStatusBadge } from '../components/VehicleStatus';
 
 // Anexos de NF (peças e serviço) e comprovantes: liberados a partir de "Aguardando Pagamento"
 const canAttach = (status: string) => status === 'Aguardando Pagamento' || status === 'Pago';
@@ -501,20 +503,19 @@ export function QuotesList() {
         />
 
         <div className="w-full overflow-x-auto scrollbar-thin">
-          <table className="w-full text-left border-collapse table-fixed break-words min-w-[1280px]">
+          <table className="w-full text-left border-collapse table-fixed break-words min-w-[1500px]">
             <thead>
               <tr className="bg-muted/50 border-b border-border text-muted-foreground text-sm">
                 <th className="py-4 pl-4 pr-2 font-medium w-[100px]">Nº</th>
-                <th className="p-4 font-medium hidden md:table-cell w-[22%]">Emitente</th>
-                <th className="p-4 font-medium w-[25%]">Cliente</th>
+                <th className="p-4 font-medium">Cliente</th>
                 <th className="p-4 font-medium hidden lg:table-cell w-[110px]">Data</th>
                 <th className="p-4 font-medium hidden xl:table-cell w-[150px]">Status</th>
                 <th className="p-4 font-medium w-[130px]">Total Peça</th>
                 <th className="p-4 font-medium w-[130px]">Total Serviço</th>
                 <th className="p-4 font-medium w-[130px]">Valor Entrada</th>
                 <th className="p-4 font-medium w-[130px]">Valor Parcelado</th>
-                <th className="p-4 font-medium w-[130px]">Valor Total</th>
-                <th className="p-4 font-medium w-[160px] text-center lg:text-left no-print">Ações</th>
+                <th className="p-4 font-medium w-[170px]">Valor Total</th>
+                <th className="px-3 py-4 font-medium w-[220px] text-center lg:text-left no-print">Ações</th>
               </tr>
             </thead>
             <tbody>
@@ -522,9 +523,6 @@ export function QuotesList() {
                 <tr key={quote.id} className="border-b border-border hover:bg-muted/10 transition-colors">
                   <td className="py-4 pl-4 pr-2 font-semibold text-primary truncate">
                     #{String(quote.numeroOrcamento).padStart(5, '0')}
-                  </td>
-                  <td className="p-4 font-medium text-muted-foreground truncate hidden md:table-cell" title={quote.company?.razaoSocial}>
-                    {quote.company?.razaoSocial || 'N/A'}
                   </td>
                   <td className="p-4 truncate">
                     <div className="font-semibold text-foreground truncate">{quote.client?.nome}</div>
@@ -546,6 +544,9 @@ export function QuotesList() {
                     <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-semibold border truncate text-center ${getStatusBadgeClasses(quote.status)}`}>
                       {(quote.status === 'Orçamento' || quote.status === 'Em Andamento') ? 'Aguardando Aprovação' : (quote.status || 'Aguardando Aprovação')}
                     </span>
+                    {quote.statusVeiculo && (
+                      <VehicleStatusBadge status={quote.statusVeiculo} className="mt-1.5 flex w-fit" />
+                    )}
                   </td>
                   <td className="p-4 font-semibold text-slate-700 text-sm truncate">
                     {formatCurrency(quote.items?.filter((i: any) => i.tipo === 'Peça').reduce((acc: number, i: any) => acc + Number(i.valorTotal || 0), 0) || 0)}
@@ -559,11 +560,12 @@ export function QuotesList() {
                   <td className="p-4 font-semibold text-indigo-600 text-sm truncate">
                     {formatCurrency(quote.condicaoPagamento === 'Parcelado' ? Math.max(0, quote.total - (quote.valorEntrada || 0)) : 0)}
                   </td>
-                  <td className="p-4 font-bold text-emerald-600 text-sm truncate">
-                    {formatCurrency(quote.total)}
+                  <td className="p-4 text-sm">
+                    <span className="block truncate font-bold text-emerald-600">{formatCurrency(quote.total)}</span>
+                    <WarrantyBadge garantia={quote.garantiaInfo} className="mt-1" />
                   </td>
-                  <td className="p-4 no-print">
-                    <div className="flex gap-1.5 justify-center lg:justify-start items-center">
+                  <td className="px-3 py-4 no-print">
+                    <div className="flex flex-nowrap gap-1.5 justify-center lg:justify-start items-center">
                       <button 
                         onClick={() => navigate(`/quotes/view/${quote.id}`)}
                         className="p-2 bg-emerald-500/10 text-emerald-600 rounded-lg hover:bg-emerald-500/25 transition active:scale-95 duration-150 flex items-center justify-center"
@@ -614,7 +616,7 @@ export function QuotesList() {
               ))}
               {displayedQuotes.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-muted-foreground">
+                  <td colSpan={10} className="p-8 text-center text-muted-foreground">
                     Nenhum orçamento encontrado para os critérios selecionados.
                   </td>
                 </tr>

@@ -23,6 +23,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const logout = useCallback((expired: boolean = false) => {
+    // Aba de visualização do portal pelo admin: encerra só esta aba
+    if (authStorage.isImpersonating()) {
+      authStorage.endImpersonation();
+      return;
+    }
     authStorage.clearSession();
     setTokenState(null);
     setUserState(null);

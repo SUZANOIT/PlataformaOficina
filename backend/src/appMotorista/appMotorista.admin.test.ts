@@ -91,8 +91,8 @@ async function main() {
     data: { clienteId, companyId, placa: `${placa}${SFX}`, marca: 'Scania', modelo: 'R 450', anoFabricacao: 2021, anoModelo: 2022, kmAtual: 90000, ...extra },
   });
   const x1 = await mkV(comp.id, clientX.id, 'XB1');
-  const x2 = await mkV(comp.id, clientX.id, 'XA2', { status: 'EM_MANUTENCAO' });
-  await mkV(comp.id, clientX.id, 'XC3', { status: 'INATIVO' });
+  const x2 = await mkV(comp.id, clientX.id, 'XA2', { status: 'Em Manutenção' });
+  await mkV(comp.id, clientX.id, 'XC3', { status: 'Indisponível' });
   const y1 = await mkV(comp.id, clientY.id, 'YA1');
   const o1 = await mkV(outra.id, clientOutra.id, 'OA1');
 

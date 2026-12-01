@@ -9,6 +9,9 @@ import {
   btnDanger, btnPrimary, btnSecondary, formatCurrency, formatDate, inputClass, useLoad,
 } from './ui';
 import { splitOsItems } from './osFilters';
+import { WarrantyDetails } from '../../components/WarrantyInfo';
+import { VehicleStatusBadge, VehicleStatusTimeline } from '../../components/VehicleStatus';
+import { formatDateTime } from '../../utils/vehicleStatus';
 
 /**
  * Detalhe do orçamento/OS no portal: visualizar, imprimir (PDF), aprovar ou recusar.
@@ -133,9 +136,30 @@ export function QuoteDetailModal({ id, onClose, onChanged, initialMode = 'view' 
             <div><p className="text-xs text-muted-foreground">Validade</p><p className="mt-1 font-medium">{q.validade || '—'}</p></div>
             <div><p className="text-xs text-muted-foreground">Pagamento</p><p className="mt-1 font-medium">{q.condicaoPagamento}{q.parcelas ? ` · ${q.parcelas}x` : ''}</p></div>
             <div><p className="text-xs text-muted-foreground">Prazo de execução</p><p className="mt-1 font-medium">{q.prazoExecucao || '—'}</p></div>
-            <div><p className="text-xs text-muted-foreground">Garantia</p><p className="mt-1 font-medium">{q.garantia || '—'}</p></div>
             <div><p className="text-xs text-muted-foreground">Oficina executora</p><p className="mt-1 font-medium">{q.oficina?.nome || '—'}</p></div>
           </div>
+
+          {/* Status do Veículo: acompanhamento do atendimento (somente leitura; independe do status do orçamento) */}
+          <section aria-label="Status do veículo" className="rounded-lg border border-border p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs text-muted-foreground">Status do veículo</p>
+                <p className="mt-0.5 font-medium">{[q.veiculoPlaca, [q.veiculoMarca, q.veiculoModelo].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || '—'}</p>
+              </div>
+              <div className="text-right">
+                <VehicleStatusBadge status={q.statusVeiculo} className="px-3 py-1 text-xs" />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {q.statusVeiculoAtualizadoEm ? `Atualizado em ${formatDateTime(q.statusVeiculoAtualizadoEm)}` : 'A oficina ainda não informou'}
+                </p>
+              </div>
+            </div>
+            {q.statusVeiculoHistorico?.length > 0 && (
+              <div className="mt-3 border-t border-border pt-3">
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Histórico</p>
+                <VehicleStatusTimeline entries={q.statusVeiculoHistorico} />
+              </div>
+            )}
+          </section>
 
           <Card>
             <Table head={['Descrição', 'Tipo', 'Qtd', 'Valor unit.', 'Total']}>
@@ -153,6 +177,8 @@ export function QuoteDetailModal({ id, onClose, onChanged, initialMode = 'view' 
               <span className="text-muted-foreground">Subtotal <strong className="ml-2 text-foreground">{formatCurrency(q.subtotal)}</strong></span>
               <span className="text-muted-foreground">Total <strong className="ml-2 text-base text-foreground">{formatCurrency(q.total)}</strong></span>
             </div>
+            {/* Garantia junto ao valor total (mesmo cálculo do sistema da oficina) */}
+            <WarrantyDetails garantia={q.garantiaInfo} className="m-4 mt-0" />
           </Card>
 
           {q.observacao && <p className="whitespace-pre-line rounded-lg bg-muted/50 p-3 text-sm">{q.observacao}</p>}

@@ -177,6 +177,8 @@ model Client {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   quotes          Quote[]
+  // Plataformas de gestão que têm este cliente como cliente vinculado
+  plataformasGestao PlataformaGestao[] @relation("PlataformaCliente")
   towingQuotes    TowingQuote[]
   guiaTransportes GuiaTransporte[]
   // Pasta do cliente no armazenamento (ex.: clientes/12345678000195-transportes-x-1a2b3c4d/)
@@ -234,6 +236,18 @@ model Quote {
   subtotal Float
   total    Float
   status   String @default("Orçamento")
+
+  // Data em que a OS passou para "Pago": início da garantia (ver services/warranty.service.ts).
+  // Gravada por gatilho no banco (migração 20261204120000_quote_data_pagamento) em qualquer mudança de status.
+  dataPagamento DateTime?
+
+  // Status do Veículo (Disponível, Em Uso, Reservado, Em Manutenção, Aguardando Peça, Em Diagnóstico,
+  // Indisponível, Baixado).
+  // Independente do status do orçamento e do financeiro; nulo = ainda não informado.
+  // Histórico em QuoteHistory (ação STATUS_VEICULO_ALTERADO). Ver services/vehicleStatus.service.ts.
+  statusVeiculo              String?   @db.VarChar(30)
+  statusVeiculoAtualizadoEm  DateTime?
+  statusVeiculoAtualizadoPor String?   @db.VarChar(255)
 
   items                QuoteItem[]
   financialReceivables FinancialReceivable[]
@@ -306,12 +320,19 @@ model AnexoNF {
   tamanho       Int
   valor         Float?
   comentario    String?  @db.Text
+  // Boleto: data de vencimento e conta a receber lançada junto com o anexo
+  vencimento    DateTime?
+  receivableId  String?              @map("receivable_id")
+  receivable    FinancialReceivable? @relation("BoletoReceivable", fields: [receivableId], references: [id], onDelete: SetNull)
+  // Parcelas em Contas a Receber geradas a partir deste boleto
+  parcelasReceber FinancialReceivable[] @relation("BoletoParcelas")
   etag          String?
   usuarioUpload String   @map("usuario_upload")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
   @@index([quoteId])
+  @@index([receivableId])
   @@map("anexos_nf")
 }
 
@@ -422,6 +443,11 @@ model FinancialReceivable {
   attachments  FinancialAttachment[]
   audits       FinancialAudit[]
   linkedQuotes ReceivableQuoteLink[]
+  anexosBoleto AnexoNF[] @relation("BoletoReceivable")
+
+  // Parcela gerada ao anexar um boleto na OS (anexos_nf)
+  boletoAnexoId String?
+  boletoAnexo   AnexoNF? @relation("BoletoParcelas", fields: [boletoAnexoId], references: [id], onDelete: SetNull)
 
   responsavel_lancamento_id   String?
   responsavel_lancamento_nome String?
@@ -432,6 +458,7 @@ model FinancialReceivable {
 
   @@index([companyId])
   @@index([quoteId])
+  @@index([boletoAnexoId])
 }
 
 model FinancialAttachment {
@@ -521,7 +548,12 @@ model Vehicle {
   combustivel   String?
   tipoVeiculo   String?
   kmAtual       Int     @default(0)
-  status        String  @default("ATIVO") // ATIVO, EM_MANUTENCAO, INATIVO, VENDIDO
+  // Status do Veículo: Disponível, Em Uso, Reservado, Em Manutenção, Aguardando Peça, Em Diagnóstico,
+  // Indisponível, Baixado (services/vehicleStatus.service.ts). Atualizado também pelo orçamento e pelo portal.
+  status        String  @default("Disponível")
+  // Quando e por quem o status foi alterado por último (orçamento, Frota ou Portal do Cliente)
+  statusAtualizadoEm  DateTime?
+  statusAtualizadoPor String?   @db.VarChar(255)
   observacoes   String?
 
   companyId String?
@@ -901,6 +933,11 @@ model PlataformaGestao {
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
 
+  // Cliente vinculado: ao escolher a plataforma no orçamento, o cliente é este (e os veículos, os dele).
+  // Preenchido pelo CNPJ igual ao da plataforma (migração 20261206120000) e ajustável no cadastro.
+  clienteId String?
+  cliente   Client? @relation("PlataformaCliente", fields: [clienteId], references: [id], onDelete: SetNull)
+
   quotes Quote[]
 
   contratoVersao         Int   @default(1)
@@ -923,6 +960,7 @@ model PlataformaGestao {
   @@unique([companyId, cnpjSemMascara])
   @@index([cnpj])
   @@index([companyId])
+  @@index([clienteId])
 }
 
 model SalaryAdvance {

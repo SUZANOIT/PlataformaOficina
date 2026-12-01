@@ -21,6 +21,7 @@ portalGestorRoutes.put('/empresa', C.updateEmpresa);
 
 portalGestorRoutes.get('/veiculos', C.listVehicles);
 portalGestorRoutes.get('/veiculos/:id', C.getVehicle);
+portalGestorRoutes.put('/veiculos/:id/status', C.updateVehicleStatus);
 
 portalGestorRoutes.get('/orcamentos', C.listQuotes);
 portalGestorRoutes.get('/orcamentos/:id', C.getQuote);
@@ -35,6 +36,7 @@ portalGestorRoutes.get('/documentos/os/:id/download', C.downloadOsDocument);
 portalGestorRoutes.get('/documentos/financeiro/:id/download', C.downloadFinancialDocument);
 
 portalGestorRoutes.get('/financeiro', C.financial);
+portalGestorRoutes.get('/boletos', C.listBoletos);
 
 portalGestorRoutes.get('/motoristas', C.listDrivers);
 portalGestorRoutes.post('/motoristas', C.createDriver);

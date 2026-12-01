@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Search, Download, FileText, FileDown, FileUp, Loader2, CheckCircle2, Clock, History, Ban, User, Info, DollarSign } from 'lucide-react';
+import { X, Search, Download, FileText, FileDown, FileUp, Loader2, CheckCircle2, Clock, History, Ban, User, Info, DollarSign, Truck } from 'lucide-react';
 import { api } from '../services/api';
 
 interface HistoryEvent {
@@ -22,6 +22,7 @@ interface QuoteHistoryModalProps {
 const actionColors: Record<string, string> = {
   'CRIADO': 'bg-emerald-100 text-emerald-800 border-emerald-200',
   'STATUS_ALTERADO': 'bg-blue-100 text-blue-800 border-blue-200',
+  'STATUS_VEICULO_ALTERADO': 'bg-cyan-100 text-cyan-800 border-cyan-200',
   'PECA_ADICIONADA': 'bg-amber-100 text-amber-800 border-amber-200',
   'PECA_REMOVIDA': 'bg-red-100 text-red-800 border-red-200',
   'PECA_MODIFICADA': 'bg-orange-100 text-orange-800 border-orange-200',
@@ -36,6 +37,7 @@ const actionColors: Record<string, string> = {
 const actionIcons: Record<string, any> = {
   'CRIADO': <CheckCircle2 className="w-4 h-4 text-emerald-600" />,
   'STATUS_ALTERADO': <Clock className="w-4 h-4 text-blue-600" />,
+  'STATUS_VEICULO_ALTERADO': <Truck className="w-4 h-4 text-cyan-600" />,
   'PECA_ADICIONADA': <FileUp className="w-4 h-4 text-amber-600" />,
   'PECA_REMOVIDA': <FileDown className="w-4 h-4 text-red-600" />,
   'PECA_MODIFICADA': <History className="w-4 h-4 text-orange-600" />,
@@ -115,7 +117,7 @@ export const QuoteHistoryModal: React.FC<QuoteHistoryModalProps> = ({ isOpen, on
     try {
       const details = JSON.parse(event.details);
       
-      if (event.action === 'STATUS_ALTERADO') {
+      if (event.action === 'STATUS_ALTERADO' || event.action === 'STATUS_VEICULO_ALTERADO') {
         return (
           <div className="mt-2 text-sm bg-white p-3 rounded border border-slate-100 shadow-sm">
             <div className="flex items-center gap-2 text-slate-500 mb-1">
@@ -211,6 +213,7 @@ export const QuoteHistoryModal: React.FC<QuoteHistoryModalProps> = ({ isOpen, on
               <option value="ALL">Todas Ações</option>
               <option value="CRIADO">Criação</option>
               <option value="STATUS_ALTERADO">Status</option>
+              <option value="STATUS_VEICULO_ALTERADO">Status do Veículo</option>
               <option value="PECA_ADICIONADA">Peças (+)</option>
               <option value="PECA_REMOVIDA">Peças (-)</option>
               <option value="SERVICO_ADICIONADO">Serviços (+)</option>

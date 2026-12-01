@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck, ShieldOff } from 'lucide-react';
+import { ExternalLink, KeyRound, ShieldCheck, ShieldOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../services/api';
+import { authStorage } from '../utils/auth';
 
 interface Props {
   client: { id: string; nome: string; empresa?: string | null; cnpj?: string | null };
@@ -57,6 +58,21 @@ export function PortalAccessModal({ client, onClose }: Props) {
     }
   };
 
+  const openPortal = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/registry/clients/${client.id}/portal-access/impersonate`);
+      authStorage.openImpersonationTab(data.token, data.user);
+      toast.success('Portal do cliente aberto em uma nova aba.');
+    } catch (e: any) {
+      toast.error(e?.message === 'POPUP_BLOCKED'
+        ? 'O navegador bloqueou a nova aba. Permita pop-ups deste site e tente de novo.'
+        : e?.response?.data?.error || 'Não foi possível acessar o portal do cliente.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const btn = 'inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium disabled:opacity-50';
 
   return (
@@ -89,6 +105,11 @@ export function PortalAccessModal({ client, onClose }: Props) {
           {access?.hasAccess && (
             <button type="button" disabled={busy} onClick={toggle} className={`${btn} border border-border hover:bg-muted`}>
               {access.status === 'ATIVO' ? <><ShieldOff size={15} /> Bloquear</> : <><ShieldCheck size={15} /> Reativar</>}
+            </button>
+          )}
+          {access?.hasAccess && access.status === 'ATIVO' && (
+            <button type="button" disabled={busy} onClick={openPortal} className={`${btn} border border-border hover:bg-muted`} title="Abre o portal deste cliente em uma nova aba (somente leitura)">
+              <ExternalLink size={15} /> Acessar portal
             </button>
           )}
           <button type="button" disabled={busy || loading} onClick={createOrReset} className={`${btn} bg-primary text-primary-foreground hover:bg-primary/90`}>

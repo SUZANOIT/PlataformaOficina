@@ -13,6 +13,7 @@ export const portalGestorApi = {
 
   veiculos: (params?: { status?: string; search?: string }) => get<any[]>('/veiculos', params),
   veiculo: (id: string) => get(`/veiculos/${id}`),
+  atualizarStatusVeiculo: async (id: string, status: string) => (await api.put(`/portal-gestor/veiculos/${id}/status`, { status })).data,
 
   orcamento: (id: string) => get(`/orcamentos/${id}`),
   aprovar: async (id: string) => (await api.post(`/portal-gestor/orcamentos/${id}/aprovar`)).data,
@@ -24,6 +25,8 @@ export const portalGestorApi = {
   manutencoes: (params?: { veiculoId?: string }) => get('/manutencoes', params),
 
   documentos: () => get<any[]>('/documentos'),
+  /** Boletos anexados pela oficina às OS da empresa. */
+  boletos: () => get<{ boletos: any[]; quantidade: number; valorTotal: number; valorEmAberto: number; valorVencido: number }>('/boletos'),
   download: (downloadPath: string) => api.get(downloadPath).then(r => r.data as { url: string; nome: string }),
 
   /** statusOs: status da OS somado nos indicadores (padrão no backend: Pago; 'todas' = toda OS aprovada). */

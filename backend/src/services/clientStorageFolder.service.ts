@@ -7,11 +7,12 @@ import { S3Service } from './s3.service';
  *   clientes/<cnpj-ou-cpf>-<nome>-<id8>/
  *     notas-fiscais/AAAA/MM/OS-<n>/<arquivo>
  *     comprovantes/AAAA/MM/OS-<n>/<arquivo>
+ *     boletos/AAAA/MM/OS-<n>/<arquivo>
  *
  * O caminho é definido uma única vez e gravado no cliente (pastaStorage), para
  * não mudar se o nome ou o documento forem editados depois.
  */
-export const CLIENT_SUBFOLDERS = { notasFiscais: 'notas-fiscais/', comprovantes: 'comprovantes/' } as const;
+export const CLIENT_SUBFOLDERS = { notasFiscais: 'notas-fiscais/', comprovantes: 'comprovantes/', boletos: 'boletos/' } as const;
 
 const slug = (v: string) => v
   .normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -30,6 +31,7 @@ export function buildClientFolder(client: { id: string; nome?: string | null; em
 
 /** Subpasta do tipo de anexo da OS. */
 export function attachmentSubfolder(tipo: string) {
+  if (tipo === 'BOLETO') return CLIENT_SUBFOLDERS.boletos;
   return tipo.startsWith('COMPROVANTE') ? CLIENT_SUBFOLDERS.comprovantes : CLIENT_SUBFOLDERS.notasFiscais;
 }
 
@@ -58,6 +60,7 @@ export async function ensureClientStorageFolder(clientId: string): Promise<strin
       await S3Service.createFolder(folder);
       await S3Service.createFolder(`${folder}${CLIENT_SUBFOLDERS.notasFiscais}`);
       await S3Service.createFolder(`${folder}${CLIENT_SUBFOLDERS.comprovantes}`);
+      await S3Service.createFolder(`${folder}${CLIENT_SUBFOLDERS.boletos}`);
       await basePrisma.client.update({ where: { id: client.id }, data: { pastaStorageCriadaEm: new Date() } });
     } catch (error: any) {
       console.error(`[Storage] Não foi possível criar a pasta do cliente ${client.id} (${folder}): ${error?.name || ''} ${error?.message || error}`);

@@ -7,6 +7,16 @@ import { buildVehicleSections } from '../services/vehicleDetails.service';
 import { MAINTENANCE_EVENT_TYPES, parsePeriodDays, summarizeMaintenance } from '../services/vehicleMaintenanceStatus';
 import { isServiceOrderStatus } from '../portalGestor/portalGestor.financials';
 import { costWindowStart, monthlyCostsByVehicle, parseCostMonths } from '../services/vehicleMonthlyCosts';
+import { VEHICLE_DEFAULT_STATUS, VEHICLE_INACTIVE_STATUSES, VEHICLE_IN_SHOP_STATUSES, VEHICLE_STATUSES, isVehicleInShop, isVehicleInactive, normalizeVehicleStatus } from '../services/vehicleStatus.service';
+
+/** Filtro de status da Frota: 'all', 'ATIVO' (em uso: não Indisponível/Baixado), 'INATIVOS', 'NA_OFICINA' ou um status. */
+function vehicleStatusFilter(status?: string): Prisma.StringFilter | string | undefined {
+  if (status === 'all') return undefined;
+  if (!status || status === 'ATIVO') return { notIn: [...VEHICLE_INACTIVE_STATUSES, 'INATIVO', 'VENDIDO'] };
+  if (status === 'INATIVOS') return { in: [...VEHICLE_INACTIVE_STATUSES, 'INATIVO', 'VENDIDO'] };
+  if (status === 'NA_OFICINA') return { in: [...VEHICLE_IN_SHOP_STATUSES, 'EM_MANUTENCAO'] };
+  return normalizeVehicleStatus(status) || status;
+}
 
 // Formats for Zod validation
 const createVehicleSchema = z.object({
@@ -27,7 +37,16 @@ const createVehicleSchema = z.object({
   combustivel: z.string().optional().nullable(),
   tipoVeiculo: z.string().optional().nullable(),
   kmAtual: z.number().int().default(0),
-  status: z.string().default('ATIVO'),
+  // Status do Veículo (8 opções); aceita os códigos antigos (ATIVO, INATIVO...) e converte
+  status: z.string().optional().transform((v, ctx) => {
+    if (!v) return VEHICLE_DEFAULT_STATUS;
+    const s = normalizeVehicleStatus(v);
+    if (!s) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
+      return z.NEVER;
+    }
+    return s;
+  }),
   observacoes: z.string().optional().nullable(),
 });
 
@@ -118,14 +137,10 @@ export const fleetController = {
         vehicleWhere.chassi = { contains: chassi, mode: 'insensitive' };
         hasVehicleFilter = true;
       }
-      if (status) {
-        if (status !== 'all') {
-          vehicleWhere.status = status;
-          hasVehicleFilter = true;
-        }
-      } else {
-        // By default, only active vehicles
-        vehicleWhere.status = 'ATIVO';
+      // Padrão: só veículos em uso (não Indisponível/Baixado)
+      const statusFilter = vehicleStatusFilter(status);
+      if (statusFilter) {
+        vehicleWhere.status = statusFilter;
         hasVehicleFilter = true;
       }
 
@@ -336,13 +351,8 @@ export const fleetController = {
         if (chassi) {
           vehicleWhere.chassi = { contains: chassi, mode: 'insensitive' };
         }
-        if (status) {
-          if (status !== 'all') {
-            vehicleWhere.status = status;
-          }
-        } else {
-          vehicleWhere.status = 'ATIVO';
-        }
+        const statusFilter = vehicleStatusFilter(status);
+        if (statusFilter) vehicleWhere.status = statusFilter;
 
         if (startDate || endDate) {
           const dateFilter: Prisma.DateTimeFilter = {};
@@ -626,7 +636,10 @@ export const fleetController = {
   // ==========================================
   async listVehicles(req: Request, res: Response) {
     try {
+      // ?clienteId= lista só os veículos daquele cliente (ex.: orçamento "Sem Plataforma")
+      const clienteId = typeof req.query.clienteId === 'string' && req.query.clienteId ? req.query.clienteId : undefined;
       const vehicles = await prisma.vehicle.findMany({
+        where: clienteId ? { clienteId } : undefined,
         orderBy: { createdAt: 'desc' },
         include: {
           client: true,
@@ -676,6 +689,12 @@ export const fleetController = {
       const companyId = (req as any).companyId || null;
       const userId = (req as any).userId || null;
       const data = createVehicleSchema.parse(req.body);
+
+      // O cliente precisa ser da oficina do usuário
+      const owner = await prisma.client.findFirst({ where: { id: data.clienteId }, select: { id: true } });
+      if (!owner) {
+        return res.status(400).json({ error: 'Cliente não encontrado.' });
+      }
 
       // Check duplicate plate
       const existing = await prisma.vehicle.findUnique({
@@ -736,9 +755,20 @@ export const fleetController = {
         }
       }
 
+      // Status do Veículo alterado na Frota: guarda quando e quem (fonte única do status)
+      const statusMudou = !!data.status && normalizeVehicleStatus(oldVehicle.status) !== data.status;
+      const statusExtra = statusMudou
+        ? {
+            statusAtualizadoEm: new Date(),
+            statusAtualizadoPor: userId
+              ? (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name || null
+              : null,
+          }
+        : {};
+
       const vehicle = await prisma.vehicle.update({
         where: { id },
-        data,
+        data: { ...data, ...statusExtra },
         include: { client: true },
       });
 
@@ -755,7 +785,7 @@ export const fleetController = {
         });
       }
 
-      if (data.status && data.status !== oldVehicle.status) {
+      if (statusMudou) {
         await prisma.vehicleEvent.create({
           data: {
             veiculoId: vehicle.id,
@@ -1313,7 +1343,7 @@ export const fleetController = {
       const clienteNome = (v: typeof allVehicles[number]) => v.client?.empresa || v.client?.nome || '—';
       const clientes = [...new Map(
         allVehicles
-          .filter(v => !['INATIVO', 'VENDIDO'].includes((v.status || '').toUpperCase()))
+          .filter(v => !isVehicleInactive(v.status))
           .map(v => [v.clienteId, { clienteId: v.clienteId, cliente: clienteNome(v) }]),
       ).values()].sort((a, b) => a.cliente.localeCompare(b.cliente, 'pt-BR'));
       const vehicles = clienteId ? allVehicles.filter(v => v.clienteId === clienteId) : allVehicles;
@@ -1432,8 +1462,8 @@ export const fleetController = {
       ]);
       const ids = vehicles.map(v => v.id);
       const totalVehicles = vehicles.length;
-      const activeVehicles = vehicles.filter(v => v.status === 'ATIVO').length;
-      const maintenanceVehicles = vehicles.filter(v => v.status === 'EM_MANUTENCAO').length;
+      const activeVehicles = vehicles.filter(v => !isVehicleInactive(v.status)).length;
+      const maintenanceVehicles = vehicles.filter(v => isVehicleInShop(v.status)).length;
 
       // Trocas de óleo vencidas e próximas (mesma regra de antes)
       let overdues = 0;

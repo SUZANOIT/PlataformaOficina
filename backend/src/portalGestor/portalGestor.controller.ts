@@ -10,6 +10,9 @@ import { buildApprovalReceivables, isPendingQuoteStatus, resolveQuoteStatus, PEN
 import { buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/vehicleDetails.service';
 import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_STATUS_TODAS, isCancelledStatus, isReceivedStatus, isServiceOrderStatus, itemCategories, partItemWhere, computeVehicleMonthlySpend, spendMonths, parseMonthRange, type SpendPeriod, type FinPeriod } from './portalGestor.financials';
 import { S3Service } from '../services/s3.service';
+import { summarizeBoleto } from './portalGestor.boletos';
+import { computeWarranty } from '../services/warranty.service';
+import { VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, effectiveVehicleStatus, isVehicleInShop, isVehicleInactive, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory, vehicleStatusHistoryFromEvents } from '../services/vehicleStatus.service';
 import { onClienteDecidiuOrcamento } from '../manutencao/manutencao.service';
 import {
   clientHistoryWhere, findScopedQuote, findScopedVehicle, getClientVehicleIds, getPortalScope,
@@ -35,10 +38,23 @@ const isServiceOrder = (q: { status: string }) => isServiceOrderStatus(q.status)
 const quoteListSelect = {
   id: true, numeroOrcamento: true, status: true, createdAt: true, updatedAt: true,
   subtotal: true, total: true, condicaoPagamento: true, parcelas: true, valorParcela: true, valorEntrada: true,
-  validade: true, garantia: true, prazoExecucao: true, observacao: true, osExterna: true,
+  validade: true, garantia: true, dataPagamento: true, prazoExecucao: true, observacao: true, osExterna: true,
+  // Status do Veículo (o efetivo vem do cadastro do veículo: ver portalVehicleStatus)
+  statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true,
+  veiculo: QUOTE_VEHICLE_STATUS_SELECT,
   veiculoId: true, veiculoPlaca: true, veiculoMarca: true, veiculoModelo: true, veiculoPrefixo: true, veiculoFrota: true, veiculoSubfrota: true,
   oficina: { select: { id: true, nome: true } },
 } as const;
+
+/**
+ * Status do Veículo para o portal: o do cadastro do veículo (o mesmo de Meus Veículos), sem expor
+ * quem alterou. Remove os campos auxiliares do orçamento.
+ */
+function portalVehicleStatus<T extends Record<string, any>>(q: T) {
+  const { veiculo, statusVeiculoAtualizadoPor, ...rest } = q as any;
+  const e = effectiveVehicleStatus(q as any);
+  return { ...rest, statusVeiculo: e.statusVeiculo, statusVeiculoAtualizadoEm: e.statusVeiculoAtualizadoEm };
+}
 
 /** Inclusões usadas para montar o cockpit do veículo no modo portal (sem contas a pagar). */
 const quoteSectionInclude = {
@@ -107,7 +123,7 @@ function vehicleCard(v: any) {
     id: v.id, placa: v.placa, prefixo: v.prefixo, frota: v.frota, subfrota: v.subfrota,
     marca: v.marca, modelo: v.modelo, versao: v.versao, anoFabricacao: v.anoFabricacao, anoModelo: v.anoModelo,
     cor: v.cor, combustivel: v.combustivel, tipoVeiculo: v.tipoVeiculo, chassi: v.chassi, renavam: v.renavam,
-    kmAtual: v.kmAtual, status: v.status, observacoes: v.observacoes,
+    kmAtual: v.kmAtual, status: v.status, statusAtualizadoEm: v.statusAtualizadoEm ?? null, observacoes: v.observacoes,
     motoristas: (v.motoristasVinculados || []).map((m: any) => m.driver),
   };
 }
@@ -288,9 +304,9 @@ export const PortalGestorController = {
       return res.json({
         veiculos: {
           total: vehicles.length,
-          ativos: vehicles.filter(v => v.status === 'ATIVO').length,
-          emManutencao: vehicles.filter(v => v.status === 'EM_MANUTENCAO').length,
-          inativos: vehicles.filter(v => v.status === 'INATIVO' || v.status === 'VENDIDO').length,
+          ativos: vehicles.filter(v => !isVehicleInactive(v.status)).length,
+          emManutencao: vehicles.filter(v => isVehicleInShop(v.status)).length,
+          inativos: vehicles.filter(v => isVehicleInactive(v.status)).length,
         },
         orcamentosPendentes: { quantidade: pendentes.length, valor: pendentes.reduce((s, q) => s + q.total, 0) },
         ordensEmAndamento: osAbertas.length,
@@ -405,10 +421,31 @@ export const PortalGestorController = {
       const vehicles = await loadClientVehiclesFull(scope, extra);
       return res.json(vehicles.map(v => {
         const datas = [v.events[0]?.data, v.trocasOleoMotor[0]?.dataTroca, v.trocasOleoCambio[0]?.dataTroca].filter(Boolean) as Date[];
-        return { ...vehicleCard(v), dataUltimoServico: datas.length ? new Date(Math.max(...datas.map(d => d.getTime()))) : null };
+        return {
+          ...vehicleCard(v),
+          dataUltimoServico: datas.length ? new Date(Math.max(...datas.map(d => d.getTime()))) : null,
+        };
       }));
     } catch (error) {
       return handlePortalError(res, error, 'listVehicles');
+    }
+  },
+
+  /** Cliente altera o Status do Veículo de um veículo da sua empresa (registrado nos eventos do veículo). */
+  async updateVehicleStatus(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const status = req.body?.status;
+      if (!isVehicleStatus(status)) {
+        return res.status(400).json({ error: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
+      }
+      const vehicle = await findScopedVehicle(scope, req.params.id as string);
+      if (!vehicle) return res.status(404).json({ error: 'Veículo não encontrado' });
+      const user = await basePrisma.user.findUnique({ where: { id: scope.userId }, select: { name: true } });
+      await basePrisma.$transaction(tx => applyVehicleStatus(tx, vehicle.id, status, `Portal do Cliente — ${user?.name || 'cliente'}`, user?.name ? `${user.name} (cliente)` : 'Cliente'));
+      return res.json({ id: vehicle.id, status });
+    } catch (error) {
+      return handlePortalError(res, error, 'updateVehicleStatus');
     }
   },
 
@@ -444,7 +481,7 @@ export const PortalGestorController = {
         select: { ...quoteListSelect, items: { select: { descricao: true, tipo: true } } },
         orderBy: { createdAt: 'desc' },
       });
-      return res.json(quotes.map(q => ({ ...q, aguardandoAprovacao: isPendingQuoteStatus(q.status) })));
+      return res.json(quotes.map(q => ({ ...portalVehicleStatus(q), aguardandoAprovacao: isPendingQuoteStatus(q.status), garantiaInfo: computeWarranty(q) })));
     } catch (error) {
       return handlePortalError(res, error, 'listQuotes');
     }
@@ -461,10 +498,12 @@ export const PortalGestorController = {
         company: { select: { razaoSocial: true, nomeFantasia: true, cnpj: true, cnpjSemMascara: true, telefone: true, whatsapp: true, email: true, endereco: true, logo: true, inscricaoEstadual: true } },
         // Somente os registros feitos pelo próprio cliente (filtro no banco)
         history: { where: clientHistoryWhere(scope), orderBy: { createdAt: 'desc' }, select: { id: true, action: true, description: true, details: true, userName: true, createdAt: true } },
+        veiculo: QUOTE_VEHICLE_STATUS_SELECT,
       });
       if (!quote) return res.status(404).json({ error: 'Orçamento não encontrado' });
 
-      const { client, company, history, mecanicoId, isCloned, clonedFromId, plataformaGestaoId, ...rest } = quote as any;
+      const { client, company, history, mecanicoId, isCloned, clonedFromId, plataformaGestaoId, ...comStatus } = quote as any;
+      const rest = portalVehicleStatus(comStatus);
       const { companyId, ...clientData } = client || {};
       // OS antiga sem marca/modelo gravados: completa pelo cadastro do veículo da própria empresa
       if ((!rest.veiculoMarca || !rest.veiculoModelo) && rest.veiculoId) {
@@ -481,6 +520,24 @@ export const PortalGestorController = {
         company,
         history,
         aguardandoAprovacao: isPendingQuoteStatus(quote.status),
+        // Mesmo cálculo do sistema da oficina (services/warranty.service.ts)
+        garantiaInfo: computeWarranty(quote),
+        // Movimentações do Status do Veículo (data e status; sem o nome do usuário da oficina):
+        // com veículo, as do cadastro do veículo (oficina, orçamentos e portal); sem, as do orçamento
+        statusVeiculoHistorico: quote.veiculoId
+          ? vehicleStatusHistoryFromEvents(await basePrisma.vehicleEvent.findMany({
+              where: { veiculoId: quote.veiculoId, tipo: 'ALTERACAO', descricao: { startsWith: 'Alteração de status do veículo' } },
+              orderBy: { data: 'desc' },
+              select: { data: true, descricao: true },
+            }))
+          : toVehicleStatusHistory(
+              await basePrisma.quoteHistory.findMany({
+                where: { quoteId: quote.id, action: VEHICLE_STATUS_HISTORY_ACTION },
+                orderBy: { createdAt: 'desc' },
+                select: { createdAt: true, details: true },
+              }),
+              { incluirUsuario: false }
+            ),
       });
     } catch (error) {
       return handlePortalError(res, error, 'getQuote');
@@ -537,7 +594,8 @@ export const PortalGestorController = {
             'STATUS_ALTERADO', 'APROVADO PELO CLIENTE (PORTAL DO GESTOR)', { de: quote.status, para: newStatus },
           ),
         });
-        return tx.quote.findUnique({ where: { id: quote.id }, select: quoteListSelect });
+        const saved = await tx.quote.findUnique({ where: { id: quote.id }, select: quoteListSelect });
+        return saved ? portalVehicleStatus(saved) : saved;
       });
 
       AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_APPROVE_QUOTE', `Orçamento #${quote.numeroOrcamento} aprovado pelo cliente ${scope.clientId}`, 'SUCCESS');
@@ -579,7 +637,8 @@ export const PortalGestorController = {
             'STATUS_ALTERADO', 'RECUSADO PELO CLIENTE (PORTAL DO GESTOR)', { de: quote.status, para: 'Cancelado', motivo },
           ),
         });
-        return tx.quote.findUnique({ where: { id: quote.id }, select: quoteListSelect });
+        const saved = await tx.quote.findUnique({ where: { id: quote.id }, select: quoteListSelect });
+        return saved ? portalVehicleStatus(saved) : saved;
       });
 
       AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_REJECT_QUOTE', `Orçamento #${quote.numeroOrcamento} recusado pelo cliente ${scope.clientId}`, 'SUCCESS');
@@ -655,10 +714,11 @@ export const PortalGestorController = {
       // "Última atualização" = data da última alteração (sem expor logs internos da oficina)
       return res.json({
         items: quotes.map(({ items, plataformaGestao, ...rest }) => ({
-          ...rest,
+          ...portalVehicleStatus(rest),
           plataforma: plataformaGestao ? (plataformaGestao.nomeFantasia || plataformaGestao.razaoSocial) : null,
           servicos: itemCategories(items),
           aguardandoAprovacao: isPendingQuoteStatus(rest.status),
+          garantiaInfo: computeWarranty(rest),
         })),
         total,
         // Soma do valor de todas as OS do filtro (todas as páginas)
@@ -688,11 +748,76 @@ export const PortalGestorController = {
       // Andamento: OS ainda não concluídas (pagas) dos veículos da empresa
       const andamento = quotes.filter(q => isServiceOrder(q) && q.status !== 'Pago')
         .filter(q => !req.query.veiculoId || q.veiculoId === req.query.veiculoId)
-        .map(q => ({ id: q.id, numeroOrcamento: q.numeroOrcamento, status: q.status, veiculoPlaca: q.veiculoPlaca, prazoExecucao: q.prazoExecucao, updatedAt: q.updatedAt, oficina: q.oficina?.nome }));
+        .map(q => ({ id: q.id, numeroOrcamento: q.numeroOrcamento, status: q.status, veiculoPlaca: q.veiculoPlaca, prazoExecucao: q.prazoExecucao, updatedAt: q.updatedAt, oficina: q.oficina?.nome, statusVeiculo: q.statusVeiculo, statusVeiculoAtualizadoEm: q.statusVeiculoAtualizadoEm }));
       historico.sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
       return res.json({ andamento, historico });
     } catch (error) {
       return handlePortalError(res, error, 'listMaintenance');
+    }
+  },
+
+  // ---------------- Financeiro: boletos ----------------
+  /** GET /portal-gestor/boletos — boletos anexados pela oficina às OS da empresa. */
+  async listBoletos(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const vehicleIds = await getClientVehicleIds(scope);
+      const quotes = await basePrisma.quote.findMany({
+        where: quoteWhere(scope, vehicleIds),
+        select: { id: true, numeroOrcamento: true, veiculoPlaca: true, status: true },
+      });
+      const byId = new Map(quotes.map(q => [q.id, q]));
+      const parcelaSelect = {
+        valor: true, vencimento: true, status: true, dataRecebimento: true,
+        linkedQuotes: { select: { quoteId: true } },
+      } as const;
+      const anexos = quotes.length ? await basePrisma.anexoNF.findMany({
+        where: { quoteId: { in: quotes.map(q => q.id) }, tipo: 'BOLETO' },
+        select: {
+          id: true, nomeOriginal: true, valor: true, comentario: true, createdAt: true, quoteId: true, vencimento: true,
+          // Boletos novos: parcelas (boletoAnexoId); anteriores: uma conta (receivableId)
+          parcelasReceber: { select: parcelaSelect },
+          receivable: { select: parcelaSelect },
+        },
+        orderBy: { createdAt: 'desc' },
+      }) : [];
+
+      const boletos = anexos.map(a => {
+        const q = byId.get(a.quoteId);
+        const rows = a.parcelasReceber.length ? a.parcelasReceber : a.receivable ? [a.receivable] : [];
+        // OS cobradas pelo boleto (um boleto pode juntar várias OS do cliente)
+        const osIds = [...new Set([a.quoteId, ...rows.flatMap(r => r.linkedQuotes.map(l => l.quoteId))])]
+          .filter((id): id is string => !!id && byId.has(id));
+        const osNumeros = osIds.map(id => byId.get(id)!.numeroOrcamento).filter((n): n is number => n != null).sort((x, y) => x - y);
+        return {
+          id: a.id,
+          nome: a.nomeOriginal,
+          observacao: a.comentario,
+          data: a.createdAt,
+          ...summarizeBoleto(a, rows),
+          os: q?.numeroOrcamento ?? null,
+          osNumeros,
+          statusOs: q?.status ?? null,
+          placa: q?.veiculoPlaca || null,
+          downloadPath: `/portal-gestor/documentos/os/${a.id}/download`,
+        };
+      });
+      // Em aberto/vencidos primeiro, pelo próximo vencimento
+      const ordem = { VENCIDO: 0, EM_ABERTO: 1, PAGO: 2, CANCELADO: 3 } as const;
+      boletos.sort((x, y) => ordem[x.situacao] - ordem[y.situacao]
+        || (x.vencimento ? new Date(x.vencimento).getTime() : Infinity) - (y.vencimento ? new Date(y.vencimento).getTime() : Infinity));
+
+      const soma = (f: (b: typeof boletos[number]) => number) => Math.round(boletos.reduce((acc, b) => acc + f(b), 0) * 100) / 100;
+      const ativos = boletos.filter(b => b.situacao !== 'CANCELADO');
+      return res.json({
+        boletos,
+        quantidade: ativos.length,
+        valorTotal: soma(b => (b.situacao === 'CANCELADO' ? 0 : Number(b.valor) || 0)),
+        valorEmAberto: soma(b => b.valorEmAberto),
+        valorVencido: soma(b => b.valorVencido),
+      });
+    } catch (error) {
+      return handlePortalError(res, error, 'listBoletos');
     }
   },
 

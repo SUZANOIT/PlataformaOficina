@@ -3,9 +3,10 @@ import { Prisma } from '@prisma/client';
 import { basePrisma } from '../lib/prisma';
 import { AppError, DriverScope, getDriverScope, handleAppError } from './appMotorista.scope';
 import { situacaoSelect, situacaoVeiculo } from '../checklist/checklist.service';
+import { VEHICLE_INACTIVE_STATUSES } from '../services/vehicleStatus.service';
 
-/** Situações em que o caminhão não aparece para o motorista. */
-export const STATUS_VEICULO_FORA_DE_USO = ['INATIVO', 'VENDIDO'];
+/** Status do Veículo em que o caminhão não aparece no app (Indisponível, Baixado e os códigos antigos). */
+export const STATUS_VEICULO_FORA_DE_USO: string[] = [...VEHICLE_INACTIVE_STATUSES, 'INATIVO', 'VENDIDO'];
 
 export const MENSAGEM_SEM_VINCULO = 'Não existe caminhão vinculado ao seu cadastro. Entre em contato com o gestor da sua frota.';
 export const MENSAGEM_CLIENTE_SEM_CAMINHAO = 'Este cliente não tem caminhão em uso cadastrado.';

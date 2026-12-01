@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import { basePrisma } from '../lib/prisma';
 import { CATEGORIAS, itensPadrao, POLITICA_PADRAO, TipoChecklist } from './checklist.padrao';
+import { isVehicleInShop, normalizeVehicleStatus } from '../services/vehicleStatus.service';
 
 /**
  * Regras do checklist compartilhadas pelo app, pela oficina e (Fase 9) pelo portal.
@@ -150,7 +151,8 @@ export function situacaoVeiculo(v: VeiculoSituacao, agora = new Date(), politica
 
   let situacao: { codigo: string; descricao: string };
   if (v.ocorrencias.length > 0) situacao = { codigo: 'BLOQUEADO', descricao: 'Bloqueado: falha impeditiva' };
-  else if (v.status === 'EM_MANUTENCAO') situacao = { codigo: 'EM_MANUTENCAO', descricao: 'Em manutenção' };
+  // Status do Veículo na oficina (Em Manutenção, Aguardando Peça, Em Diagnóstico)
+  else if (isVehicleInShop(v.status)) situacao = { codigo: 'EM_MANUTENCAO', descricao: normalizeVehicleStatus(v.status) || 'Em Manutenção' };
   else if (aberta?.status === 'AGUARDANDO_AVALIACAO') situacao = { codigo: 'AGUARDANDO_AVALIACAO', descricao: 'Aguardando avaliação' };
   else if (aberta?.status === 'APROVADO' && validoAte! > agora) situacao = { codigo: 'LIBERADO', descricao: 'Liberado' };
   else situacao = { codigo: 'DISPONIVEL', descricao: 'Disponível' };

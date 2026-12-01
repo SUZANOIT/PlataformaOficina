@@ -1,4 +1,6 @@
 import { Request, Response } from 'express';
+import { computeWarranty } from '../services/warranty.service';
+import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, effectiveVehicleStatus, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
 import { prisma, basePrisma } from '../lib/prisma';
@@ -46,7 +48,13 @@ const createQuoteSchema = z.object({
   veiculoSubfrota: z.string().nullish(),
   veiculoHodometro: z.string().nullish(),
   veiculoTipo: z.string().nullish(),
+  // Plataforma de gestão; nulo = "Sem Plataforma" (não é uma plataforma gravada no banco)
   plataformaGestaoId: z.string().nullish(),
+  // Cliente e veículo do cadastro (com plataforma, o cliente é o vinculado a ela)
+  clientId: z.string().nullish(),
+  veiculoId: z.string().nullish(),
+  // Status do Veículo: gravado junto com o orçamento ao clicar em "Atualizar Orçamento"
+  statusVeiculo: z.string().nullish(),
   osExterna: z.string().max(100).nullish(),
   oficinaId: z.string().nullish(),
   notaFiscalDescricao: z.string().nullish(),
@@ -156,6 +164,65 @@ async function resolveClientForQuote(
   return created;
 }
 
+type QuoteInput = z.infer<typeof createQuoteSchema>;
+
+/**
+ * Cliente e veículo do orçamento a partir do cadastro (da oficina do usuário):
+ * - com plataforma que tem cliente vinculado, o cliente é sempre esse;
+ * - "Sem Plataforma" (ou plataforma sem cliente vinculado), o cliente escolhido é obrigatório;
+ * - o veículo é obrigatório (com ou sem plataforma) e precisa pertencer ao cliente; o Status do
+ *   Veículo do orçamento é o dele.
+ * Nome e CNPJ do cliente ficam como estão no cadastro; contato e endereço são atualizados com o
+ * formulário, como no fluxo anterior. O veículo não muda de dono nem de placa.
+ */
+async function resolveCadastro(data: QuoteInput, existing?: { plataformaGestaoId: string | null; clientId: string }) {
+  let clientId = data.clientId || null;
+  // Orçamento já gravado que mantém plataforma e cliente: preserva o vínculo antigo
+  const unchanged = !!existing && !!clientId
+    && (existing.plataformaGestaoId || null) === (data.plataformaGestaoId || null)
+    && existing.clientId === clientId;
+  if (data.plataformaGestaoId && !unchanged) {
+    const platform = await prisma.plataformaGestao.findFirst({
+      where: { id: data.plataformaGestaoId },
+      select: { id: true, clienteId: true },
+    });
+    if (!platform) return { error: 'Plataforma de gestão não encontrada.' } as const;
+    if (platform.clienteId) {
+      if (clientId && clientId !== platform.clienteId) {
+        return { error: 'O cliente informado não é o cliente vinculado à plataforma de gestão.' } as const;
+      }
+      clientId = platform.clienteId;
+    } else if (!clientId) {
+      return { error: 'Esta plataforma não tem cliente vinculado: selecione o cliente.' } as const;
+    }
+  }
+  if (!clientId) return { error: 'Selecione o cliente.' } as const;
+  if (!data.veiculoId) return { error: 'Selecione o veículo do cliente.' } as const;
+
+  const client = await prisma.client.findFirst({ where: { id: clientId } });
+  if (!client) return { error: 'Cliente não encontrado.' } as const;
+
+  const vehicle = data.veiculoId ? await prisma.vehicle.findFirst({ where: { id: data.veiculoId } }) : null;
+  if (data.veiculoId && (!vehicle || vehicle.clienteId !== client.id)) {
+    return { error: 'O veículo selecionado não pertence ao cliente informado.' } as const;
+  }
+
+  const { nome: _nome, cnpj: _cnpj, ...contato } = data.client;
+  const updatedClient = await prisma.client.update({ where: { id: client.id }, data: contato });
+
+  // Com plataforma e sem veículo: orçamento sem veículo vinculado
+  if (!vehicle) return { client: updatedClient, vehicle: null } as const;
+
+  const hodometro = data.veiculoHodometro ? (parseInt(data.veiculoHodometro.replace(/\D/g, '')) || 0) : 0;
+  if (hodometro > vehicle.kmAtual) {
+    await prisma.vehicle.update({ where: { id: vehicle.id }, data: { kmAtual: hodometro } });
+  }
+
+  // A OS guarda a placa do cadastro (não a digitada)
+  data.veiculoPlaca = vehicle.placa;
+  return { client: updatedClient, vehicle } as const;
+}
+
 export const QuoteController = {
   async list(req: Request, res: Response) {
     try {
@@ -166,11 +233,13 @@ export const QuoteController = {
           items: true,
           plataformaGestao: true,
           oficina: true,
-          mecanico: true
+          mecanico: true,
+          veiculo: QUOTE_VEHICLE_STATUS_SELECT,
         },
         orderBy: { createdAt: 'desc' }
       });
-      return res.json(quotes);
+      // Status do Veículo: o do cadastro do veículo (mesmo da Frota e do Portal do Cliente)
+      return res.json(quotes.map(q => ({ ...q, ...effectiveVehicleStatus(q), garantiaInfo: computeWarranty(q) })));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.list:', error.code, error.message);
@@ -350,62 +419,17 @@ export const QuoteController = {
         return res.status(400).json({ error: 'Quote must contain at least one item' });
       }
 
+      // Cliente (da plataforma ou escolhido) e veículo do cadastro: obrigatórios em todo orçamento novo
+      const resolved = await resolveCadastro(data);
+      if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+      const manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } | null } | null = resolved;
+
       // Prevenir duplicação de cliente: busca por CNPJ, E-mail ou Nome antes de criar
-      let client;
-
-      const normalizedCnpj = data.client.cnpj ? data.client.cnpj.trim().replace(/\D/g, '') : '';
-      const normalizedEmail = data.client.email ? data.client.email.trim().toLowerCase() : '';
-      const normalizedNome = data.client.nome.trim();
-
-      if (normalizedCnpj && normalizedCnpj.length === 14) {
-        client = await prisma.client.findFirst({
-          where: {
-            cnpj: {
-              contains: normalizedCnpj
-            }
-          }
-        });
-      }
-
-      if (!client && normalizedEmail) {
-        client = await prisma.client.findFirst({
-          where: {
-            email: {
-              equals: normalizedEmail,
-              mode: 'insensitive'
-            }
-          }
-        });
-      }
-
-      if (!client) {
-        client = await prisma.client.findFirst({
-          where: {
-            nome: {
-              equals: normalizedNome,
-              mode: 'insensitive'
-            }
-          }
-        });
-      }
-
-      if (client) {
-        // Atualiza os dados do cliente existente para mantê-lo atualizado
-        client = await prisma.client.update({
-          where: { id: client.id },
-          data: data.client,
-        });
-      } else {
-        // Cria um novo cliente apenas se realmente não existir na base
-        client = await prisma.client.create({
-          data: data.client,
-        });
-        ensureClientStorageFolderInBackground(client.id);
-      }
+      const client = manual ? manual.client : await resolveClientForQuote(data.client);
 
       // Resolve or create vehicle
-      let veiculoId: string | null = null;
-      if (data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
+      let veiculoId: string | null = manual ? manual.vehicle?.id ?? null : null;
+      if (!manual && data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
         const cleanPlate = data.veiculoPlaca.toUpperCase().replace(/[\s-]/g, "");
         const cleanChassi = data.veiculoChassi ? data.veiculoChassi.trim() : '';
 
@@ -459,7 +483,7 @@ export const QuoteController = {
               kmAtual: hodometro,
               clienteId: client.id,
               companyId: finalCompanyId,
-              status: 'ATIVO',
+              status: VEHICLE_DEFAULT_STATUS,
               observacoes: `Criado automaticamente via Novo Orçamento`
             }
           });
@@ -659,6 +683,7 @@ export const QuoteController = {
           plataformaGestao: true,
           oficina: true,
           mecanico: true,
+          veiculo: QUOTE_VEHICLE_STATUS_SELECT,
           history: {
             orderBy: { createdAt: 'desc' },
             take: 1
@@ -670,7 +695,7 @@ export const QuoteController = {
         return res.status(404).json({ error: 'Quote not found' });
       }
 
-      return res.json(quote);
+      return res.json({ ...quote, ...effectiveVehicleStatus(quote), garantiaInfo: computeWarranty(quote) });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.show:', error.code, error.message);
@@ -702,16 +727,18 @@ export const QuoteController = {
 
       const existingQuote = await prisma.quote.findUnique({
         where: { id },
-        include: { client: true, items: true }
+        include: { client: true, items: true, veiculo: QUOTE_VEHICLE_STATUS_SELECT }
       });
 
       if (!existingQuote) {
         return res.status(404).json({ error: 'Quote not found' });
       }
 
-      const role = (req as any).role;
+      // Administrador: permissão "Administrador" do usuário (roleAdmin) ou perfil ADMIN/ADMINISTRADOR
+      const role = String((req as any).role || '').toUpperCase();
+      const isAdmin = !!(req as any).roles?.admin || role === 'ADMIN' || role === 'ADMINISTRADOR';
       if (existingQuote.status === 'Pago') {
-        if (role !== 'ADMIN' && role !== 'ADMINISTRADOR') {
+        if (!isAdmin) {
           return res.status(403).json({ error: 'Somente o administrador pode editar ou alterar o status de um orçamento Pago.' });
         }
       }
@@ -733,11 +760,20 @@ export const QuoteController = {
         (company.nomeFantasia || '').toLowerCase().includes('curió')
       );
 
-      const client = await resolveClientForQuote(data.client, existingQuote.client);
+      // Cliente e veículo do cadastro. Só orçamentos antigos sem veículo vinculado podem continuar
+      // no fluxo anterior (dados digitados); quem já tem veículo não pode perdê-lo.
+      let manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } | null } | null = null;
+      if (data.clientId || data.veiculoId || existingQuote.veiculoId) {
+        const resolved = await resolveCadastro(data, existingQuote);
+        if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+        manual = resolved;
+      }
+
+      const client = manual ? manual.client : await resolveClientForQuote(data.client, existingQuote.client);
 
       // Resolve or create vehicle
-      let veiculoId: string | null = null;
-      if (data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
+      let veiculoId: string | null = manual ? manual.vehicle?.id ?? null : null;
+      if (!manual && data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
         const cleanPlate = data.veiculoPlaca.toUpperCase().replace(/[\s-]/g, "");
         const cleanChassi = data.veiculoChassi ? data.veiculoChassi.trim() : '';
 
@@ -791,7 +827,7 @@ export const QuoteController = {
               kmAtual: hodometro,
               clienteId: client.id,
               companyId: data.companyId,
-              status: 'ATIVO',
+              status: VEHICLE_DEFAULT_STATUS,
               observacoes: `Criado automaticamente via Edição de Orçamento`
             }
           });
@@ -810,6 +846,20 @@ export const QuoteController = {
         tipoPeca: item.tipoPeca,
         valorCompraFornecedor: item.valorCompraFornecedor,
       }));
+
+      // Status do Veículo alterado no formulário: grava junto com o orçamento, com histórico
+      if (data.statusVeiculo && !isVehicleStatus(data.statusVeiculo)) {
+        return res.status(400).json({ error: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
+      }
+      // Compara com o status efetivo (o do veículo, quando houver veículo vinculado)
+      const statusAtual = effectiveVehicleStatus(existingQuote).statusVeiculo;
+      const vehicleStatusChange = data.statusVeiculo && data.statusVeiculo !== statusAtual
+        ? await (async () => {
+            const uid = (req as any).userId as string | undefined;
+            const u = uid ? await basePrisma.user.findUnique({ where: { id: uid }, select: { name: true } }) : null;
+            return { status: data.statusVeiculo as string, anterior: statusAtual, userId: uid || null, userName: u?.name || (req as any).userName || 'Sistema', at: new Date() };
+          })()
+        : null;
 
       let quote = await prisma.$transaction(async (tx) => {
         const existingReceivablesCount = await tx.financialReceivable.count({ where: { quoteId: id } });
@@ -858,6 +908,11 @@ export const QuoteController = {
             total: data.total,
             valorEntrada: data.valorEntrada,
             status: resolveQuoteStatus({ status: data.status, condicaoPagamento: data.condicaoPagamento, valorEntrada: data.valorEntrada, isCurio: !!isCurio }),
+            ...(vehicleStatusChange ? {
+              statusVeiculo: vehicleStatusChange.status,
+              statusVeiculoAtualizadoEm: vehicleStatusChange.at,
+              statusVeiculoAtualizadoPor: vehicleStatusChange.userName,
+            } : {}),
             items: {
               deleteMany: {},
               create: quoteItems,
@@ -875,6 +930,34 @@ export const QuoteController = {
             mecanico: true
           }
         });
+
+        if (vehicleStatusChange) {
+          await tx.quoteHistory.create({
+            data: {
+              quoteId: id,
+              companyId: existingQuote.companyId,
+              userId: vehicleStatusChange.userId,
+              userName: vehicleStatusChange.userName,
+              action: VEHICLE_STATUS_HISTORY_ACTION,
+              description: 'STATUS DO VEÍCULO ALTERADO',
+              details: JSON.stringify({ de: vehicleStatusChange.anterior || 'Não informado', para: vehicleStatusChange.status }),
+              createdAt: vehicleStatusChange.at,
+            },
+          });
+          // O cadastro do veículo acompanha o status informado no orçamento
+          if (veiculoId && isVehicleStatus(vehicleStatusChange.status)) {
+            await applyVehicleStatus(tx, veiculoId, vehicleStatusChange.status, `orçamento #${existingQuote.numeroOrcamento} — ${vehicleStatusChange.userName}`, vehicleStatusChange.userName);
+          }
+        }
+        // Veículo vinculado agora a um orçamento que já tinha status: leva o status do orçamento para o
+        // veículo se for mais recente que o do veículo (a partir daqui vale o status do veículo)
+        else if (!existingQuote.veiculoId && veiculoId && isVehicleStatus(existingQuote.statusVeiculo)) {
+          const v = await tx.vehicle.findFirst({ where: { id: veiculoId }, select: { statusAtualizadoEm: true } });
+          const quoteAt = existingQuote.statusVeiculoAtualizadoEm;
+          if (v && (!v.statusAtualizadoEm || (quoteAt && quoteAt > v.statusAtualizadoEm))) {
+            await applyVehicleStatus(tx, veiculoId, existingQuote.statusVeiculo, `orçamento #${existingQuote.numeroOrcamento} — vínculo do veículo`, existingQuote.statusVeiculoAtualizadoPor);
+          }
+        }
 
         try {
           const userId = (req as any).userId || undefined;
@@ -1001,6 +1084,98 @@ export const QuoteController = {
         error: 'Internal server error',
         details: process.env.NODE_ENV !== 'production' && error instanceof Error ? error.message : undefined,
       });
+    }
+  },
+
+  /**
+   * Atualiza o Status do Veículo (lista em services/vehicleStatus.service.ts) e registra a
+   * movimentação no histórico. Não altera status do orçamento, aprovação nem financeiro.
+   */
+  async updateVehicleStatus(req: Request, res: Response) {
+    try {
+      const id = req.params.id as string;
+      const status = req.body?.status;
+      if (!isVehicleStatus(status)) {
+        return res.status(400).json({ error: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
+      }
+
+      const quote = await prisma.quote.findFirst({
+        where: { id },
+        select: { id: true, companyId: true, numeroOrcamento: true, veiculoId: true, statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true, veiculo: QUOTE_VEHICLE_STATUS_SELECT },
+      });
+      if (!quote) {
+        return res.status(404).json({ error: 'Orçamento não encontrado.' });
+      }
+      // Mesmo status (efetivo): nada muda e nenhum registro duplicado é criado
+      if (effectiveVehicleStatus(quote).statusVeiculo === status) {
+        return res.json(effectiveVehicleStatus(quote));
+      }
+
+      const userId = (req as any).userId as string | undefined;
+      const user = userId
+        ? await basePrisma.user.findUnique({ where: { id: userId }, select: { name: true } })
+        : null;
+      const userName = user?.name || (req as any).userName || 'Sistema';
+      const now = new Date();
+
+      const result = await prisma.$transaction(async (tx) => {
+        // Só grava se o status ainda for o lido acima (duas alterações simultâneas não duplicam)
+        const updated = await tx.quote.updateMany({
+          where: { id: quote.id, companyId: quote.companyId, statusVeiculo: quote.statusVeiculo },
+          data: { statusVeiculo: status, statusVeiculoAtualizadoEm: now, statusVeiculoAtualizadoPor: userName },
+        });
+        if (updated.count === 0) return null;
+        await tx.quoteHistory.create({
+          data: {
+            quoteId: quote.id,
+            companyId: quote.companyId,
+            userId: userId || null,
+            userName,
+            action: VEHICLE_STATUS_HISTORY_ACTION,
+            description: 'STATUS DO VEÍCULO ALTERADO',
+            details: JSON.stringify({ de: effectiveVehicleStatus(quote).statusVeiculo || 'Não informado', para: status }),
+            createdAt: now,
+          },
+        });
+        if (quote.veiculoId) {
+          await applyVehicleStatus(tx, quote.veiculoId, status, `orçamento #${quote.numeroOrcamento} — ${userName}`, userName);
+        }
+        return true;
+      });
+
+      if (!result) {
+        // Outro usuário alterou ao mesmo tempo: se já ficou no status pedido, devolve o atual
+        const current = await prisma.quote.findFirst({
+          where: { id: quote.id },
+          select: { statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true },
+        });
+        if (current?.statusVeiculo === status) return res.json(current);
+        return res.status(409).json({ error: 'O status do veículo foi alterado por outro usuário. Recarregue a página.' });
+      }
+      return res.json({ statusVeiculo: status, statusVeiculoAtualizadoEm: now, statusVeiculoAtualizadoPor: userName });
+    } catch (error) {
+      console.error('Error in quote.updateVehicleStatus:', error);
+      return res.status(500).json({ error: 'Erro ao atualizar o status do veículo.' });
+    }
+  },
+
+  /** Movimentações do Status do Veículo (mais recente primeiro). */
+  async getVehicleStatusHistory(req: Request, res: Response) {
+    try {
+      const id = req.params.id as string;
+      const quote = await prisma.quote.findFirst({ where: { id }, select: { id: true } });
+      if (!quote) {
+        return res.status(404).json({ error: 'Orçamento não encontrado.' });
+      }
+      const rows = await prisma.quoteHistory.findMany({
+        where: { quoteId: id, action: VEHICLE_STATUS_HISTORY_ACTION },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true, details: true, userName: true },
+      });
+      return res.json(toVehicleStatusHistory(rows, { incluirUsuario: true }));
+    } catch (error) {
+      console.error('Error in quote.getVehicleStatusHistory:', error);
+      return res.status(500).json({ error: 'Erro ao carregar o histórico do status do veículo.' });
     }
   },
 

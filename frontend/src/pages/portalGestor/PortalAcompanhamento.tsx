@@ -7,6 +7,8 @@ import { Card, EmptyState, Loadable, PageHeader, StatusBadge, Table, VehicleFilt
 import { QuoteDetailModal } from './QuoteDetailModal';
 import { canApproveOs, statusFilterOptions } from './osFilters';
 import { TablePagination } from '../../components/ui/TablePagination';
+import { WarrantyBadge } from '../../components/WarrantyInfo';
+import { VehicleStatusBadge } from '../../components/VehicleStatus';
 
 // ---------------- Ordens de Serviço (consulta unificada de orçamentos e OS) ----------------
 const SERVICO_OPTIONS = [
@@ -108,12 +110,23 @@ export function PortalOrdensServico() {
                       {os.osExterna && <span className="block text-xs text-muted-foreground">OS ext. {os.osExterna}</span>}
                       {os.plataforma && <span className="block text-xs text-muted-foreground">{os.plataforma}</span>}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">{os.veiculoPlaca || '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      {os.veiculoPlaca || '—'}
+                      {os.statusVeiculo && (
+                        <VehicleStatusBadge
+                          status={os.statusVeiculo}
+                          className="mt-1 flex w-fit"
+                        />
+                      )}
+                    </td>
                     {/* Tipos de item do orçamento da OS: "Peças", "Mão de Obra" ou ambos */}
                     <td className="whitespace-nowrap px-4 py-2.5">{os.servicos?.length ? os.servicos.join(', ') : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">{formatDate(os.createdAt)}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">{formatDate(os.updatedAt)}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">{formatCurrency(os.total)}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="block whitespace-nowrap tabular-nums">{formatCurrency(os.total)}</span>
+                      <WarrantyBadge garantia={os.garantiaInfo} className="mt-1" />
+                    </td>
                     <td className="px-4 py-2.5"><StatusBadge status={os.status} /></td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-3">
@@ -164,12 +177,28 @@ export function PortalOrdensServico() {
   );
 }
 
-// ---------------- Documentos ----------------
+// ---------------- Nota Fiscal ----------------
+const NF_SERVICO = ['NF_SERVICO'];
+const NF_PECA = ['NF_PECA'];
+/** Boletos ficam no menu Financeiro. */
+const FORA_DA_TELA = ['BOLETO'];
+
+interface PortalDoc {
+  id: string;
+  origem: 'OS' | 'FINANCEIRO';
+  nome: string;
+  tipo: string;
+  data: string;
+  referencia: string;
+  placa?: string | null;
+  downloadPath: string;
+}
+
 export function PortalDocumentos() {
-  const state = useLoad(() => portalGestorApi.documentos());
+  const state = useLoad(() => portalGestorApi.documentos() as Promise<PortalDoc[]>);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const baixar = async (doc: any) => {
+  const baixar = async (doc: PortalDoc) => {
     setBusy(doc.id);
     try {
       const { url } = await portalGestorApi.download(doc.downloadPath);
@@ -181,30 +210,104 @@ export function PortalDocumentos() {
     }
   };
 
+  const lista = (docs: PortalDoc[], vazio: string, comTipo = false) => docs.length === 0 ? <EmptyState message={vazio} /> : (
+    <Table head={['Arquivo', 'OS', 'Veículo', 'Data', '']}>
+      {docs.map(d => (
+        <tr key={`${d.origem}-${d.id}`}>
+          <td className="px-4 py-2.5 font-medium break-all">
+            {d.nome}
+            {comTipo && <span className="block text-xs text-muted-foreground">{d.tipo}</span>}
+          </td>
+          <td className="px-4 py-2.5 whitespace-nowrap">{d.referencia}</td>
+          <td className="px-4 py-2.5">{d.placa || '—'}</td>
+          <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(d.data)}</td>
+          <td className="px-4 py-2.5 text-right">{botaoBaixar(d)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+
+  const botaoBaixar = (d: PortalDoc) => (
+    <button type="button" disabled={busy === d.id} onClick={() => baixar(d)} className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-link hover:underline disabled:opacity-50">
+      <Download size={14} /> {busy === d.id ? 'Abrindo…' : 'Baixar'}
+    </button>
+  );
+
+  /** Notas de um tipo dentro da célula da OS (pode haver mais de uma). */
+  const celulaNotas = (notas: PortalDoc[]) => notas.length === 0
+    ? <span className="text-muted-foreground">—</span>
+    : (
+      <ul className="space-y-1.5">
+        {notas.map(n => (
+          <li key={n.id} className="flex items-center justify-between gap-3">
+            <span className="min-w-0">
+              <span className="block truncate font-medium" title={n.nome}>{n.nome}</span>
+              <span className="block text-xs text-muted-foreground">{formatDate(n.data)}</span>
+            </span>
+            {botaoBaixar(n)}
+          </li>
+        ))}
+      </ul>
+    );
+
   return (
     <>
-      <PageHeader title="Documentos" description="Notas fiscais, comprovantes e boletos disponibilizados pela oficina para a sua empresa." />
-      <Card>
-        <Loadable state={state}>
-          {(docs: any[]) => docs.length === 0 ? <EmptyState message="Nenhum documento disponível." /> : (
-            <Table head={['Documento', 'Referência', 'Veículo', 'Data', '']}>
-              {docs.map(d => (
-                <tr key={`${d.origem}-${d.id}`}>
-                  <td className="px-4 py-2.5 font-medium">{d.nome}<span className="block text-xs text-muted-foreground">{d.tipo}</span></td>
-                  <td className="px-4 py-2.5">{d.referencia}</td>
-                  <td className="px-4 py-2.5">{d.placa || '—'}</td>
-                  <td className="px-4 py-2.5">{formatDate(d.data)}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <button type="button" disabled={busy === d.id} onClick={() => baixar(d)} className="inline-flex items-center gap-1.5 text-sm font-medium text-link hover:underline disabled:opacity-50">
-                      <Download size={14} /> {busy === d.id ? 'Abrindo…' : 'Baixar'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          )}
-        </Loadable>
-      </Card>
+      <PageHeader title="Nota Fiscal" description="Notas fiscais de serviço e de peça de cada ordem de serviço da sua empresa." />
+      <Loadable state={state}>
+        {(docs) => {
+          const servico = docs.filter(d => d.origem === 'OS' && NF_SERVICO.includes(d.tipo));
+          const peca = docs.filter(d => d.origem === 'OS' && NF_PECA.includes(d.tipo));
+          const outros = docs.filter(d => !servico.includes(d) && !peca.includes(d) && !FORA_DA_TELA.includes(d.tipo));
+
+          // Uma linha por OS: nota de serviço e nota de peça lado a lado (mais recente primeiro)
+          const porOs = new Map<string, { referencia: string; placa?: string | null; ultima: number; servico: PortalDoc[]; peca: PortalDoc[] }>();
+          [...servico, ...peca].forEach(d => {
+            const linha = porOs.get(d.referencia) || { referencia: d.referencia, placa: d.placa, ultima: 0, servico: [], peca: [] };
+            (NF_SERVICO.includes(d.tipo) ? linha.servico : linha.peca).push(d);
+            linha.placa = linha.placa || d.placa;
+            linha.ultima = Math.max(linha.ultima, new Date(d.data).getTime());
+            porOs.set(d.referencia, linha);
+          });
+          const linhas = [...porOs.values()].sort((a, b) => b.ultima - a.ultima);
+
+          return (
+            <div className="space-y-6">
+              <Card>
+                {linhas.length === 0 ? <EmptyState message="Nenhuma nota fiscal disponível." /> : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] table-fixed text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+                          <th scope="col" className="w-28 px-4 py-2.5">OS</th>
+                          <th scope="col" className="w-28 px-4 py-2.5">Veículo</th>
+                          <th scope="col" className="px-4 py-2.5">Nota Fiscal de Serviço <span className="font-normal">({servico.length})</span></th>
+                          <th scope="col" className="px-4 py-2.5">Nota Fiscal de Peça <span className="font-normal">({peca.length})</span></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {linhas.map(l => (
+                          <tr key={l.referencia} className="align-top">
+                            <td className="px-4 py-3 font-medium whitespace-nowrap">{l.referencia}</td>
+                            <td className="px-4 py-3">{l.placa || '—'}</td>
+                            <td className="px-4 py-3">{celulaNotas(l.servico)}</td>
+                            <td className="px-4 py-3">{celulaNotas(l.peca)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+              {outros.length > 0 && (
+                <section aria-labelledby="nf-outros" className="space-y-2">
+                  <h2 id="nf-outros" className="text-base font-semibold text-foreground">Outros documentos <span className="text-sm font-normal text-muted-foreground">({outros.length})</span></h2>
+                  <Card>{lista(outros, 'Nenhum documento.', true)}</Card>
+                </section>
+              )}
+            </div>
+          );
+        }}
+      </Loadable>
     </>
   );
 }

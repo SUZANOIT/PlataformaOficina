@@ -91,8 +91,8 @@ async function main() {
   });
   const v1 = await mkV(clientX.id, 'B1', { prefixo: '101' });
   const v2 = await mkV(clientX.id, 'A2', { frota: 'Frota Sul' });
-  const v3 = await mkV(clientX.id, 'C3', { status: 'EM_MANUTENCAO' });
-  const vVendido = await mkV(clientX.id, 'D4', { status: 'VENDIDO' });
+  const v3 = await mkV(clientX.id, 'C3', { status: 'Aguardando Peça' });
+  const vVendido = await mkV(clientX.id, 'D4', { status: 'Baixado' });
   const vY = await mkV(clientY.id, 'Y1');
 
   const cpfA = gerarCpf();
