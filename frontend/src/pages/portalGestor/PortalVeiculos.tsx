@@ -6,7 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { VehicleCockpitTabs, type VehicleCockpitTab } from '../../components/fleet/VehicleCockpitTabs';
 import { Card, EmptyState, Loadable, PageHeader, Table, btnPrimary, btnSecondary, formatDate, inputClass, useLoad } from './ui';
 import { VehicleStatusBadge } from '../../components/VehicleStatus';
-import { VEHICLE_STATUS_OPTIONS, normalizeVehicleStatus } from '../../utils/vehicleStatus';
+import { VEHICLE_STATUS_OPTIONS, formatDateTime, normalizeVehicleStatus } from '../../utils/vehicleStatus';
 import { toast } from 'sonner';
 
 /** Status do Veículo (cadastro do veículo; a oficina e o cliente podem alterar). */
@@ -15,7 +15,7 @@ const statusDe = (v: { status?: string | null }) => normalizeVehicleStatus(v.sta
 const STATUS_FILTROS = [{ value: 'all', label: 'Todos' }, ...VEHICLE_STATUS_OPTIONS.map(s => ({ value: s as string, label: s as string }))];
 
 /** Cliente altera o status do veículo da sua empresa (fica registrado nos eventos do veículo). */
-function StatusEditor({ vehicleId, status, onSaved }: { vehicleId: string; status: string | null; onSaved: () => void }) {
+function StatusEditor({ vehicleId, status, atualizadoEm, onSaved }: { vehicleId: string; status: string | null; atualizadoEm?: string | null; onSaved: () => void }) {
   const [valor, setValor] = useState(status || '');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -47,6 +47,9 @@ function StatusEditor({ vehicleId, status, onSaved }: { vehicleId: string; statu
           {salvando ? 'Salvando...' : 'Salvar status'}
         </button>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {atualizadoEm ? `Atualizado em ${formatDateTime(atualizadoEm)}` : 'Mesmo status exibido nas Ordens de Serviço deste veículo.'}
+      </p>
       {erro && <p className="mt-2 text-sm text-rose-600" role="alert">{erro}</p>}
     </Card>
   );
@@ -226,6 +229,7 @@ export function PortalVeiculoDetalhe() {
                 key={`${details.infoCadastral.id}-${details.infoCadastral.status}`}
                 vehicleId={details.infoCadastral.id}
                 status={statusDe(details.infoCadastral)}
+                atualizadoEm={details.infoCadastral.statusAtualizadoEm}
                 onSaved={state.reload}
               />
               <Card className="overflow-hidden">
