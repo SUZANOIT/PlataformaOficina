@@ -65,7 +65,7 @@ npx expo run:android   # build de desenvolvimento no emulador/aparelho conectado
 cd mobile
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=$HOME/Library/Android/sdk
-npm run apk:homolog    # ou apk:local
+npm run apk:homolog    # ou apk:local / apk:production
 ```
 
 O APK fica em `mobile/android/app/build/outputs/apk/release/app-release.apk`. Para instalar num aparelho com depuração USB ligada:
@@ -74,7 +74,7 @@ O APK fica em `mobile/android/app/build/outputs/apk/release/app-release.apk`. Pa
 adb install -r android/app/build/outputs/apk/release/app-release.apk
 ```
 
-> O APK de homologação é assinado com a chave de **debug** do Android: serve para testes, não para a Google Play.
+> Os APKs (inclusive o de produção, `apk:production`) são assinados com a chave de **debug** do Android: servem para instalar direto no aparelho, não para a Google Play. Para a loja, use o AAB abaixo, assinado com a chave de upload.
 
 ## Publicação futura na Google Play
 

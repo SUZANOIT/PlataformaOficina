@@ -36,7 +36,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "apk:local": "export APP_ENV=local && expo prebuild -p android --clean && cd android && ./gradlew assembleRelease",
-    "apk:homolog": "export APP_ENV=homolog && expo prebuild -p android --clean && cd android && ./gradlew assembleRelease"
+    "apk:homolog": "export APP_ENV=homolog && expo prebuild -p android --clean && cd android && ./gradlew assembleRelease",
+    "apk:production": "export APP_ENV=production && expo prebuild -p android --clean && cd android && ./gradlew assembleRelease"
   },
   "private": true,
   "jest": {
