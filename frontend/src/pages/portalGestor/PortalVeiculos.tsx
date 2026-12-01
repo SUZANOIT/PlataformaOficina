@@ -8,7 +8,7 @@ import { Card, EmptyState, Loadable, PageHeader, StatusBadge, Table, btnSecondar
 import { VehicleStatusBadge } from '../../components/VehicleStatus';
 import { formatDateTime } from '../../utils/vehicleStatus';
 
-/** Status do Veículo informado pela oficina na OS mais recente (Diagnóstico, Manutenção, Aguardando Peça, Pronto). */
+/** Status do Veículo informado pela oficina na OS mais recente (lista em utils/vehicleStatus.ts). */
 function Atendimento({ a, compact = false }: { a?: { status: string; atualizadoEm: string | null; quoteId: string; numeroOrcamento: number } | null; compact?: boolean }) {
   if (!a) return <span className="text-sm text-muted-foreground">—</span>;
   return (
