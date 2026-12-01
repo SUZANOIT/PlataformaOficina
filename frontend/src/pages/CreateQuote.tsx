@@ -330,15 +330,17 @@ export function CreateQuote() {
     // Com plataforma o veículo não é escolhido no orçamento
     setSelectedVehicleId('');
     fillVehicleFields(null);
-    if (p.clienteId && p.clienteId !== selectedClientId) {
-      selectClient(p.clienteId);
-    } else if (!p.clienteId && selectedPlatform?.clienteId && selectedPlatform.clienteId === selectedClientId) {
-      // O cliente veio da plataforma anterior: escolher de novo
+    // Trocar a plataforma refaz o cliente: o vinculado à plataforma, ou nenhum (escolher de novo)
+    if (p.clienteId) {
+      if (p.clienteId !== selectedClientId) selectClient(p.clienteId);
+    } else if (selectedClientId) {
       selectClient('');
     }
   };
 
   const enterSemPlataforma = () => {
+    // Vindo de uma plataforma: o cliente é escolhido de novo
+    if (!semPlataforma && selectedClientId) selectClient('');
     setSemPlataforma(true);
     setSelectedPlatform(null);
     setSearchPlatformTerm('Sem Plataforma');
@@ -347,8 +349,8 @@ export function CreateQuote() {
   };
 
   const clearPlatformChoice = () => {
-    // Cliente que veio da plataforma removida: limpa
-    if (selectedPlatform?.clienteId && selectedPlatform.clienteId === selectedClientId) selectClient('');
+    // Sem plataforma escolhida, não há cliente
+    if (selectedClientId) selectClient('');
     setSemPlataforma(false);
     setSelectedPlatform(null);
     setValue('plataformaGestaoId', '');
