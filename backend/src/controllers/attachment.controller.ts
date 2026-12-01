@@ -125,8 +125,8 @@ export const AttachmentController = {
       const { tipo, valor, comentario } = req.body;
       const isBoleto = tipo === 'BOLETO';
       const vencimento = isBoleto ? parseDueDate(req.body.vencimento) : null;
-      // Boleto entra em Contas a Receber, salvo se a oficina desmarcar a opção
-      const lancarReceber = isBoleto && String(req.body.lancarReceber ?? 'true') !== 'false';
+      // O lançamento do boleto em Contas a Receber foi retirado da tela: só acontece se pedido explicitamente
+      const lancarReceber = isBoleto && String(req.body.lancarReceber ?? 'false') === 'true';
       const parcelas = isBoleto ? Number(req.body.parcelas ?? 1) : 1;
       const file = req.file;
       // Boleto não tem valor informado: o valor vem do saldo da OS dividido nas parcelas
@@ -159,7 +159,7 @@ export const AttachmentController = {
       let valorBoleto: number | null = null;
       if (isBoleto) {
         if (!vencimento) {
-          return res.status(400).json({ error: 'Informe a data do 1º vencimento do boleto.' });
+          return res.status(400).json({ error: 'Informe a data de vencimento do boleto.' });
         }
         if (!Number.isInteger(parcelas) || parcelas < 1 || parcelas > MAX_BOLETO_PARCELAS) {
           return res.status(400).json({ error: `Informe de 1 a ${MAX_BOLETO_PARCELAS} parcelas.` });
