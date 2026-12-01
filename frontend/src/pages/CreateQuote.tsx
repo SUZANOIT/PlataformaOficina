@@ -905,6 +905,7 @@ ${bankingText}`;
       if (isEditing && id) {
         savedData = await quoteService.updateQuote(id, payload);
         reset(buildFormDataFromQuote(savedData));
+        setOriginalVeiculoId(savedData.veiculoId || null);
         // Status pode ter mudado para "Pago": recarrega a garantia calculada pelo backend
         quoteService.getQuote(id).then(d => {
           setGarantiaInfo(d.garantiaInfo || null);
@@ -1651,6 +1652,12 @@ ${bankingText}`;
             onChange={setPendingStatusVeiculo}
             readOnly={isViewing}
             onOpenHistory={() => setIsHistoryModalOpen(true)}
+            // Sem veículo vinculado: permite vincular um veículo do cliente (o status passa a ser o dele)
+            vinculo={!originalVeiculoId ? {
+              vehicles: clientVehicles,
+              selectedId: selectedVehicleId,
+              onSelect: (vid: string) => selectVehicle(vid),
+            } : null}
             veiculo={[watch('veiculoPlaca'), [watch('veiculoMarca'), watch('veiculoModelo')].filter(Boolean).join(' ')].filter(Boolean).join(' — ')}
           />
         )}

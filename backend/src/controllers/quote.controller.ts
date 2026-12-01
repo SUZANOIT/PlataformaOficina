@@ -949,6 +949,15 @@ export const QuoteController = {
             await applyVehicleStatus(tx, veiculoId, vehicleStatusChange.status, `orçamento #${existingQuote.numeroOrcamento} — ${vehicleStatusChange.userName}`, vehicleStatusChange.userName);
           }
         }
+        // Veículo vinculado agora a um orçamento que já tinha status: leva o status do orçamento para o
+        // veículo se for mais recente que o do veículo (a partir daqui vale o status do veículo)
+        else if (!existingQuote.veiculoId && veiculoId && isVehicleStatus(existingQuote.statusVeiculo)) {
+          const v = await tx.vehicle.findFirst({ where: { id: veiculoId }, select: { statusAtualizadoEm: true } });
+          const quoteAt = existingQuote.statusVeiculoAtualizadoEm;
+          if (v && (!v.statusAtualizadoEm || (quoteAt && quoteAt > v.statusAtualizadoEm))) {
+            await applyVehicleStatus(tx, veiculoId, existingQuote.statusVeiculo, `orçamento #${existingQuote.numeroOrcamento} — vínculo do veículo`, existingQuote.statusVeiculoAtualizadoPor);
+          }
+        }
 
         try {
           const userId = (req as any).userId || undefined;
