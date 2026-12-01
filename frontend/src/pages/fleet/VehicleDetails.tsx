@@ -3,6 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Plus, Activity, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import { ModalFooterActions } from '../../components/ui/ModalFooterActions';
+import { VehicleStatusBadge } from '../../components/VehicleStatus';
+import { normalizeVehicleStatus } from '../../utils/vehicleStatus';
 
 export default function VehicleDetails() {
   const { id } = useParams<{ id: string }>();
@@ -138,12 +140,7 @@ export default function VehicleDetails() {
           <div>
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold text-gray-800 dark:text-white uppercase tracking-wider">{vehicle.placa}</h1>
-              <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                vehicle.status === 'ATIVO' ? 'bg-green-500 text-white' :
-                vehicle.status === 'EM_MANUTENCAO' ? 'bg-amber-500 text-white' : 'bg-gray-500 text-white'
-              }`}>
-                {vehicle.status}
-              </span>
+              <VehicleStatusBadge status={normalizeVehicleStatus(vehicle.status)} className="text-xs px-2.5 py-0.5" />
             </div>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">{vehicle.marca} {vehicle.modelo} ({vehicle.anoModelo}) • Proprietário: {vehicle.client?.nome || '—'}</p>
           </div>

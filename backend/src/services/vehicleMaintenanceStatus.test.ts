@@ -7,7 +7,7 @@ import { parsePeriodDays, summarizeMaintenance, type MaintVehicle } from './vehi
 
 const now = new Date('2026-11-23T12:00:00Z');
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86400000);
-const v = (id: string, status = 'ATIVO', clienteId = 'c1'): MaintVehicle => ({
+const v = (id: string, status = 'Disponível', clienteId = 'c1'): MaintVehicle => ({
   id, placa: id.toUpperCase(), marca: 'VW', modelo: 'Delivery', kmAtual: 1000, status,
   createdAt: daysAgo(800), clienteId, clienteNome: clienteId === 'c1' ? 'Cliente 1' : 'Cliente 2',
 });
@@ -15,7 +15,8 @@ const v = (id: string, status = 'ATIVO', clienteId = 'c1'): MaintVehicle => ({
 const results: [string, boolean, string?][] = [];
 const test = (n: string, fn: () => void) => { try { fn(); results.push([n, true]); } catch (e: any) { results.push([n, false, e.message]); } };
 
-const vehicles = [v('a'), v('b'), v('c'), v('d', 'EM_MANUTENCAO'), v('e', 'INATIVO'), v('f', 'VENDIDO'), v('g', 'ATIVO', 'c2'), v('h')];
+// d: na oficina; e/f: fora de uso (f com código antigo, ainda aceito); g: código antigo ATIVO
+const vehicles = [v('a'), v('b'), v('c'), v('d', 'Aguardando Peça'), v('e', 'Indisponível'), v('f', 'VENDIDO'), v('g', 'ATIVO', 'c2'), v('h')];
 const last = new Map<string, Date>([
   ['a', daysAgo(10)],   // em dia
   ['b', daysAgo(120)],  // sem manutenção (> 90)

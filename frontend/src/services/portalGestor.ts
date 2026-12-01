@@ -13,6 +13,7 @@ export const portalGestorApi = {
 
   veiculos: (params?: { status?: string; search?: string }) => get<any[]>('/veiculos', params),
   veiculo: (id: string) => get(`/veiculos/${id}`),
+  atualizarStatusVeiculo: async (id: string, status: string) => (await api.put(`/portal-gestor/veiculos/${id}/status`, { status })).data,
 
   orcamento: (id: string) => get(`/orcamentos/${id}`),
   aprovar: async (id: string) => (await api.post(`/portal-gestor/orcamentos/${id}/aprovar`)).data,

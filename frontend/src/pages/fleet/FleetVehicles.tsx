@@ -21,23 +21,12 @@ import {
   type FleetStatusCounts,
   type FleetVehicleSortKey,
 } from './fleetVehicles.ui';
+import { VehicleStatusBadge } from '../../components/VehicleStatus';
+import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUS_OPTIONS, normalizeVehicleStatus } from '../../utils/vehicleStatus';
 
 function StatusBadge({ status }: { status?: string | null }) {
-  const tone = status === 'ATIVO'
-    ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
-    : status === 'EM_MANUTENCAO'
-      ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200'
-      : status === 'INATIVO'
-        ? 'bg-rose-500/10 text-rose-800 dark:text-rose-200'
-        : status === 'VENDIDO'
-          ? 'bg-slate-500/10 text-slate-700 dark:text-slate-200'
-          : 'bg-muted text-muted-foreground';
-
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>
-      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-      {fleetStatusLabel(status)}
-    </span>
+    <VehicleStatusBadge status={normalizeVehicleStatus(status)} className="text-xs font-medium" />
   );
 }
 
@@ -106,7 +95,7 @@ export default function FleetVehicles() {
     subfrota: '',
     prefixo: '',
     kmAtual: 0,
-    status: 'ATIVO',
+    status: VEHICLE_DEFAULT_STATUS as string,
     clienteId: '',
     observacoes: ''
   });
@@ -309,7 +298,7 @@ export default function FleetVehicles() {
       subfrota: '',
       prefixo: '',
       kmAtual: 0,
-      status: 'ATIVO',
+      status: VEHICLE_DEFAULT_STATUS,
       clienteId: clients[0]?.id || '',
       observacoes: ''
     });
@@ -336,7 +325,7 @@ export default function FleetVehicles() {
       subfrota: vehicle.subfrota || '',
       prefixo: vehicle.prefixo || '',
       kmAtual: vehicle.kmAtual || 0,
-      status: vehicle.status || 'ATIVO',
+      status: normalizeVehicleStatus(vehicle.status) || VEHICLE_DEFAULT_STATUS,
       clienteId: vehicle.clienteId || vehicle.cliente?.id || '',
       observacoes: vehicle.observacoes || ''
     });
@@ -826,11 +815,11 @@ export default function FleetVehicles() {
             <div className="md:col-span-4">
               <label htmlFor="fleet-status" className="mb-1.5 block text-xs font-medium text-muted-foreground">Status operacional</label>
               <select id="fleet-status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className={fieldClass}>
-                <option value="ATIVO">Ativos</option>
+                <option value="ATIVO">Em uso (exceto fora de uso)</option>
                 <option value="all">Todos os status</option>
-                <option value="EM_MANUTENCAO">Em manutenção</option>
-                <option value="INATIVO">Inativos</option>
-                <option value="VENDIDO">Vendidos</option>
+                <option value="NA_OFICINA">Na oficina</option>
+                <option value="INATIVOS">Fora de uso</option>
+                {VEHICLE_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
             <div className="flex items-end gap-2 md:col-span-3">
@@ -1303,17 +1292,14 @@ export default function FleetVehicles() {
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-sm font-semibold text-gray-600 dark:text-gray-400">Status Operacional *</label>
+                      <label className="text-sm font-semibold text-gray-600 dark:text-gray-400">Status do Veículo *</label>
                       <select
                         required
                         value={form.status}
                         onChange={(e) => setForm({ ...form, status: e.target.value })}
                         className="w-full bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-white border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-primary"
                       >
-                        <option value="ATIVO">Ativo</option>
-                        <option value="EM_MANUTENCAO">Em Manutenção</option>
-                        <option value="INATIVO">Inativo</option>
-                        <option value="VENDIDO">Vendido</option>
+                        {VEHICLE_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
                       </select>
                     </div>
                   </div>

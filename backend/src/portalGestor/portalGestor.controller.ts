@@ -12,7 +12,7 @@ import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_
 import { S3Service } from '../services/s3.service';
 import { summarizeBoleto } from './portalGestor.boletos';
 import { computeWarranty } from '../services/warranty.service';
-import { VEHICLE_STATUS_HISTORY_ACTION, toVehicleStatusHistory } from '../services/vehicleStatus.service';
+import { VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, isVehicleInShop, isVehicleInactive, isVehicleStatus, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { onClienteDecidiuOrcamento } from '../manutencao/manutencao.service';
 import {
   clientHistoryWhere, findScopedQuote, findScopedVehicle, getClientVehicleIds, getPortalScope,
@@ -259,9 +259,9 @@ export const PortalGestorController = {
       return res.json({
         veiculos: {
           total: vehicles.length,
-          ativos: vehicles.filter(v => v.status === 'ATIVO').length,
-          emManutencao: vehicles.filter(v => v.status === 'EM_MANUTENCAO').length,
-          inativos: vehicles.filter(v => v.status === 'INATIVO' || v.status === 'VENDIDO').length,
+          ativos: vehicles.filter(v => !isVehicleInactive(v.status)).length,
+          emManutencao: vehicles.filter(v => isVehicleInShop(v.status)).length,
+          inativos: vehicles.filter(v => isVehicleInactive(v.status)).length,
         },
         orcamentosPendentes: { quantidade: pendentes.length, valor: pendentes.reduce((s, q) => s + q.total, 0) },
         ordensEmAndamento: osAbertas.length,
@@ -385,6 +385,24 @@ export const PortalGestorController = {
       }));
     } catch (error) {
       return handlePortalError(res, error, 'listVehicles');
+    }
+  },
+
+  /** Cliente altera o Status do Veículo de um veículo da sua empresa (registrado nos eventos do veículo). */
+  async updateVehicleStatus(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const status = req.body?.status;
+      if (!isVehicleStatus(status)) {
+        return res.status(400).json({ error: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
+      }
+      const vehicle = await findScopedVehicle(scope, req.params.id as string);
+      if (!vehicle) return res.status(404).json({ error: 'Veículo não encontrado' });
+      const user = await basePrisma.user.findUnique({ where: { id: scope.userId }, select: { name: true } });
+      await basePrisma.$transaction(tx => applyVehicleStatus(tx, vehicle.id, status, `Portal do Cliente — ${user?.name || 'cliente'}`));
+      return res.json({ id: vehicle.id, status });
+    } catch (error) {
+      return handlePortalError(res, error, 'updateVehicleStatus');
     }
   },
 
