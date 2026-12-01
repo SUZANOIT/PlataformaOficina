@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { computeWarranty } from '../services/warranty.service';
+import { VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, isVehicleStatus, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
 import { prisma, basePrisma } from '../lib/prisma';
@@ -1002,6 +1003,99 @@ export const QuoteController = {
         error: 'Internal server error',
         details: process.env.NODE_ENV !== 'production' && error instanceof Error ? error.message : undefined,
       });
+    }
+  },
+
+  /**
+   * Atualiza o Status do Veículo (Diagnóstico, Manutenção, Aguardando Peça, Pronto) e registra a
+   * movimentação no histórico. Não altera status do orçamento, aprovação nem financeiro.
+   */
+  async updateVehicleStatus(req: Request, res: Response) {
+    try {
+      const id = req.params.id as string;
+      const status = req.body?.status;
+      if (!isVehicleStatus(status)) {
+        return res.status(400).json({ error: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
+      }
+
+      const quote = await prisma.quote.findFirst({
+        where: { id },
+        select: { id: true, companyId: true, statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true },
+      });
+      if (!quote) {
+        return res.status(404).json({ error: 'Orçamento não encontrado.' });
+      }
+      // Mesmo status: nada muda e nenhum registro duplicado é criado
+      if (quote.statusVeiculo === status) {
+        return res.json({
+          statusVeiculo: quote.statusVeiculo,
+          statusVeiculoAtualizadoEm: quote.statusVeiculoAtualizadoEm,
+          statusVeiculoAtualizadoPor: quote.statusVeiculoAtualizadoPor,
+        });
+      }
+
+      const userId = (req as any).userId as string | undefined;
+      const user = userId
+        ? await basePrisma.user.findUnique({ where: { id: userId }, select: { name: true } })
+        : null;
+      const userName = user?.name || (req as any).userName || 'Sistema';
+      const now = new Date();
+
+      const result = await prisma.$transaction(async (tx) => {
+        // Só grava se o status ainda for o lido acima (duas alterações simultâneas não duplicam)
+        const updated = await tx.quote.updateMany({
+          where: { id: quote.id, companyId: quote.companyId, statusVeiculo: quote.statusVeiculo },
+          data: { statusVeiculo: status, statusVeiculoAtualizadoEm: now, statusVeiculoAtualizadoPor: userName },
+        });
+        if (updated.count === 0) return null;
+        await tx.quoteHistory.create({
+          data: {
+            quoteId: quote.id,
+            companyId: quote.companyId,
+            userId: userId || null,
+            userName,
+            action: VEHICLE_STATUS_HISTORY_ACTION,
+            description: 'STATUS DO VEÍCULO ALTERADO',
+            details: JSON.stringify({ de: quote.statusVeiculo || 'Não informado', para: status }),
+            createdAt: now,
+          },
+        });
+        return true;
+      });
+
+      if (!result) {
+        // Outro usuário alterou ao mesmo tempo: se já ficou no status pedido, devolve o atual
+        const current = await prisma.quote.findFirst({
+          where: { id: quote.id },
+          select: { statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true },
+        });
+        if (current?.statusVeiculo === status) return res.json(current);
+        return res.status(409).json({ error: 'O status do veículo foi alterado por outro usuário. Recarregue a página.' });
+      }
+      return res.json({ statusVeiculo: status, statusVeiculoAtualizadoEm: now, statusVeiculoAtualizadoPor: userName });
+    } catch (error) {
+      console.error('Error in quote.updateVehicleStatus:', error);
+      return res.status(500).json({ error: 'Erro ao atualizar o status do veículo.' });
+    }
+  },
+
+  /** Movimentações do Status do Veículo (mais recente primeiro). */
+  async getVehicleStatusHistory(req: Request, res: Response) {
+    try {
+      const id = req.params.id as string;
+      const quote = await prisma.quote.findFirst({ where: { id }, select: { id: true } });
+      if (!quote) {
+        return res.status(404).json({ error: 'Orçamento não encontrado.' });
+      }
+      const rows = await prisma.quoteHistory.findMany({
+        where: { quoteId: id, action: VEHICLE_STATUS_HISTORY_ACTION },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true, details: true, userName: true },
+      });
+      return res.json(toVehicleStatusHistory(rows, { incluirUsuario: true }));
+    } catch (error) {
+      console.error('Error in quote.getVehicleStatusHistory:', error);
+      return res.status(500).json({ error: 'Erro ao carregar o histórico do status do veículo.' });
     }
   },
 
