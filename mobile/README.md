@@ -81,5 +81,5 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 1. Criar a conta Google Play Console da Suzano IT e o app `br.com.suzanoit.motorista`.
 2. Gerar a **chave de upload** (keystore) e guardá-la fora do repositório. Os arquivos `*.jks` estão no `.gitignore`. Outra opção é deixar a assinatura com o EAS (`npx eas-cli@latest credentials`).
 3. Antes de cada envio, incrementar `VERSION` e `VERSION_CODE` em `app.config.ts`.
-4. Gerar o pacote AAB de produção: `APP_ENV=production npx expo prebuild -p android --clean && cd android && ./gradlew bundleRelease`. Outra opção é `npx eas-cli@latest build -p android --profile production`.
+4. Gerar o pacote AAB de produção: `export APP_ENV=production && npx expo prebuild -p android --clean && cd android && ./gradlew bundleRelease` (o `APP_ENV` precisa valer também para o Gradle, que empacota a configuração do app). Outra opção é `npx eas-cli@latest build -p android --profile production`.
 5. Preencher a ficha da loja: descrição, capturas de tela, política de privacidade (LGPD) e classificação do conteúdo.
