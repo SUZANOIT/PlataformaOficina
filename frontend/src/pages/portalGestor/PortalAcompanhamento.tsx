@@ -8,6 +8,7 @@ import { QuoteDetailModal } from './QuoteDetailModal';
 import { canApproveOs, statusFilterOptions } from './osFilters';
 import { TablePagination } from '../../components/ui/TablePagination';
 import { WarrantyBadge } from '../../components/WarrantyInfo';
+import { VehicleStatusBadge } from '../../components/VehicleStatus';
 
 // ---------------- Ordens de Serviço (consulta unificada de orçamentos e OS) ----------------
 const SERVICO_OPTIONS = [
@@ -109,7 +110,15 @@ export function PortalOrdensServico() {
                       {os.osExterna && <span className="block text-xs text-muted-foreground">OS ext. {os.osExterna}</span>}
                       {os.plataforma && <span className="block text-xs text-muted-foreground">{os.plataforma}</span>}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">{os.veiculoPlaca || '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      {os.veiculoPlaca || '—'}
+                      {os.statusVeiculo && (
+                        <VehicleStatusBadge
+                          status={os.statusVeiculo}
+                          className="mt-1 flex w-fit"
+                        />
+                      )}
+                    </td>
                     {/* Tipos de item do orçamento da OS: "Peças", "Mão de Obra" ou ambos */}
                     <td className="whitespace-nowrap px-4 py-2.5">{os.servicos?.length ? os.servicos.join(', ') : '—'}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">{formatDate(os.createdAt)}</td>

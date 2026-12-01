@@ -12,6 +12,7 @@ import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_
 import { S3Service } from '../services/s3.service';
 import { summarizeBoleto } from './portalGestor.boletos';
 import { computeWarranty } from '../services/warranty.service';
+import { VEHICLE_STATUS_HISTORY_ACTION, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { onClienteDecidiuOrcamento } from '../manutencao/manutencao.service';
 import {
   clientHistoryWhere, findScopedQuote, findScopedVehicle, getClientVehicleIds, getPortalScope,
@@ -38,6 +39,8 @@ const quoteListSelect = {
   id: true, numeroOrcamento: true, status: true, createdAt: true, updatedAt: true,
   subtotal: true, total: true, condicaoPagamento: true, parcelas: true, valorParcela: true, valorEntrada: true,
   validade: true, garantia: true, dataPagamento: true, prazoExecucao: true, observacao: true, osExterna: true,
+  // Status do Veículo (somente leitura no portal; quem alterou não é exposto ao cliente)
+  statusVeiculo: true, statusVeiculoAtualizadoEm: true,
   veiculoId: true, veiculoPlaca: true, veiculoMarca: true, veiculoModelo: true, veiculoPrefixo: true, veiculoFrota: true, veiculoSubfrota: true,
   oficina: { select: { id: true, nome: true } },
 } as const;
@@ -408,7 +411,7 @@ export const PortalGestorController = {
       });
       if (!quote) return res.status(404).json({ error: 'Orçamento não encontrado' });
 
-      const { client, company, history, mecanicoId, isCloned, clonedFromId, plataformaGestaoId, ...rest } = quote as any;
+      const { client, company, history, mecanicoId, isCloned, clonedFromId, plataformaGestaoId, statusVeiculoAtualizadoPor, ...rest } = quote as any;
       const { companyId, ...clientData } = client || {};
       // OS antiga sem marca/modelo gravados: completa pelo cadastro do veículo da própria empresa
       if ((!rest.veiculoMarca || !rest.veiculoModelo) && rest.veiculoId) {
@@ -427,6 +430,15 @@ export const PortalGestorController = {
         aguardandoAprovacao: isPendingQuoteStatus(quote.status),
         // Mesmo cálculo do sistema da oficina (services/warranty.service.ts)
         garantiaInfo: computeWarranty(quote),
+        // Movimentações do Status do Veículo (data e status; sem o nome do usuário da oficina)
+        statusVeiculoHistorico: toVehicleStatusHistory(
+          await basePrisma.quoteHistory.findMany({
+            where: { quoteId: quote.id, action: VEHICLE_STATUS_HISTORY_ACTION },
+            orderBy: { createdAt: 'desc' },
+            select: { createdAt: true, details: true },
+          }),
+          { incluirUsuario: false }
+        ),
       });
     } catch (error) {
       return handlePortalError(res, error, 'getQuote');
@@ -635,7 +647,7 @@ export const PortalGestorController = {
       // Andamento: OS ainda não concluídas (pagas) dos veículos da empresa
       const andamento = quotes.filter(q => isServiceOrder(q) && q.status !== 'Pago')
         .filter(q => !req.query.veiculoId || q.veiculoId === req.query.veiculoId)
-        .map(q => ({ id: q.id, numeroOrcamento: q.numeroOrcamento, status: q.status, veiculoPlaca: q.veiculoPlaca, prazoExecucao: q.prazoExecucao, updatedAt: q.updatedAt, oficina: q.oficina?.nome }));
+        .map(q => ({ id: q.id, numeroOrcamento: q.numeroOrcamento, status: q.status, veiculoPlaca: q.veiculoPlaca, prazoExecucao: q.prazoExecucao, updatedAt: q.updatedAt, oficina: q.oficina?.nome, statusVeiculo: q.statusVeiculo, statusVeiculoAtualizadoEm: q.statusVeiculoAtualizadoEm }));
       historico.sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
       return res.json({ andamento, historico });
     } catch (error) {

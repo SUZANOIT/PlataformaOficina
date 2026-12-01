@@ -229,6 +229,13 @@ model Quote {
   // Gravada por gatilho no banco (migração 20261204120000_quote_data_pagamento) em qualquer mudança de status.
   dataPagamento DateTime?
 
+  // Status do Veículo no atendimento (Diagnóstico, Manutenção, Aguardando Peça, Pronto).
+  // Independente do status do orçamento e do financeiro; nulo = ainda não informado.
+  // Histórico em QuoteHistory (ação STATUS_VEICULO_ALTERADO). Ver services/vehicleStatus.service.ts.
+  statusVeiculo              String?   @db.VarChar(30)
+  statusVeiculoAtualizadoEm  DateTime?
+  statusVeiculoAtualizadoPor String?   @db.VarChar(255)
+
   items                QuoteItem[]
   financialReceivables FinancialReceivable[]
   linkedPayables       PayableQuoteLink[]
