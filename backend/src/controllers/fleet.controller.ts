@@ -626,7 +626,10 @@ export const fleetController = {
   // ==========================================
   async listVehicles(req: Request, res: Response) {
     try {
+      // ?clienteId= lista só os veículos daquele cliente (ex.: orçamento "Sem Plataforma")
+      const clienteId = typeof req.query.clienteId === 'string' && req.query.clienteId ? req.query.clienteId : undefined;
       const vehicles = await prisma.vehicle.findMany({
+        where: clienteId ? { clienteId } : undefined,
         orderBy: { createdAt: 'desc' },
         include: {
           client: true,
@@ -676,6 +679,12 @@ export const fleetController = {
       const companyId = (req as any).companyId || null;
       const userId = (req as any).userId || null;
       const data = createVehicleSchema.parse(req.body);
+
+      // O cliente precisa ser da oficina do usuário
+      const owner = await prisma.client.findFirst({ where: { id: data.clienteId }, select: { id: true } });
+      if (!owner) {
+        return res.status(400).json({ error: 'Cliente não encontrado.' });
+      }
 
       // Check duplicate plate
       const existing = await prisma.vehicle.findUnique({

@@ -24,7 +24,30 @@ const platformSchema = z.object({
   valorDeslocamento: z.coerce.number().optional().default(0),
   valorHoraTecnica: z.coerce.number().optional().default(0),
   valorHoraEspecializada: z.coerce.number().optional().default(0),
+  // Cliente vinculado (opcional): null desvincula; ausente mantém o atual
+  clienteId: z.string().nullish(),
 });
+
+/**
+ * Cliente vinculado à plataforma: precisa ser um cliente da oficina. Sem clienteId no cadastro
+ * novo, usa o cliente com o mesmo CNPJ da plataforma (se houver).
+ */
+async function resolvePlatformClient(clienteId: string | null | undefined, cnpjSemMascara: string, isCreate: boolean) {
+  if (clienteId) {
+    const client = await prisma.client.findFirst({ where: { id: clienteId }, select: { id: true } });
+    if (!client) return { error: 'Cliente vinculado não encontrado.' } as const;
+    return { clienteId: client.id } as const;
+  }
+  if (clienteId === null) return { clienteId: null } as const;
+  if (!isCreate) return { clienteId: undefined } as const;
+  const candidates = await prisma.client.findMany({
+    where: { cnpj: { not: null } },
+    select: { id: true, cnpj: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  const match = candidates.find(c => (c.cnpj || '').replace(/\D/g, '') === cnpjSemMascara);
+  return { clienteId: match?.id ?? null } as const;
+}
 
 export const PlatformController = {
   async list(req: Request, res: Response) {
@@ -72,7 +95,7 @@ export const PlatformController = {
           orderBy: { nomeFantasia: 'asc' },
           skip,
           take: limitNum,
-          include: quoteSelect,
+          include: { ...quoteSelect, cliente: { select: { id: true, nome: true, cnpj: true } } },
         }),
         prisma.plataformaGestao.count({ where: whereClause }),
         prisma.plataformaGestao.findMany({ where: whereClause, select: quoteSelect }),
@@ -126,9 +149,13 @@ export const PlatformController = {
         return res.status(409).json({ error: 'Já existe um cadastro com os dados informados.', code: 'DUPLICATE_RECORD' });
       }
 
+      const vinculo = await resolvePlatformClient(data.clienteId, cnpjSemMascara, true);
+      if ('error' in vinculo) return res.status(400).json({ error: vinculo.error });
+
       const platform = await prisma.plataformaGestao.create({
         data: {
           ...data,
+          clienteId: vinculo.clienteId,
           cnpjSemMascara,
           companyId,
         }
@@ -180,10 +207,14 @@ export const PlatformController = {
         return res.status(409).json({ error: 'Já existe um cadastro com os dados informados.', code: 'DUPLICATE_RECORD' });
       }
 
+      const vinculo = await resolvePlatformClient(data.clienteId, cnpjSemMascara, false);
+      if ('error' in vinculo) return res.status(400).json({ error: vinculo.error });
+
       const platform = await prisma.plataformaGestao.update({
         where: { id },
         data: {
           ...data,
+          clienteId: vinculo.clienteId,
           cnpjSemMascara,
         }
       });

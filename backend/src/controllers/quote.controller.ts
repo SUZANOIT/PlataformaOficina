@@ -48,7 +48,11 @@ const createQuoteSchema = z.object({
   veiculoSubfrota: z.string().nullish(),
   veiculoHodometro: z.string().nullish(),
   veiculoTipo: z.string().nullish(),
+  // Plataforma de gestão; nulo = "Sem Plataforma" (não é uma plataforma gravada no banco)
   plataformaGestaoId: z.string().nullish(),
+  // Cliente e veículo do cadastro (com plataforma, o cliente é o vinculado a ela)
+  clientId: z.string().nullish(),
+  veiculoId: z.string().nullish(),
   osExterna: z.string().max(100).nullish(),
   oficinaId: z.string().nullish(),
   notaFiscalDescricao: z.string().nullish(),
@@ -156,6 +160,61 @@ async function resolveClientForQuote(
   // Cliente novo criado pelo orçamento: cria a pasta dele no storage
   ensureClientStorageFolderInBackground(created.id);
   return created;
+}
+
+type QuoteInput = z.infer<typeof createQuoteSchema>;
+
+/**
+ * Cliente e veículo do orçamento a partir do cadastro (da oficina do usuário):
+ * - com plataforma que tem cliente vinculado, o cliente é sempre esse;
+ * - "Sem Plataforma" (ou plataforma sem cliente vinculado), o cliente escolhido é obrigatório;
+ * - o veículo é obrigatório e precisa pertencer ao cliente.
+ * Nome e CNPJ do cliente ficam como estão no cadastro; contato e endereço são atualizados com o
+ * formulário, como no fluxo anterior. O veículo não muda de dono nem de placa.
+ */
+async function resolveCadastro(data: QuoteInput, existing?: { plataformaGestaoId: string | null; clientId: string }) {
+  let clientId = data.clientId || null;
+  // Orçamento já gravado que mantém plataforma e cliente: preserva o vínculo antigo
+  const unchanged = !!existing && !!clientId
+    && (existing.plataformaGestaoId || null) === (data.plataformaGestaoId || null)
+    && existing.clientId === clientId;
+  if (data.plataformaGestaoId && !unchanged) {
+    const platform = await prisma.plataformaGestao.findFirst({
+      where: { id: data.plataformaGestaoId },
+      select: { id: true, clienteId: true },
+    });
+    if (!platform) return { error: 'Plataforma de gestão não encontrada.' } as const;
+    if (platform.clienteId) {
+      if (clientId && clientId !== platform.clienteId) {
+        return { error: 'O cliente informado não é o cliente vinculado à plataforma de gestão.' } as const;
+      }
+      clientId = platform.clienteId;
+    } else if (!clientId) {
+      return { error: 'Esta plataforma não tem cliente vinculado: selecione o cliente.' } as const;
+    }
+  }
+  if (!clientId) return { error: 'Selecione o cliente.' } as const;
+  if (!data.veiculoId) return { error: 'Selecione o veículo do cliente.' } as const;
+
+  const client = await prisma.client.findFirst({ where: { id: clientId } });
+  if (!client) return { error: 'Cliente não encontrado.' } as const;
+
+  const vehicle = await prisma.vehicle.findFirst({ where: { id: data.veiculoId } });
+  if (!vehicle || vehicle.clienteId !== client.id) {
+    return { error: 'O veículo selecionado não pertence ao cliente informado.' } as const;
+  }
+
+  const { nome: _nome, cnpj: _cnpj, ...contato } = data.client;
+  const updatedClient = await prisma.client.update({ where: { id: client.id }, data: contato });
+
+  const hodometro = data.veiculoHodometro ? (parseInt(data.veiculoHodometro.replace(/\D/g, '')) || 0) : 0;
+  if (hodometro > vehicle.kmAtual) {
+    await prisma.vehicle.update({ where: { id: vehicle.id }, data: { kmAtual: hodometro } });
+  }
+
+  // A OS guarda a placa do cadastro (não a digitada)
+  data.veiculoPlaca = vehicle.placa;
+  return { client: updatedClient, vehicle } as const;
 }
 
 export const QuoteController = {
@@ -352,62 +411,17 @@ export const QuoteController = {
         return res.status(400).json({ error: 'Quote must contain at least one item' });
       }
 
+      // Cliente (da plataforma ou escolhido) e veículo do cadastro: obrigatórios em todo orçamento novo
+      const resolved = await resolveCadastro(data);
+      if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+      const manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } } | null = resolved;
+
       // Prevenir duplicação de cliente: busca por CNPJ, E-mail ou Nome antes de criar
-      let client;
-
-      const normalizedCnpj = data.client.cnpj ? data.client.cnpj.trim().replace(/\D/g, '') : '';
-      const normalizedEmail = data.client.email ? data.client.email.trim().toLowerCase() : '';
-      const normalizedNome = data.client.nome.trim();
-
-      if (normalizedCnpj && normalizedCnpj.length === 14) {
-        client = await prisma.client.findFirst({
-          where: {
-            cnpj: {
-              contains: normalizedCnpj
-            }
-          }
-        });
-      }
-
-      if (!client && normalizedEmail) {
-        client = await prisma.client.findFirst({
-          where: {
-            email: {
-              equals: normalizedEmail,
-              mode: 'insensitive'
-            }
-          }
-        });
-      }
-
-      if (!client) {
-        client = await prisma.client.findFirst({
-          where: {
-            nome: {
-              equals: normalizedNome,
-              mode: 'insensitive'
-            }
-          }
-        });
-      }
-
-      if (client) {
-        // Atualiza os dados do cliente existente para mantê-lo atualizado
-        client = await prisma.client.update({
-          where: { id: client.id },
-          data: data.client,
-        });
-      } else {
-        // Cria um novo cliente apenas se realmente não existir na base
-        client = await prisma.client.create({
-          data: data.client,
-        });
-        ensureClientStorageFolderInBackground(client.id);
-      }
+      const client = manual ? manual.client : await resolveClientForQuote(data.client);
 
       // Resolve or create vehicle
-      let veiculoId: string | null = null;
-      if (data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
+      let veiculoId: string | null = manual ? manual.vehicle.id : null;
+      if (!manual && data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
         const cleanPlate = data.veiculoPlaca.toUpperCase().replace(/[\s-]/g, "");
         const cleanChassi = data.veiculoChassi ? data.veiculoChassi.trim() : '';
 
@@ -735,11 +749,20 @@ export const QuoteController = {
         (company.nomeFantasia || '').toLowerCase().includes('curió')
       );
 
-      const client = await resolveClientForQuote(data.client, existingQuote.client);
+      // Cliente e veículo do cadastro. Só orçamentos antigos sem veículo vinculado podem continuar
+      // no fluxo anterior (dados digitados); quem já tem veículo não pode perdê-lo.
+      let manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } } | null = null;
+      if (data.clientId || data.veiculoId || existingQuote.veiculoId) {
+        const resolved = await resolveCadastro(data, existingQuote);
+        if ('error' in resolved) return res.status(400).json({ error: resolved.error });
+        manual = resolved;
+      }
+
+      const client = manual ? manual.client : await resolveClientForQuote(data.client, existingQuote.client);
 
       // Resolve or create vehicle
-      let veiculoId: string | null = null;
-      if (data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
+      let veiculoId: string | null = manual ? manual.vehicle.id : null;
+      if (!manual && data.veiculoPlaca && data.veiculoPlaca.trim() !== '') {
         const cleanPlate = data.veiculoPlaca.toUpperCase().replace(/[\s-]/g, "");
         const cleanChassi = data.veiculoChassi ? data.veiculoChassi.trim() : '';
 
