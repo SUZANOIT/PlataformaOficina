@@ -352,6 +352,8 @@ export function CreateQuote() {
   // Com plataforma: o cliente vem da plataforma; os dados do cliente e o cadastro de veículo
   // só aparecem sem plataforma
   const hideClientDetails = !!selectedPlatform;
+  // Com cliente selecionado, os dados dele vêm do cadastro: os campos não aparecem no orçamento
+  const hideClientFields = hideClientDetails || !!selectedClientId;
   useEffect(() => {
     const handleResize = () => {
       setIsMobile(window.innerWidth < 768);
@@ -1351,8 +1353,8 @@ ${bankingText}`;
                 </div>
               </div>
             </div>
-            {/* Dados do cliente: só sem plataforma (com plataforma, vêm do cadastro do cliente vinculado) */}
-            {!hideClientDetails && (
+            {/* Dados do cliente: só enquanto não há cliente selecionado (depois vêm do cadastro) */}
+            {!hideClientFields && (
               <>
             <div className={`space-y-2 lg:col-span-3 ${legacyWithoutVehicle ? '' : 'hidden'}`}>
               <label className="text-sm font-medium">Buscar por CNPJ</label>
