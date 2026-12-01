@@ -25,7 +25,7 @@ export default function RecuperarSenha() {
 
   return (
     <Tela>
-      <Paragrafo>Informe o seu CPF. O gestor da sua frota será avisado para gerar uma nova senha provisória para você.</Paragrafo>
+      <Paragrafo>Informe o seu CPF. O gestor da sua frota será avisado para gerar uma nova senha provisória para você. Administrador da oficina: a senha é a do sistema web; os outros administradores serão avisados para redefini-la.</Paragrafo>
       {mensagem ? (
         <>
           <Aviso tipo="sucesso">{mensagem}</Aviso>

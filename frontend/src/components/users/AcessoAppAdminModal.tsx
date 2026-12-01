@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Copy, Loader2, Smartphone, X } from 'lucide-react';
+import { Loader2, Smartphone, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../services/api';
 import { handleApiError } from '../../utils/toast.helper';
 
 /**
  * Acesso do administrador da oficina ao App Motorista.
- * Com o CPF e a senha provisória, ele entra no app, escolhe um cliente
- * e vê todos os caminhões desse cliente.
+ * Ele entra no app com o CPF e a mesma senha do sistema web, escolhe um
+ * cliente e vê todos os caminhões desse cliente.
  */
 interface Acesso {
   possuiAcesso: boolean;
@@ -37,9 +37,7 @@ export function AcessoAppAdminModal({ user, onClose }: { user: { id: string; nom
   const nome = user.nome || user.name || 'Usuário';
   const [acesso, setAcesso] = useState<Acesso | null>(null);
   const [cpf, setCpf] = useState('');
-  const [senha, setSenha] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     api.get(`/users/${user.id}/acesso-app`)
@@ -53,8 +51,7 @@ export function AcessoAppAdminModal({ user, onClose }: { user: { id: string; nom
     try {
       const r = await api.post(`/users/${user.id}/acesso-app`, { cpf: soDigitos(cpf) });
       setAcesso(r.data);
-      setSenha(r.data.senhaProvisoria);
-      setConfirmReset(false);
+      toast.success('Acesso liberado. No app, ele entra com o CPF e a senha do sistema web.');
     } catch (err) {
       handleApiError(err, 'Não foi possível liberar o acesso.');
     } finally {
@@ -73,10 +70,6 @@ export function AcessoAppAdminModal({ user, onClose }: { user: { id: string; nom
     } finally {
       setBusy(false);
     }
-  };
-
-  const copiar = async () => {
-    try { await navigator.clipboard.writeText(senha || ''); toast.success('Senha copiada.'); } catch { /* sem permissão */ }
   };
 
   const status = !acesso?.possuiAcesso
@@ -107,7 +100,7 @@ export function AcessoAppAdminModal({ user, onClose }: { user: { id: string; nom
         ) : (
           <div className="space-y-4 text-sm">
             <p className="text-muted-foreground">
-              Como administrador, este usuário entra no aplicativo com o CPF, escolhe um cliente da oficina e vê todos os caminhões desse cliente, podendo fazer o checklist.
+              Como administrador, este usuário entra no aplicativo com o CPF e a <strong>mesma senha do sistema web</strong>, escolhe um cliente da oficina e vê todos os caminhões desse cliente, podendo fazer o checklist. Trocar a senha no web ou no app vale nos dois.
             </p>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -137,39 +130,18 @@ export function AcessoAppAdminModal({ user, onClose }: { user: { id: string; nom
                   />
                 </label>
 
-                {senha && (
-                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-                    <p className="font-semibold">Senha provisória</p>
-                    <div className="mt-2 flex items-center gap-3">
-                      <code className="select-all rounded-lg bg-background px-3 py-1.5 text-xl font-semibold tracking-widest">{senha}</code>
-                      <button type="button" className={btnSecondary} onClick={copiar}><Copy size={15} /> Copiar</button>
-                    </div>
-                    <p className="mt-2 text-muted-foreground">Ela aparece só agora. No primeiro acesso, o usuário cria uma senha pessoal.</p>
-                  </div>
-                )}
-
-                {confirmReset ? (
-                  <div className="rounded-xl border border-border p-3">
-                    <p>Gerar uma nova senha provisória? A senha atual deixa de valer e o usuário é desconectado do aplicativo.</p>
-                    <div className="mt-3 flex gap-2">
-                      <button type="button" className={btnPrimary} disabled={busy} onClick={gerar}>Gerar nova senha</button>
-                      <button type="button" className={btnSecondary} onClick={() => setConfirmReset(false)}>Cancelar</button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {!acesso.possuiAcesso ? (
-                      <button type="button" className={btnPrimary} disabled={busy} onClick={gerar}><Smartphone size={16} /> Liberar acesso e gerar senha</button>
-                    ) : (
-                      <>
-                        <button type="button" className={btnSecondary} disabled={busy} onClick={() => setConfirmReset(true)}>Salvar CPF e gerar nova senha</button>
-                        {acesso.ativo
-                          ? <button type="button" className={btnDanger} disabled={busy} onClick={() => alterarStatus(false)}>Bloquear acesso</button>
-                          : <button type="button" className={btnPrimary} disabled={busy} onClick={() => alterarStatus(true)}>Liberar acesso</button>}
-                      </>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {!acesso.possuiAcesso ? (
+                    <button type="button" className={btnPrimary} disabled={busy} onClick={gerar}><Smartphone size={16} /> Liberar acesso</button>
+                  ) : (
+                    <>
+                      {soDigitos(cpf) !== acesso.cpf && <button type="button" className={btnSecondary} disabled={busy} onClick={gerar}>Salvar CPF</button>}
+                      {acesso.ativo
+                        ? <button type="button" className={btnDanger} disabled={busy} onClick={() => alterarStatus(false)}>Bloquear acesso</button>
+                        : <button type="button" className={btnPrimary} disabled={busy} onClick={() => alterarStatus(true)}>Liberar acesso</button>}
+                    </>
+                  )}
+                </div>
               </>
             )}
           </div>

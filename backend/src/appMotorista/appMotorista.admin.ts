@@ -3,20 +3,20 @@ import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { basePrisma } from '../lib/prisma';
 import { clearLoginBlock } from '../lib/security/loginRateLimiter';
+import { REVOKE_SESSIONS } from '../lib/security/session';
 import { cpfValido, mascararCpf, somenteDigitos } from './cpf';
 import { registrarAuditoria } from './appMotorista.auditoria';
 import { appMotoristaRateLimiter } from './appMotorista.rateLimit';
-import {
-  abrirSessaoAdmin, assinarTokenTrocaSenhaAdmin, gerarSenhaProvisoria, revogarSessoesAdmin, rotacionarSessaoAdmin,
-} from './appMotorista.session';
+import { abrirSessaoAdmin, revogarSessoesAdmin, rotacionarSessaoAdmin } from './appMotorista.session';
 import { AppError, bloqueioDoAdmin, clienteValidoParaAdmin, DriverScope, getDriverScope, handleAppError } from './appMotorista.scope';
 import { STATUS_VEICULO_FORA_DE_USO } from './appMotorista.veiculos';
 
 /**
  * Administrador da oficina no App Motorista.
  *
- * Um usuário da oficina com nível Administrador recebe um CPF e uma senha do app
- * (liberados por outro administrador em Usuários). No app ele escolhe um cliente
+ * Um usuário da oficina com nível Administrador tem o CPF liberado para o app
+ * (por um administrador em Usuários) e entra com o CPF e a MESMA senha do sistema
+ * web: trocar a senha no web ou no app vale nos dois. No app ele escolhe um cliente
  * da oficina e vê todos os caminhões em uso desse cliente, sem precisar de vínculo.
  */
 
@@ -31,6 +31,7 @@ const adminInclude = {
   user: {
     select: {
       id: true, name: true, email: true, status: true, roleAdmin: true, companyId: true, clientId: true,
+      password: true, mustChangePassword: true, tokenVersion: true,
       company: { select: { id: true, nomeFantasia: true, razaoSocial: true, telefone: true, whatsapp: true } },
     },
   },
@@ -46,6 +47,17 @@ export function adminPorCpf(cpf: string) {
 function adminPorUsuario(userId: string) {
   return basePrisma.appAdminCredential.findUnique({ where: { userId }, include: adminInclude });
 }
+
+/**
+ * Versão dos tokens do app do administrador: soma a versão da credencial do app
+ * (bloqueio/liberação) com a do usuário web (troca de senha, inativação). As duas
+ * só aumentam, então qualquer mudança em uma delas encerra as sessões do app.
+ */
+export const versaoTokenAdmin = (credencialTv: number, userTv: number | null | undefined) => credencialTv + (userTv || 0);
+const versaoDe = (a: AdminCompleto) => versaoTokenAdmin(a.tokenVersion, a.user.tokenVersion);
+
+/** A senha do app é a senha do sistema web. */
+export const senhaAdminConfere = (a: AdminCompleto, senha: string) => bcrypt.compare(senha, a.user.password);
 
 /** Mesmo formato do bloqueio do motorista, a partir da credencial carregada. */
 export const bloqueioDaCredencial = (a: AdminCompleto) => bloqueioDoAdmin({ ...a.user, appAdminCredencial: { ativo: a.ativo } });
@@ -88,48 +100,23 @@ export async function loginAdmin(req: Request, res: Response, admin: AdminComple
     await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_LOGIN_ADMIN', resultado: 'BLOQUEADO', detalhes: bloqueio.code });
     return res.status(bloqueio.status).json({ error: bloqueio.error, code: bloqueio.code });
   }
-  if (admin.mustChangePassword) {
-    await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_LOGIN_ADMIN', resultado: 'SUCESSO', detalhes: 'Senha provisória: troca obrigatória' });
+  if (admin.user.mustChangePassword) {
+    // Senha inicial do sistema web: a troca obrigatória é feita no web
+    await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_LOGIN_ADMIN', resultado: 'BLOQUEADO', detalhes: 'Senha inicial do web: troca pendente' });
     return res.status(403).json({
-      error: 'REQUIRE_PASSWORD_CHANGE',
-      code: 'REQUIRE_PASSWORD_CHANGE',
-      message: 'Defina uma nova senha para continuar.',
-      tempToken: assinarTokenTrocaSenhaAdmin(admin.userId, admin.tokenVersion),
+      error: 'Antes de usar o aplicativo, entre no sistema web e defina sua senha. Depois use a mesma senha aqui.',
+      code: 'WEB_PASSWORD_CHANGE',
     });
   }
-  const tokens = await abrirSessaoAdmin(admin.userId, admin.tokenVersion, { dispositivo, ip: ipDe(req) });
+  const tokens = await abrirSessaoAdmin(admin.userId, versaoDe(admin), { dispositivo, ip: ipDe(req) });
   await basePrisma.appAdminCredential.update({ where: { userId: admin.userId }, data: { ultimoAcessoEm: new Date() } });
   await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_LOGIN_ADMIN', resultado: 'SUCESSO', detalhes: dispositivo || null });
   return res.json({ ...tokens, motorista: perfilAdmin(admin, null) });
 }
 
-export async function definirSenhaAdmin(
-  req: Request, res: Response, decoded: any, novaSenha: string, dispositivo: string | null | undefined,
-  validarNovaSenha: (senha: string, cpf: string) => string | null,
-) {
-  const admin = await adminPorUsuario(decoded.id);
-  if (!admin || admin.tokenVersion !== (Number(decoded.tv) || 0) || !admin.mustChangePassword) {
-    return res.status(401).json({ error: 'Token inválido.', code: 'TEMP_TOKEN_INVALID' });
-  }
-  const bloqueio = bloqueioDaCredencial(admin);
-  if (bloqueio) return res.status(bloqueio.status).json({ error: bloqueio.error, code: bloqueio.code });
-
-  const erro = validarNovaSenha(novaSenha, admin.cpf);
-  if (erro) return res.status(422).json({ error: erro, code: 'WEAK_PASSWORD' });
-  if (await bcrypt.compare(novaSenha, admin.senhaHash)) {
-    return res.status(422).json({ error: 'A nova senha deve ser diferente da senha provisória.', code: 'WEAK_PASSWORD' });
-  }
-  const atualizada = await basePrisma.appAdminCredential.update({
-    where: { userId: admin.userId },
-    data: {
-      senhaHash: await bcrypt.hash(novaSenha, BCRYPT_ROUNDS), mustChangePassword: false,
-      senhaAlteradaEm: new Date(), ultimoAcessoEm: new Date(), tokenVersion: { increment: 1 },
-    },
-  });
-  await revogarSessoesAdmin(admin.userId);
-  const tokens = await abrirSessaoAdmin(admin.userId, atualizada.tokenVersion, { dispositivo, ip: ipDe(req) });
-  await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_SENHA_DEFINIDA', resultado: 'SUCESSO' });
-  return res.json({ ...tokens, motorista: perfilAdmin(admin, null) });
+/** O administrador não tem senha provisória no app (a senha é a do web). */
+export async function definirSenhaAdmin(_req: Request, res: Response) {
+  return res.status(401).json({ error: 'Token inválido.', code: 'TEMP_TOKEN_INVALID' });
 }
 
 /** Renovação de sessão de administrador (refresh token não encontrado entre as sessões de motorista). */
@@ -145,7 +132,7 @@ export async function refreshAdmin(req: Request, res: Response, refreshHash: str
     await revogarSessoesAdmin(admin.userId);
     return res.status(bloqueio.status).json({ error: bloqueio.error, code: bloqueio.code });
   }
-  const tokens = await rotacionarSessaoAdmin(sessao.id, admin.userId, admin.tokenVersion, ipDe(req));
+  const tokens = await rotacionarSessaoAdmin(sessao.id, admin.userId, versaoDe(admin), ipDe(req));
   return res.json({ ...tokens, motorista: perfilAdmin(admin, await clienteDaSessao(sessao.id, admin.user.companyId!)) });
 }
 
@@ -169,7 +156,7 @@ export async function alterarSenhaAdmin(
 ) {
   const admin = await adminPorUsuario(scope.userId);
   if (!admin) throw new AppError(404, 'Usuário não encontrado.');
-  if (!(await bcrypt.compare(senhaAtual, admin.senhaHash))) {
+  if (!(await senhaAdminConfere(admin, senhaAtual))) {
     await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_SENHA_ALTERADA', resultado: 'FALHA', detalhes: 'Senha atual incorreta' });
     return res.status(400).json({ error: 'Senha atual incorreta.', code: 'INVALID_CREDENTIALS' });
   }
@@ -177,14 +164,18 @@ export async function alterarSenhaAdmin(
   if (erro) return res.status(422).json({ error: erro, code: 'WEAK_PASSWORD' });
   if (novaSenha === senhaAtual) return res.status(422).json({ error: 'A nova senha deve ser diferente da atual.', code: 'WEAK_PASSWORD' });
 
-  const atualizada = await basePrisma.appAdminCredential.update({
-    where: { userId: admin.userId },
-    data: { senhaHash: await bcrypt.hash(novaSenha, BCRYPT_ROUNDS), senhaAlteradaEm: new Date(), tokenVersion: { increment: 1 } },
+  // Troca a senha do sistema web (vale nos dois). Encerra as sessões do web e do app.
+  const user = await basePrisma.user.update({
+    where: { id: admin.userId },
+    data: { password: await bcrypt.hash(novaSenha, BCRYPT_ROUNDS), mustChangePassword: false, ...REVOKE_SESSIONS },
+    select: { tokenVersion: true, email: true },
   });
+  await basePrisma.appAdminCredential.update({ where: { userId: admin.userId }, data: { senhaAlteradaEm: new Date() } });
+  clearLoginBlock(user.email);
   const atual = await basePrisma.appAdminSession.findUnique({ where: { id: scope.sessionId }, select: { dispositivo: true, clientId: true } });
   await revogarSessoesAdmin(admin.userId);
-  const tokens = await abrirSessaoAdmin(admin.userId, atualizada.tokenVersion, { dispositivo: atual?.dispositivo, clientId: scope.clientId, ip: ipDe(req) });
-  await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_SENHA_ALTERADA', resultado: 'SUCESSO' });
+  const tokens = await abrirSessaoAdmin(admin.userId, versaoTokenAdmin(admin.tokenVersion, user.tokenVersion), { dispositivo: atual?.dispositivo, clientId: scope.clientId, ip: ipDe(req) });
+  await registrarAuditoria(req, { ...auditoriaAdmin(admin), acao: 'APP_SENHA_ALTERADA', resultado: 'SUCESSO', detalhes: 'Senha do sistema web' });
   return res.json(tokens);
 }
 
@@ -209,8 +200,8 @@ export async function recuperarSenhaAdmin(req: Request, admin: AdminCompleto) {
         referenciaId: admin.userId,
         modulo: 'APP_MOTORISTA',
         tipoEvento: 'APP_SENHA_SOLICITADA',
-        titulo: 'Administrador pediu nova senha do aplicativo',
-        mensagem: `${admin.user.name} pediu uma nova senha do App Motorista. Em Usuários, use "Acesso ao app" para gerar uma senha provisória.`,
+        titulo: 'Administrador pediu nova senha',
+        mensagem: `${admin.user.name} esqueceu a senha (a mesma no sistema web e no App Motorista). Em Usuários, defina uma nova senha para ele.`,
         urlDestino: '/users',
         cor: 'amber',
       })),
@@ -286,7 +277,7 @@ export const AppMotoristaAdminController = {
 // ---------------------------------------------------------------------------
 // Sistema da oficina (Usuários): liberar o acesso de um administrador ao app
 //   GET  /users/:id/acesso-app
-//   POST /users/:id/acesso-app          { cpf }  grava o CPF e gera senha provisória (mostrada uma vez)
+//   POST /users/:id/acesso-app          { cpf }  grava o CPF e libera o acesso (senha = a do sistema web)
 //   PUT  /users/:id/acesso-app/status   { ativo }
 // Exige que quem chama seja administrador da mesma oficina.
 // ---------------------------------------------------------------------------
@@ -303,7 +294,7 @@ async function usuarioDaOficina(req: Request) {
   return { user, companyId, autorId: (req as any).userId as string };
 }
 
-async function visaoAcessoAdmin(userId: string, c: { cpf: string; ativo: boolean; mustChangePassword: boolean; ultimoAcessoEm: Date | null; createdAt: Date } | null, user: { status: string; roleAdmin: boolean }) {
+async function visaoAcessoAdmin(userId: string, c: { cpf: string; ativo: boolean; ultimoAcessoEm: Date | null; createdAt: Date } | null, user: { status: string; roleAdmin: boolean }) {
   const elegivel = user.status === 'ATIVO' && user.roleAdmin;
   if (!c) return { possuiAcesso: false, elegivel };
   const sessoesAtivas = await basePrisma.appAdminSession.count({ where: { userId, revogadaEm: null, expiraEm: { gt: new Date() } } });
@@ -312,7 +303,7 @@ async function visaoAcessoAdmin(userId: string, c: { cpf: string; ativo: boolean
     elegivel,
     cpf: c.cpf,
     ativo: c.ativo,
-    aguardandoPrimeiroAcesso: c.mustChangePassword,
+    aguardandoPrimeiroAcesso: !c.ultimoAcessoEm,
     ultimoAcessoEm: c.ultimoAcessoEm,
     liberadoEm: c.createdAt,
     sessoesAtivas,
@@ -341,13 +332,12 @@ export const AppAdminOficinaController = {
       const emUso = await basePrisma.appAdminCredential.findUnique({ where: { cpf }, select: { userId: true } });
       if (emUso && emUso.userId !== user.id) return res.status(409).json({ error: 'Este CPF já é usado por outro administrador.', code: 'CPF_IN_USE' });
 
-      const senhaProvisoria = gerarSenhaProvisoria();
-      const senhaHash = await bcrypt.hash(senhaProvisoria, BCRYPT_ROUNDS);
       const existente = !!user.appAdminCredencial;
+      // Sem senha própria: o login no app usa a senha do sistema web
       const credencial = await basePrisma.appAdminCredential.upsert({
         where: { userId: user.id },
-        create: { userId: user.id, cpf, senhaHash, mustChangePassword: true, ativo: true, createdById: autorId },
-        update: { cpf, senhaHash, mustChangePassword: true, ativo: true, tokenVersion: { increment: 1 } },
+        create: { userId: user.id, cpf, senhaHash: null, mustChangePassword: false, ativo: true, createdById: autorId },
+        update: { cpf, senhaHash: null, mustChangePassword: false, ativo: true, tokenVersion: { increment: 1 } },
       });
       await revogarSessoesAdmin(user.id);
       clearLoginBlock(cpf, appMotoristaRateLimiter);
@@ -355,7 +345,7 @@ export const AppAdminOficinaController = {
         userId: autorId, companyId, acao: existente ? 'APP_ADMIN_ACESSO_REDEFINIDO' : 'APP_ADMIN_ACESSO_CRIADO', resultado: 'SUCESSO',
         detalhes: `Usuário ${user.id} · CPF ${mascararCpf(cpf)}`,
       });
-      return res.status(existente ? 200 : 201).json({ ...(await visaoAcessoAdmin(user.id, credencial, user)), senhaProvisoria });
+      return res.status(existente ? 200 : 201).json(await visaoAcessoAdmin(user.id, credencial, user));
     } catch (error) {
       return handleAppError(res, error, 'adminOficina.gerarAcesso');
     }

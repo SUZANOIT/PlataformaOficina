@@ -68,7 +68,7 @@ async function escopoAdmin(decoded: any, res: Response): Promise<DriverScope | n
     basePrisma.user.findUnique({
       where: { id: decoded.id },
       select: {
-        id: true, status: true, roleAdmin: true, companyId: true, clientId: true,
+        id: true, status: true, roleAdmin: true, companyId: true, clientId: true, tokenVersion: true,
         appAdminCredencial: { select: { ativo: true, tokenVersion: true } },
       },
     }),
@@ -78,7 +78,9 @@ async function escopoAdmin(decoded: any, res: Response): Promise<DriverScope | n
     }),
   ]);
   if (!user || !sessao || sessao.userId !== user.id || sessao.revogadaEm || sessao.expiraEm <= new Date()
-    || (Number(decoded.tv) || 0) !== (user.appAdminCredencial?.tokenVersion ?? -1)) {
+    || !user.appAdminCredencial
+    // Versão = credencial do app + usuário web (ver versaoTokenAdmin): trocar a senha no web encerra o app
+    || (Number(decoded.tv) || 0) !== user.appAdminCredencial.tokenVersion + (user.tokenVersion || 0)) {
     res.status(401).json({ error: 'Sessão encerrada. Entre novamente.', code: 'TOKEN_REVOKED' });
     return null;
   }

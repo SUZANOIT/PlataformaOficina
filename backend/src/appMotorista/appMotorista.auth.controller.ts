@@ -11,7 +11,7 @@ import {
 } from './appMotorista.session';
 import { AppError, bloqueioDoMotorista, getDriverScope, handleAppError } from './appMotorista.scope';
 import {
-  adminPorCpf, alterarSenhaAdmin, definirSenhaAdmin, loginAdmin, logoutAdmin, meAdmin, OPCAO_ADMIN, recuperarSenhaAdmin, refreshAdmin,
+  adminPorCpf, alterarSenhaAdmin, senhaAdminConfere, definirSenhaAdmin, loginAdmin, logoutAdmin, meAdmin, OPCAO_ADMIN, recuperarSenhaAdmin, refreshAdmin,
 } from './appMotorista.admin';
 import { TOKEN_TROCA_SENHA_ADMIN } from './appMotorista.session';
 
@@ -104,8 +104,8 @@ export const AppMotoristaAuthController = {
       for (const d of candidatos) {
         if (d.credencial && await bcrypt.compare(body.senha, d.credencial.senhaHash)) corretos.push(d);
       }
-      // Administrador da oficina (mesmo login por CPF)
-      const adminOk = !!admin && await bcrypt.compare(body.senha, admin.senhaHash);
+      // Administrador da oficina (mesmo login por CPF, senha do sistema web)
+      const adminOk = !!admin && await senhaAdminConfere(admin, body.senha);
       if (candidatos.length === 0 && !admin) await bcrypt.compare(body.senha, DUMMY_HASH);
 
       if (adminOk && (corretos.length === 0 || body.clientId === OPCAO_ADMIN)) {
@@ -181,7 +181,7 @@ export const AppMotoristaAuthController = {
         return res.status(401).json({ error: 'Prazo para definir a senha expirou. Entre novamente.', code: 'TEMP_TOKEN_INVALID' });
       }
       if (decoded?.typ === TOKEN_TROCA_SENHA_ADMIN && decoded.id) {
-        return definirSenhaAdmin(req, res, decoded, body.novaSenha, body.dispositivo, validarNovaSenha);
+        return definirSenhaAdmin(req, res);
       }
       if (decoded?.typ !== TOKEN_TROCA_SENHA || !decoded.id) {
         return res.status(401).json({ error: 'Token inválido.', code: 'TEMP_TOKEN_INVALID' });

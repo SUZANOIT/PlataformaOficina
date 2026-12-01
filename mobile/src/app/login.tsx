@@ -105,7 +105,7 @@ export default function Login() {
           <Botao titulo="ENTRAR" carregando={enviando} onPress={() => entrar()} />
           <Botao variante="texto" titulo="Esqueci minha senha" onPress={() => router.push('/recuperar-senha')} />
           <View style={{ flex: 1 }} />
-          <Paragrafo suave>O primeiro acesso usa a senha provisória entregue pelo gestor da sua frota.</Paragrafo>
+          <Paragrafo suave>Motorista: o primeiro acesso usa a senha provisória entregue pelo gestor da sua frota. Administrador da oficina: use a mesma senha do sistema web.</Paragrafo>
           {APP_ENV !== 'production' ? <Text style={{ textAlign: 'center', color: cores.textoSuave }}>Ambiente: {APP_ENV}</Text> : null}
         </Tela>
       </View>

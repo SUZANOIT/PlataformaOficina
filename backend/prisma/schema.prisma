@@ -2342,8 +2342,9 @@ model AppAdminCredential {
   user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   // CPF só com dígitos: é o login no aplicativo
   cpf                String    @unique
-  senhaHash          String    @map("senha_hash")
-  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  // Sem uso: o administrador entra no app com a senha do sistema web (users.password)
+  senhaHash          String?   @map("senha_hash")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
   ativo              Boolean   @default(true)
   tokenVersion       Int       @default(0) @map("token_version")
   ultimoAcessoEm     DateTime? @map("ultimo_acesso_em")

@@ -320,7 +320,9 @@ async function main() {
 
   await test('Administrador da oficina no app: inspeciona caminhão sem vínculo do cliente escolhido', async () => {
     const cpf = gerarCpf();
-    await db.appAdminCredential.create({ data: { userId: adminOf.id, cpf, senhaHash: await bcrypt.hash(SENHA, 10), mustChangePassword: false } });
+    // O administrador entra no app com a senha do sistema web
+    await db.user.update({ where: { id: adminOf.id }, data: { password: await bcrypt.hash(SENHA, 10) } });
+    await db.appAdminCredential.create({ data: { userId: adminOf.id, cpf } });
     const l = await http('POST', '/app-motorista/auth/login', undefined, { cpf, senha: SENHA });
     await http('PUT', '/app-motorista/admin/cliente', l.body.accessToken, { clientId: clientX.id });
     const r = await http('POST', '/app-motorista/inspecoes', l.body.accessToken, inspecao(vSemVinculo.id, 100000));

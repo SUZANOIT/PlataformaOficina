@@ -1,8 +1,9 @@
 /**
  * Teste de integração do App Motorista — acesso do administrador da oficina.
  *
- * Cobre: liberação do acesso em Usuários (permissão, CPF, unicidade), login e
- * troca da senha provisória, escolha do cliente (só da própria oficina e ativo),
+ * Cobre: liberação do acesso em Usuários (permissão, CPF, unicidade), login com a
+ * senha do sistema web (troca no web encerra o app; troca no app vale no web),
+ * escolha do cliente (só da própria oficina e ativo),
  * todos os caminhões em uso do cliente sem vínculo, refresh, separação de tokens,
  * CPF com perfil de motorista e de administrador, esqueci a senha, perda do nível
  * Administrador, bloqueio e logout.
@@ -77,7 +78,9 @@ async function main() {
   const clientInativo = await db.client.create({ data: { nome: 'Antiga Z', cnpj: `ZA${SFX}`, companyId: comp.id, status: 'INATIVO' } });
   const clientOutra = await db.client.create({ data: { nome: 'Cliente da outra', cnpj: `OC${SFX}`, companyId: outra.id } });
 
-  const admin1 = await db.user.create({ data: { name: 'Admin Um', email: `adm1.${SFX}@t.local`, password: pwd, roleAdmin: true, companyId: comp.id } });
+  const SENHA = 'Oficina2026x';
+  // A senha do app do administrador é a senha do sistema web
+  const admin1 = await db.user.create({ data: { name: 'Admin Um', email: `adm1.${SFX}@t.local`, password: await bcrypt.hash(SENHA, 10), roleAdmin: true, companyId: comp.id } });
   const admin2 = await db.user.create({ data: { name: 'Admin Dois', email: `adm2.${SFX}@t.local`, password: pwd, roleAdmin: true, companyId: comp.id } });
   const comum = await db.user.create({ data: { name: 'Atendente', email: `at.${SFX}@t.local`, password: pwd, roleAdmin: false, roleOrcamentista: true, companyId: comp.id } });
   const adminOutra = await db.user.create({ data: { name: 'Admin Outra', email: `ado.${SFX}@t.local`, password: pwd, roleAdmin: true, companyId: outra.id } });
@@ -94,10 +97,8 @@ async function main() {
   const o1 = await mkV(outra.id, clientOutra.id, 'OA1');
 
   const cpfAdm = gerarCpf();
-  let senhaProvisoria = '';
   let access = '';
   let refresh = '';
-  const SENHA = 'Oficina2026x';
 
   // ---------------- Sistema da oficina: liberar acesso ----------------
   await test('Oficina: usuário sem nível Administrador não libera acesso (403)', async () => {
@@ -120,16 +121,16 @@ async function main() {
     assert.strictEqual(r.status, 400, r.text);
   });
 
-  await test('Oficina: libera acesso com CPF e devolve senha provisória', async () => {
+  await test('Oficina: libera acesso com CPF, sem senha própria do app', async () => {
     const r = await http('POST', `/users/${admin1.id}/acesso-app`, tok(admin2), { cpf: cpfAdm });
     assert.strictEqual(r.status, 201, r.text);
-    assert.match(r.body.senhaProvisoria, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    assert.ok(!('senhaProvisoria' in r.body));
     assert.strictEqual(r.body.cpf, cpfAdm);
     assert.strictEqual(r.body.aguardandoPrimeiroAcesso, true);
-    senhaProvisoria = r.body.senhaProvisoria;
+    const c = await db.appAdminCredential.findUnique({ where: { userId: admin1.id } });
+    assert.strictEqual(c.senhaHash, null);
     const g = await http('GET', `/users/${admin1.id}/acesso-app`, tok(admin2));
     assert.strictEqual(g.body.possuiAcesso, true);
-    assert.ok(!('senhaProvisoria' in g.body));
   });
 
   await test('Oficina: o mesmo CPF não pode ir para outro administrador (409)', async () => {
@@ -138,11 +139,17 @@ async function main() {
   });
 
   // ---------------- App: login ----------------
-  await test('App: senha provisória exige troca; depois entra como ADMIN sem cliente', async () => {
-    const r = await http('POST', '/app-motorista/auth/login', undefined, { cpf: cpfAdm, senha: senhaProvisoria });
+  await test('App: senha inicial do web pendente → 403 WEB_PASSWORD_CHANGE', async () => {
+    await db.user.update({ where: { id: admin1.id }, data: { mustChangePassword: true } });
+    const r = await http('POST', '/app-motorista/auth/login', undefined, { cpf: cpfAdm, senha: SENHA });
     assert.strictEqual(r.status, 403, r.text);
-    assert.strictEqual(r.body.code, 'REQUIRE_PASSWORD_CHANGE');
-    const d = await http('POST', '/app-motorista/auth/definir-senha', undefined, { tempToken: r.body.tempToken, novaSenha: SENHA });
+    assert.strictEqual(r.body.code, 'WEB_PASSWORD_CHANGE');
+    assert.ok(!r.body.tempToken);
+    await db.user.update({ where: { id: admin1.id }, data: { mustChangePassword: false } });
+  });
+
+  await test('App: entra com CPF e a senha do sistema web, como ADMIN sem cliente', async () => {
+    const d = await http('POST', '/app-motorista/auth/login', undefined, { cpf: cpfAdm, senha: SENHA });
     assert.strictEqual(d.status, 200, d.text);
     assert.strictEqual(d.body.motorista.tipo, 'ADMIN');
     assert.strictEqual(d.body.motorista.empresa, null);
@@ -273,11 +280,29 @@ async function main() {
     access = ok.body.accessToken;
   });
 
+  await test('Trocar a senha no web encerra a sessão do app; a nova senha passa a valer no app', async () => {
+    const nova = 'WebNova2026y';
+    await db.user.update({ where: { id: admin1.id }, data: { password: await bcrypt.hash(nova, 10), tokenVersion: { increment: 1 } } });
+    assert.strictEqual((await http('GET', '/app-motorista/me', access)).status, 401);
+    const velha = await http('POST', '/app-motorista/auth/login', undefined, { cpf: cpfAdm, senha: SENHA });
+    assert.strictEqual(velha.status, 400, velha.text);
+    const ok = await http('POST', '/app-motorista/auth/login', undefined, { cpf: cpfAdm, senha: nova });
+    assert.strictEqual(ok.status, 200, ok.text);
+    access = ok.body.accessToken;
+    // Volta a senha original pelo app: vale também no web
+    const t = await http('POST', '/app-motorista/conta/senha', access, { senhaAtual: nova, novaSenha: SENHA });
+    assert.strictEqual(t.status, 200, t.text);
+    access = t.body.accessToken;
+    assert.strictEqual((await http('GET', '/app-motorista/me', access)).status, 200);
+    const web = await http('POST', '/auth/login', undefined, { email: `adm1.${SFX}@t.local`, password: SENHA });
+    assert.strictEqual(web.status, 200, web.text);
+  });
+
   await test('Logout encerra a sessão e fica na auditoria', async () => {
     assert.strictEqual((await http('POST', '/app-motorista/auth/logout', access)).status, 204);
     assert.strictEqual((await http('GET', '/app-motorista/me', access)).status, 401);
     const acoes = (await db.appAuditoria.findMany({ where: { userId: admin1.id }, select: { acao: true } })).map((a: any) => a.acao);
-    for (const a of ['APP_LOGIN_ADMIN', 'APP_SENHA_DEFINIDA', 'APP_ADMIN_CLIENTE', 'APP_LOGOUT']) assert.ok(acoes.includes(a), `auditoria sem ${a}`);
+    for (const a of ['APP_LOGIN_ADMIN', 'APP_SENHA_ALTERADA', 'APP_ADMIN_CLIENTE', 'APP_LOGOUT']) assert.ok(acoes.includes(a), `auditoria sem ${a}`);
   });
 
   // ---------------- Limpeza ----------------
