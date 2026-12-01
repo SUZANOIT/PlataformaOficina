@@ -113,6 +113,30 @@ function vehicleCard(v: any) {
   };
 }
 
+/**
+ * Status do Veículo no atendimento (informado pela oficina na OS), por veículo: o da OS com a
+ * atualização mais recente (OS canceladas/reprovadas não contam). Sem nome do usuário da oficina.
+ */
+async function loadVehicleServiceStatus(scope: PortalScope, vehicleIds: string[]) {
+  const result = new Map<string, { status: string; atualizadoEm: Date | null; quoteId: string; numeroOrcamento: number }>();
+  if (vehicleIds.length === 0) return result;
+  const clientVehicleIds = await getClientVehicleIds(scope);
+  const rows = await basePrisma.quote.findMany({
+    where: quoteWhere(scope, clientVehicleIds, {
+      veiculoId: { in: vehicleIds },
+      statusVeiculo: { not: null },
+      status: { notIn: ['Cancelado', 'Reprovado', 'Recusado'] },
+    }),
+    select: { id: true, numeroOrcamento: true, veiculoId: true, statusVeiculo: true, statusVeiculoAtualizadoEm: true },
+    orderBy: [{ statusVeiculoAtualizadoEm: { sort: 'desc', nulls: 'last' } }, { numeroOrcamento: 'desc' }],
+  });
+  for (const q of rows) {
+    if (!q.veiculoId || !q.statusVeiculo || result.has(q.veiculoId)) continue;
+    result.set(q.veiculoId, { status: q.statusVeiculo, atualizadoEm: q.statusVeiculoAtualizadoEm, quoteId: q.id, numeroOrcamento: q.numeroOrcamento });
+  }
+  return result;
+}
+
 /** Recebíveis da empresa: vinculados às suas OS (direto ou via link) ou lançados com origem no cliente. */
 async function loadClientReceivables(scope: PortalScope, quoteIds: string[]) {
   const receivables = await basePrisma.financialReceivable.findMany({
@@ -350,9 +374,14 @@ export const PortalGestorController = {
         ];
       }
       const vehicles = await loadClientVehiclesFull(scope, extra);
+      const atendimento = await loadVehicleServiceStatus(scope, vehicles.map(v => v.id));
       return res.json(vehicles.map(v => {
         const datas = [v.events[0]?.data, v.trocasOleoMotor[0]?.dataTroca, v.trocasOleoCambio[0]?.dataTroca].filter(Boolean) as Date[];
-        return { ...vehicleCard(v), dataUltimoServico: datas.length ? new Date(Math.max(...datas.map(d => d.getTime()))) : null };
+        return {
+          ...vehicleCard(v),
+          dataUltimoServico: datas.length ? new Date(Math.max(...datas.map(d => d.getTime()))) : null,
+          atendimento: atendimento.get(v.id) || null,
+        };
       }));
     } catch (error) {
       return handlePortalError(res, error, 'listVehicles');
@@ -369,7 +398,8 @@ export const PortalGestorController = {
       const quotes = await loadClientQuotes(scope, { veiculoId: vehicle.id });
       const sections = buildVehicleSections(vehicle, quotes, 'portal');
       const { resumo } = await loadFleetFinancials(scope, { vehicleId: vehicle.id });
-      return res.json({ infoCadastral: vehicleCard(vehicle), ...sections, resumoFinanceiro: resumo });
+      const atendimento = (await loadVehicleServiceStatus(scope, [vehicle.id])).get(vehicle.id) || null;
+      return res.json({ infoCadastral: vehicleCard(vehicle), atendimento, ...sections, resumoFinanceiro: resumo });
     } catch (error) {
       return handlePortalError(res, error, 'getVehicle');
     }

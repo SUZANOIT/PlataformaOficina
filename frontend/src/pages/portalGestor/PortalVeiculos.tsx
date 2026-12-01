@@ -5,6 +5,25 @@ import { portalGestorApi } from '../../services/portalGestor';
 import { useAuth } from '../../hooks/useAuth';
 import { VehicleCockpitTabs, type VehicleCockpitTab } from '../../components/fleet/VehicleCockpitTabs';
 import { Card, EmptyState, Loadable, PageHeader, StatusBadge, Table, btnSecondary, formatDate, inputClass, useLoad } from './ui';
+import { VehicleStatusBadge } from '../../components/VehicleStatus';
+import { formatDateTime } from '../../utils/vehicleStatus';
+
+/** Status do Veículo informado pela oficina na OS mais recente (Diagnóstico, Manutenção, Aguardando Peça, Pronto). */
+function Atendimento({ a, compact = false }: { a?: { status: string; atualizadoEm: string | null; quoteId: string; numeroOrcamento: number } | null; compact?: boolean }) {
+  if (!a) return <span className="text-sm text-muted-foreground">—</span>;
+  return (
+    <span className={compact ? 'inline-flex flex-wrap items-center gap-x-2 gap-y-1' : 'block'}>
+      <VehicleStatusBadge status={a.status} />
+      <Link
+        to={`/portal/ordens-servico?abrir=${a.quoteId}`}
+        onClick={e => e.stopPropagation()}
+        className={`${compact ? '' : 'mt-1 block '}whitespace-nowrap text-xs text-link hover:underline`}
+      >
+        OS #{a.numeroOrcamento}{a.atualizadoEm ? ` · ${formatDateTime(a.atualizadoEm)}` : ''}
+      </Link>
+    </span>
+  );
+}
 
 const STATUS_FILTROS = [
   { value: 'all', label: 'Todos' },
@@ -97,7 +116,7 @@ export function PortalVeiculos() {
             <>
               {/* Computador: tabela */}
               <div className="hidden lg:block">
-                <Table head={['Veículo', 'Frota / Subfrota', 'KM atual', 'Motorista', 'Último serviço', 'Status', '']}>
+                <Table head={['Veículo', 'Status do veículo', 'Frota / Subfrota', 'KM atual', 'Motorista', 'Último serviço', 'Cadastro', '']}>
                   {veiculos.map(v => (
                     <tr key={v.id} className="hover:bg-muted/40">
                       <td className="px-4 py-3">
@@ -107,6 +126,7 @@ export function PortalVeiculos() {
                           {v.anoFabricacao}/{v.anoModelo}{v.prefixo ? ` · Prefixo ${v.prefixo}` : ''}
                         </span>
                       </td>
+                      <td className="px-4 py-3"><Atendimento a={v.atendimento} /></td>
                       <td className="px-4 py-3 text-foreground">{frotaTexto(v) || <span className="text-muted-foreground">—</span>}</td>
                       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-foreground">{km(v.kmAtual)}</td>
                       <td className="max-w-[12rem] truncate px-4 py-3 text-foreground" title={motoristasTexto(v)}>{motoristasTexto(v) || <span className="text-muted-foreground">—</span>}</td>
@@ -135,6 +155,12 @@ export function PortalVeiculos() {
                         </div>
                         <StatusBadge status={v.status} />
                       </div>
+                      {v.atendimento && (
+                        <div className="mt-3">
+                          <p className="text-xs text-muted-foreground">Status do veículo</p>
+                          <div className="mt-1"><Atendimento a={v.atendimento} compact /></div>
+                        </div>
+                      )}
                       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                         <div><dt className="text-xs text-muted-foreground">KM atual</dt><dd className="tabular-nums text-foreground">{km(v.kmAtual)}</dd></div>
                         <div><dt className="text-xs text-muted-foreground">Último serviço</dt><dd className="text-foreground">{formatDate(v.dataUltimoServico)}</dd></div>
@@ -184,6 +210,14 @@ export function PortalVeiculoDetalhe() {
                 description={[details.infoCadastral.frota, details.infoCadastral.subfrota].filter(Boolean).join(' / ') || undefined}
                 actions={<StatusBadge status={details.infoCadastral.status} />}
               />
+              {details.atendimento && (
+                <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Status do veículo na oficina</p>
+                    <div className="mt-1"><Atendimento a={details.atendimento} compact /></div>
+                  </div>
+                </Card>
+              )}
               <Card className="overflow-hidden">
                 <VehicleCockpitTabs vehicleDetails={vehicleDetails} detailsTab={tab} setDetailsTab={setTab} audience="portal" />
               </Card>
