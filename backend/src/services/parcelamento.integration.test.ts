@@ -26,7 +26,7 @@ const { todaySaoPaulo } = require('./parcelamento.rules');
 // Armazenamento simulado
 const stored = new Map<string, { name: string; size: number }>();
 let seq = 0;
-svc.setParcelamentoStorage({
+const memStorage = {
   async upload(file: any, clientId: string, pasta: string) {
     const key = `clientes/${clientId}/boletos/${pasta}/${++seq}-${file.originalname}`;
     stored.set(key, { name: file.originalname, size: file.size });
@@ -37,7 +37,8 @@ svc.setParcelamentoStorage({
     if (!stored.has(key)) throw new svc.ParcelamentoError(404, 'Arquivo do boleto indisponível no armazenamento.');
     return `https://storage.test/${key}?sig=1`;
   },
-});
+};
+svc.setParcelamentoStorage(memStorage);
 
 const SFX = Math.random().toString(36).slice(2, 8);
 let base = '';
@@ -370,6 +371,99 @@ async function main() {
     r = await http('POST', '/financial/parcelamentos', A, { clientId: clientY.id, quoteIds: [qY2.id], modalidade: 'TRANSFERENCIA', quantidadeParcelas: 3, dataPrimeiraParcela: addDays(today, 3) });
     assert.strictEqual(r.status, 201);
     assert.deepStrictEqual(r.body.parcelas.map((p: any) => p.valor), [333.33, 333.33, 333.34]);
+  });
+
+  await test('Geração automática: uma conta por parcela, 01/03, pendente, cliente e parcelamento; sem duplicar', async () => {
+    const qA = await mkQuote(compA.id, clientX.id, 1000.01, 'Aprovado');
+    const body = { clientId: clientX.id, quoteIds: [qA.id], modalidade: 'PIX', quantidadeParcelas: 3, dataPrimeiraParcela: addDays(today, 10), chaveConfirmacao: `chave-${SFX}-0001` };
+    const r1 = await http('POST', '/financial/parcelamentos', A, body);
+    assert.strictEqual(r1.status, 201, JSON.stringify(r1.body));
+    const recs = await db.financialReceivable.findMany({ where: { origem_id: r1.body.id }, orderBy: { vencimento: 'asc' } });
+    assert.strictEqual(recs.length, 3);
+    assert.deepStrictEqual(recs.map((x: any) => x.valor), [333.33, 333.33, 333.35]);
+    assert.ok(recs.every((x: any) => x.status === 'PENDENTE' && x.formaRecebimento === 'PIX' && x.cliente === 'Transportes X LTDA'));
+    assert.deepStrictEqual(recs.map((x: any) => (x.descricao.match(/Parcela (\d\d\/\d\d)/) || [])[1]), ['01/03', '02/03', '03/03']);
+    assert.deepStrictEqual(recs.map((x: any) => x.vencimento.toISOString().slice(0, 10)), r1.body.parcelas.map((p: any) => p.vencimento.slice(0, 10)));
+    assert.strictEqual(await db.financialAudit.count({ where: { receivableId: { in: recs.map((x: any) => x.id) }, action: 'CREATE' } }), 3);
+    // Confirmar de novo (mesma chave): devolve o mesmo parcelamento, nada é gerado de novo
+    const r2 = await http('POST', '/financial/parcelamentos', A, body);
+    assert.strictEqual(r2.status, 200);
+    assert.strictEqual(r2.body.id, r1.body.id);
+    assert.strictEqual(r2.body.jaGerado, true);
+    assert.strictEqual(await db.financialReceivable.count({ where: { origem_tipo: 'PARCELAMENTO', linkedQuotes: { some: { quoteId: qA.id } } } }), 3);
+    assert.strictEqual(await db.parcelamento.count({ where: { orcamentos: { some: { quoteId: qA.id } } } }), 1);
+    // Duas confirmações simultâneas com outra chave e outro orçamento: só uma gera
+    const qB = await mkQuote(compA.id, clientX.id, 300, 'Aprovado');
+    const b2 = { ...body, quoteIds: [qB.id], chaveConfirmacao: `chave-${SFX}-0002` };
+    const [s1, s2] = await Promise.all([http('POST', '/financial/parcelamentos', A, b2), http('POST', '/financial/parcelamentos', A, b2)]);
+    assert.deepStrictEqual([s1.status, s2.status].sort(), [200, 201]);
+    assert.strictEqual(s1.body.id, s2.body.id);
+    assert.strictEqual(await db.financialReceivable.count({ where: { origem_id: s1.body.id } }), 3);
+    // Outra oficina não recupera o parcelamento pela chave
+    const outra = await http('POST', '/financial/parcelamentos', tok(adminB), { ...body, clientId: clientB.id, quoteIds: [qB.id] });
+    assert.notStrictEqual(outra.status, 200);
+    // Contas a Receber: filtro pelo cliente traz as parcelas; cada uma mostra o parcelamento e o número
+    const list = await http('GET', `/financial/receivables?origemTipo=CLIENTE&origemId=${clientX.id}&limit=100`, A);
+    assert.strictEqual(list.status, 200);
+    const doParc = list.body.receivables.filter((x: any) => x.parcelamentoParcela?.parcelamento.id === r1.body.id);
+    assert.deepStrictEqual(doParc.map((x: any) => x.parcelamentoParcela.numero), [1, 2, 3]);
+    assert.ok(!list.body.receivables.some((x: any) => x.parcelamentoParcela && x.parcelamentoParcela.parcelamento.clientId !== clientX.id));
+    const porTipo = await http('GET', '/financial/receivables?origemTipo=PARCELAMENTO&limit=100', A);
+    assert.ok(porTipo.body.receivables.length >= 6 && porTipo.body.receivables.every((x: any) => x.origem_tipo === 'PARCELAMENTO'));
+  });
+
+  await test('Transacional: falha no meio da geração não deixa parcelamento, contas nem boletos', async () => {
+    const qF = await mkQuote(compA.id, clientX.id, 900, 'Aprovado');
+    const contar = async () => ({
+      parc: await db.parcelamento.count({ where: { orcamentos: { some: { quoteId: qF.id } } } }),
+      contas: await db.financialReceivable.count({ where: { linkedQuotes: { some: { quoteId: qF.id } } } }),
+    });
+    const form = () => {
+      const f = new FormData();
+      f.append('dados', JSON.stringify({ clientId: clientX.id, quoteIds: [qF.id], modalidade: 'BOLETO', quantidadeParcelas: 3, dataPrimeiraParcela: addDays(today, 5) }));
+      f.append('boleto_1', pdf('b1.pdf'));
+      f.append('boleto_2', pdf('b2.pdf'));
+      return f;
+    };
+    const arquivosAntes = stored.size;
+    // 1) O banco recusa a 2ª conta a receber: nada fica gravado e os boletos enviados são apagados
+    await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION parc_test_falha() RETURNS trigger AS $$ BEGIN
+      IF NEW.descricao LIKE '%Parcela 02/03%' AND NEW.valor = 300 THEN RAISE EXCEPTION 'falha simulada'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER parc_test_falha BEFORE INSERT ON "FinancialReceivable" FOR EACH ROW EXECUTE FUNCTION parc_test_falha()`);
+    try {
+      const r = await http('POST', '/financial/parcelamentos', A, form());
+      assert.strictEqual(r.status, 500, JSON.stringify(r.body));
+    } finally {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS parc_test_falha ON "FinancialReceivable"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS parc_test_falha()`);
+    }
+    assert.deepStrictEqual(await contar(), { parc: 0, contas: 0 });
+    assert.strictEqual(stored.size, arquivosAntes, 'boletos enviados devem ser removidos');
+    // 2) Falha no envio do 2º boleto: nada é gerado e o 1º boleto é apagado
+    let envios = 0;
+    svc.setParcelamentoStorage({
+      async upload(file: any, clientId: string, pasta: string) {
+        if (++envios === 2) throw new Error('armazenamento indisponível');
+        const key = `clientes/${clientId}/boletos/${pasta}/${++seq}-${file.originalname}`;
+        stored.set(key, { name: file.originalname, size: file.size });
+        return { bucket: 'test', key, contentType: file.mimetype, size: file.size };
+      },
+      async remove(key: string) { stored.delete(key); },
+      async downloadUrl(key: string) { return key; },
+    });
+    try {
+      const r = await http('POST', '/financial/parcelamentos', A, form());
+      assert.strictEqual(r.status, 500);
+    } finally {
+      svc.setParcelamentoStorage(memStorage);
+    }
+    assert.deepStrictEqual(await contar(), { parc: 0, contas: 0 });
+    assert.strictEqual(stored.size, arquivosAntes);
+    // 3) Depois da falha, a mesma operação funciona e gera as 3 contas
+    const ok = await http('POST', '/financial/parcelamentos', A, form());
+    assert.strictEqual(ok.status, 201, JSON.stringify(ok.body));
+    assert.deepStrictEqual(await contar(), { parc: 1, contas: 3 });
+    assert.strictEqual(await db.financialReceivable.aggregate({ where: { origem_id: ok.body.id }, _sum: { valor: true } }).then((x: any) => Math.round(x._sum.valor * 100)), 90000);
   });
 
   await test('Um orçamento em 1 parcela, modalidade Outro com descrição', async () => {

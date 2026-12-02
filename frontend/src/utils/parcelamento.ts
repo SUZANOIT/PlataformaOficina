@@ -69,6 +69,9 @@ export function previewCronograma(quotes: QuotePreview[], quantidade: number, pr
   }));
 }
 
+/** Número da parcela com dois dígitos: 01/05. */
+export const rotuloParcela = (numero: number, total: number) => `${String(numero).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
+
 /** DD/MM/AAAA de uma data gravada como dia (vencimentos ao meio-dia UTC). */
 export const formatDia = (v?: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('/') : '—');
 /** DD/MM/AAAA de um instante (data de criação), no fuso do navegador. */
@@ -118,3 +121,6 @@ export function boletoInvalido(file: File) {
   if (file.size > MAX_BOLETO_MB * 1024 * 1024) return `O boleto pode ter no máximo ${MAX_BOLETO_MB} MB.`;
   return null;
 }
+
+/** Código exibido do parcelamento (PARC-00001). */
+export const codigoParcelamento = (numero: number) => `PARC-${String(numero).padStart(5, '0')}`;

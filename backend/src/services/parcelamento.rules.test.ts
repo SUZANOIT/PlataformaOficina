@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert';
 import {
-  alocarProporcional, buildCronograma, codigoParcelamento, dateOnly, parcelaStatusFromReceivable, parseDueDate, resumoParcelas,
+  alocarProporcional, buildCronograma, codigoParcelamento, conferirCronograma, rotuloParcela, dateOnly, parcelaStatusFromReceivable, parseDueDate, resumoParcelas,
   situacaoParcela, statusParcelamento, toCents,
 } from './parcelamento.rules';
 
@@ -116,6 +116,20 @@ t('Resumo: pago, em aberto, vencido e próximo vencimento', () => {
   ], '2027-02-15');
   assert.deepStrictEqual([r.valorPago, r.valorEmAberto, r.valorVencido, r.parcelasPagas, r.parcelasVencidas], [33.33, 66.67, 33.33, 1, 1]);
   assert.strictEqual(dateOnly(r.proximoVencimento!), '2027-02-10');
+});
+
+t('Número da parcela com dois dígitos (01/05)', () => {
+  assert.deepStrictEqual([rotuloParcela(1, 5), rotuloParcela(5, 5), rotuloParcela(12, 48)], ['01/05', '05/05', '12/48']);
+});
+
+t('Conferência de consistência antes de gravar', () => {
+  const quotes = [{ id: 'a', numeroOrcamento: 1, total: 100 }, { id: 'b', numeroOrcamento: 2, total: 50.01 }];
+  const c = buildCronograma(quotes, 3, d('2027-01-10'));
+  assert.strictEqual(conferirCronograma(c, quotes, 3), null);
+  assert.match(conferirCronograma(c, quotes, 4)!, /pedidas 4/);
+  const somaErrada = { ...c, parcelas: c.parcelas.map((p, i) => (i === 2 ? { ...p, valor: p.valor + 0.01 } : p)) };
+  assert.match(conferirCronograma(somaErrada, quotes, 3)!, /não confere/);
+  assert.match(conferirCronograma(c, [{ id: 'a', numeroOrcamento: 1, total: 100 }, { id: 'b', numeroOrcamento: 2, total: 50 }], 3)!, /não confere/);
 });
 
 console.log(`\n${n} testes passaram.`);

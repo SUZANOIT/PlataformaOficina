@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Ban, Edit, Eye, FileDown, Plus, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { MODALIDADES, apiError, parcelamentoApi, type ParcelamentoDetalhe, type ParcelamentoListItem } from '../../services/parcelamento';
-import { formatBRL, formatDia, formatDocumento, formatInstante , toPdfData } from '../../utils/parcelamento';
+import { formatBRL, formatDia, formatDocumento, formatInstante, toPdfData } from '../../utils/parcelamento';
 import { ParcelamentoPdfTemplate } from '../../components/ParcelamentoPdfTemplate';
 import { useGeneratePdf } from '../../hooks/useGeneratePdf';
 import { TablePagination } from '../../components/ui/TablePagination';

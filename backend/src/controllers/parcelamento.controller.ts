@@ -96,8 +96,13 @@ export const ParcelamentoController = {
       dataPrimeiraParcela: String(dados?.dataPrimeiraParcela || ''),
       observacoes: dados?.observacoes ?? null,
       boletos,
+      chaveConfirmacao: dados?.chaveConfirmacao ?? null,
     });
-    AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PARCELAMENTO_CRIADO', `Parcelamento ${parc.id} criado`, 'SUCCESS');
+    if (parc.jaGerado) {
+      AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PARCELAMENTO_CRIADO', `Confirmação repetida do parcelamento ${parc.id}: nada gerado de novo`, 'DUPLICATE_ATTEMPT');
+      return res.status(200).json({ ...(await getParcelamento(ctx.companyId, parc.id)), jaGerado: true });
+    }
+    AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PARCELAMENTO_CRIADO', `Parcelamento ${parc.id} criado com ${parc.quantidadeParcelas} conta(s) a receber`, 'SUCCESS');
     return res.status(201).json(await getParcelamento(ctx.companyId, parc.id));
   }),
 

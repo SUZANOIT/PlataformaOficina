@@ -1,7 +1,7 @@
 import { forwardRef } from 'react';
 import { mcaLogoBase64 } from '../assets/mcaLogoBase64';
 import type { EmpresaPdf } from '../services/parcelamento';
-import { formatBRL, formatDia, formatDocumento, formatInstante, STATUS_PARCELA } from '../utils/parcelamento';
+import { formatBRL, formatDia, formatDocumento, formatInstante, STATUS_PARCELA, rotuloParcela } from '../utils/parcelamento';
 
 /**
  * Dados mínimos do demonstrativo. Serve para o parcelamento salvo (visualização
@@ -148,7 +148,7 @@ export const ParcelamentoPdfTemplate = forwardRef<HTMLDivElement, { data: Parcel
         <div className="border-x border-b border-slate-200 rounded-b-md overflow-hidden">
           {data.parcelas.map(p => (
             <div key={p.numero} className="flex border-b border-slate-100 odd:bg-slate-50/50 even:bg-white avoid-page-break">
-              <div className={`${td} font-semibold text-slate-900`} style={{ width: '10%' }}>{p.numero}/{data.parcelas.length}</div>
+              <div className={`${td} font-semibold text-slate-900`} style={{ width: '10%' }}>{rotuloParcela(p.numero, data.parcelas.length)}</div>
               <div className={`${td} text-slate-700`} style={{ width: '14%' }}>{formatDia(p.vencimento)}</div>
               <div className={`${td} text-slate-700 break-words`} style={{ width: '26%' }}>{p.orcamentos.map(o => `#${o.numeroOrcamento}`).join(', ')}</div>
               <div className={`${td} text-right font-semibold text-slate-900`} style={{ width: '16%' }}>{formatBRL(p.valor)}</div>

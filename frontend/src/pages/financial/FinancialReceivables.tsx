@@ -16,6 +16,8 @@ import {
 import { toast } from 'sonner';
 import { ModalFooterActions } from '../../components/ui/ModalFooterActions';
 import { useAuth } from '../../hooks/useAuth';
+import { Link } from 'react-router-dom';
+import { codigoParcelamento, rotuloParcela } from '../../utils/parcelamento';
 
 interface Attachment {
   id?: string;
@@ -58,6 +60,7 @@ interface Receivable {
   status: string;
   quoteId?: string | null;
   quote?: { id: string; numeroOrcamento: number } | null;
+  parcelamentoParcela?: { numero: number; parcelamento: { id: string; numero: number; quantidadeParcelas: number; clientId: string } } | null;
   attachments: Attachment[];
   createdAt?: string;
   updatedAt?: string;
@@ -687,6 +690,7 @@ export function FinancialReceivables() {
           <option value="">Todos os Tipos de Origem</option>
           <option value="CLIENTE">Cliente</option>
           <option value="PLATAFORMA">Plataforma</option>
+          <option value="PARCELAMENTO">Parcelamento</option>
         </select>
 
         <select 
@@ -768,6 +772,11 @@ export function FinancialReceivables() {
                         )}
                         <span className="truncate">{r.cliente}</span>
                       </div>
+                      {r.parcelamentoParcela && (
+                        <Link to={`/financial/parcelamentos/${r.parcelamentoParcela.parcelamento.id}`} className="text-[10px] text-primary font-bold flex items-center gap-1 mt-0.5 truncate hover:underline" title="Parcelamento de origem">
+                          <span className="truncate">📋 {codigoParcelamento(r.parcelamentoParcela.parcelamento.numero)} · Parcela {rotuloParcela(r.parcelamentoParcela.numero, r.parcelamentoParcela.parcelamento.quantidadeParcelas)}</span>
+                        </Link>
+                      )}
                       {r.quote && (
                         <div className="text-[10px] text-primary font-bold flex items-center gap-1 mt-0.5 truncate" title="Orçamento vinculado">
                           <span className="truncate">📋 Ref. Orçamento #{r.quote.numeroOrcamento}</span>
@@ -1375,6 +1384,14 @@ export function FinancialReceivables() {
                     <span className="font-bold text-foreground">{selectedReceivable.cliente}</span>
                   </div>
                 </div>
+                {selectedReceivable.parcelamentoParcela && (
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Parcelamento de origem</span>
+                    <Link to={`/financial/parcelamentos/${selectedReceivable.parcelamentoParcela.parcelamento.id}`} className="font-extrabold text-primary hover:underline">
+                      {codigoParcelamento(selectedReceivable.parcelamentoParcela.parcelamento.numero)} · Parcela {rotuloParcela(selectedReceivable.parcelamentoParcela.numero, selectedReceivable.parcelamentoParcela.parcelamento.quantidadeParcelas)}
+                    </Link>
+                  </div>
+                )}
                 {(selectedReceivable as any).linkedQuotes && (selectedReceivable as any).linkedQuotes.length > 0 ? (
                   <div>
                     <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Orçamentos Vinculados</span>
