@@ -1,3 +1,4 @@
+import type { NovoItem } from './fila';
 import type { Combustivel, CondicaoGeral, EnvioInspecao, ItemChecklist, ModeloChecklist, RespostaValor, TipoChecklist } from '../api/types';
 
 /**
@@ -24,6 +25,29 @@ export interface Rascunho {
   iniciadaEm: string;
   respostas: Record<string, RespostaRascunho>;
   observacoes?: string;
+  /** Fotos guardadas no aparelho (itemId null = foto geral do caminhão); enviadas depois do checklist */
+  fotos?: FotoRascunho[];
+}
+
+export interface FotoRascunho {
+  id: string; // UUID gerado no aparelho (chave de idempotência do arquivo)
+  itemId: string | null;
+  uri: string;
+  mimeType: string;
+  capturadoEm: string;
+}
+
+/** Fotos do checklist como itens da fila de envio (só as de itens ainda NÃO OK, mais as gerais). */
+export function fotosParaFila(rascunho: Rascunho, dono: string, placa: string): NovoItem[] {
+  return (rascunho.fotos || [])
+    .filter(f => !f.itemId || rascunho.respostas[f.itemId]?.resposta === 'NAO_OK')
+    .map(f => ({
+      tipo: 'ARQUIVO' as const, id: f.id, dono, dependeDe: rascunho.id, descricao: `Foto do checklist · ${placa}`,
+      payload: {
+        id: f.id, registroTipo: 'INSPECAO' as const, registroId: rascunho.id, tipo: f.itemId ? 'FOTO_ITEM' as const : 'FOTO_CHECKLIST' as const,
+        itemId: f.itemId, capturadoEm: f.capturadoEm, uri: f.uri, mimeType: f.mimeType,
+      },
+    }));
 }
 
 export const MIN_DESCRICAO = 3;

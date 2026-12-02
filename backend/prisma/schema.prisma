@@ -133,6 +133,8 @@ model Company {
   checklistModelos      ChecklistModelo[]
   inspecoes             Inspecao[]
   ocorrencias           Ocorrencia[]
+  abastecimentos        Abastecimento[]
+  gestaoArquivos        GestaoVeiculoArquivo[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -191,6 +193,8 @@ model Client {
   appAdminSessoes       AppAdminSession[]
   inspecoes             Inspecao[]
   ocorrencias           Ocorrencia[]
+  abastecimentos        Abastecimento[]
+  gestaoArquivos        GestaoVeiculoArquivo[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
   parcelamentos         Parcelamento[]
@@ -572,6 +576,8 @@ model Vehicle {
   motoristasVinculados  FleetDriverVehicle[]
   inspecoes             Inspecao[]
   ocorrencias           Ocorrencia[]
+  abastecimentos        Abastecimento[]
+  gestaoArquivos        GestaoVeiculoArquivo[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -2463,44 +2469,49 @@ model ChecklistModeloItem {
 
 // Inspeção enviada pelo app. Finalizada = imutável.
 model Inspecao {
-  id                String             @id // UUID gerado no aparelho (idempotência)
-  companyId         String             @map("empresa_id")
-  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId          String             @map("cliente_id")
-  client            Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  vehicleId         String             @map("vehicle_id")
-  vehicle           Vehicle            @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  id                String                 @id // UUID gerado no aparelho (idempotência)
+  companyId         String                 @map("empresa_id")
+  company           Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId          String                 @map("cliente_id")
+  client            Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId         String                 @map("vehicle_id")
+  vehicle           Vehicle                @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
   // Autor: motorista ou administrador da oficina
-  driverId          String?            @map("driver_id")
-  userId            String?            @map("usuario_id")
-  autorNome         String             @map("autor_nome")
-  autorCpf          String             @map("autor_cpf") // mascarado
+  driverId          String?                @map("driver_id")
+  userId            String?                @map("usuario_id")
+  autorNome         String                 @map("autor_nome")
+  autorCpf          String                 @map("autor_cpf") // mascarado
   tipo              String // PRE_VIAGEM, RETORNO
   // APROVADO, AGUARDANDO_AVALIACAO, REPROVADO, AGUARDANDO_MANUTENCAO
   status            String
   motivo            String?
-  modeloId          String             @map("modelo_id")
-  modeloVersao      Int                @map("modelo_versao")
+  modeloId          String                 @map("modelo_id")
+  modeloVersao      Int                    @map("modelo_versao")
   km                Int
-  observacoes       String?            @db.Text
-  iniciadaEm        DateTime           @map("iniciada_em") // relógio do aparelho
-  finalizadaEm      DateTime           @map("finalizada_em") // relógio do aparelho
-  recebidaEm        DateTime           @default(now()) @map("recebida_em") // relógio do servidor
-  declaracaoAceita  Boolean            @map("declaracao_aceita")
+  observacoes       String?                @db.Text
+  iniciadaEm        DateTime               @map("iniciada_em") // relógio do aparelho
+  finalizadaEm      DateTime               @map("finalizada_em") // relógio do aparelho
+  recebidaEm        DateTime               @default(now()) @map("recebida_em") // relógio do servidor
+  declaracaoAceita  Boolean                @map("declaracao_aceita")
   // SHA-256 do conteúdo da inspeção (confirmação eletrônica)
-  conteudoHash      String             @map("conteudo_hash")
+  conteudoHash      String                 @map("conteudo_hash")
   dispositivo       String?
-  totalNaoOk        Int                @default(0) @map("total_nao_ok")
-  totalImpeditivos  Int                @default(0) @map("total_impeditivos")
+  totalNaoOk        Int                    @default(0) @map("total_nao_ok")
+  totalImpeditivos  Int                    @default(0) @map("total_impeditivos")
   // Checklist de retorno: inspeção de saída que ele encerra (uma volta por saída)
-  inspecaoSaidaId   String?            @unique @map("inspecao_saida_id")
-  inspecaoSaida     Inspecao?          @relation("SaidaRetorno", fields: [inspecaoSaidaId], references: [id], onDelete: SetNull)
-  retorno           Inspecao?          @relation("SaidaRetorno")
+  inspecaoSaidaId   String?                @unique @map("inspecao_saida_id")
+  inspecaoSaida     Inspecao?              @relation("SaidaRetorno", fields: [inspecaoSaidaId], references: [id], onDelete: SetNull)
+  retorno           Inspecao?              @relation("SaidaRetorno")
   combustivel       String? // RESERVA, UM_QUARTO, METADE, TRES_QUARTOS, CHEIO
-  condicaoGeral     String?            @map("condicao_geral") // BOA, REGULAR, RUIM
-  totalNovasAvarias Int                @default(0) @map("total_novas_avarias")
+  condicaoGeral     String?                @map("condicao_geral") // BOA, REGULAR, RUIM
+  totalNovasAvarias Int                    @default(0) @map("total_novas_avarias")
+  // Localização do aparelho ao finalizar (opcional: só quando o motorista permite)
+  latitude          Float?
+  longitude         Float?
+  precisaoMetros    Float?                 @map("precisao_metros")
   respostas         InspecaoResposta[]
   ocorrencias       Ocorrencia[]
+  arquivos          GestaoVeiculoArquivo[]
 
   @@index([companyId])
   @@index([clientId])
@@ -2562,6 +2573,85 @@ model Ocorrencia {
   @@index([clientId])
   @@index([vehicleId, status])
   @@map("ocorrencias")
+}
+
+// ==========================================================================
+// Gestão de Veículos (Portal do Cliente): abastecimentos e arquivos (fotos do
+// checklist, comprovantes) enviados pelo App Motorista. Registros vindos do app
+// são imutáveis (trigger no banco) e o id é gerado no aparelho (idempotência).
+// ==========================================================================
+
+model Abastecimento {
+  id             String                 @id // UUID gerado no aparelho (chave de idempotência)
+  companyId      String                 @map("empresa_id")
+  company        Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId       String                 @map("cliente_id")
+  client         Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId      String                 @map("vehicle_id")
+  vehicle        Vehicle                @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  // Subfrota/contrato do veículo no momento do registro (cópia)
+  subfrota       String?
+  // Autor: motorista (CPF do login) ou administrador da oficina
+  driverId       String?                @map("driver_id")
+  userId         String?                @map("usuario_id")
+  autorNome      String                 @map("autor_nome")
+  autorCpf       String                 @map("autor_cpf") // mascarado
+  km             Int
+  combustivel    String // DIESEL_S10, DIESEL_S500, GASOLINA, ETANOL, GNV, ARLA_32, OUTRO
+  litros         Decimal                @db.Decimal(10, 3)
+  valorLitro     Decimal                @map("valor_litro") @db.Decimal(10, 3)
+  valorTotal     Decimal                @map("valor_total") @db.Decimal(12, 2)
+  postoNome      String?                @map("posto_nome")
+  postoCnpj      String?                @map("posto_cnpj") // só dígitos
+  observacoes    String?                @db.Text
+  latitude       Float?
+  longitude      Float?
+  precisaoMetros Float?                 @map("precisao_metros")
+  abastecidoEm   DateTime               @map("abastecido_em") // data e hora do abastecimento (aparelho)
+  criadoEm       DateTime               @map("criado_em") // registro criado no aparelho
+  recebidoEm     DateTime               @default(now()) @map("recebido_em") // sincronizado (servidor)
+  dispositivo    String?
+  conteudoHash   String                 @map("conteudo_hash")
+  arquivos       GestaoVeiculoArquivo[]
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([vehicleId, abastecidoEm])
+  @@index([driverId])
+  @@map("abastecimentos")
+}
+
+model GestaoVeiculoArquivo {
+  id              String         @id // UUID gerado no aparelho (chave de idempotência)
+  companyId       String         @map("empresa_id")
+  company         Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId        String         @map("cliente_id")
+  client          Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId       String         @map("vehicle_id")
+  vehicle         Vehicle        @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  driverId        String?        @map("driver_id")
+  userId          String?        @map("usuario_id")
+  // Exatamente um registro dono (checklist ou abastecimento)
+  inspecaoId      String?        @map("inspecao_id")
+  inspecao        Inspecao?      @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  abastecimentoId String?        @map("abastecimento_id")
+  abastecimento   Abastecimento? @relation(fields: [abastecimentoId], references: [id], onDelete: Cascade)
+  // FOTO_CHECKLIST (geral), FOTO_ITEM (item do checklist), COMPROVANTE (nota fiscal / cupom)
+  tipo            String
+  itemId          String?        @map("item_id")
+  bucket          String
+  storageKey      String         @map("storage_key")
+  contentType     String         @map("content_type")
+  tamanho         Int
+  sha256          String
+  capturadoEm     DateTime?      @map("capturado_em") // aparelho
+  recebidoEm      DateTime       @default(now()) @map("recebido_em") // servidor
+
+  @@index([clientId])
+  @@index([vehicleId, recebidoEm])
+  @@index([inspecaoId])
+  @@index([abastecimentoId])
+  @@map("gestao_veiculo_arquivos")
 }
 
 // ==========================================================================

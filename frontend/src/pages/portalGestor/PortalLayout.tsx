@@ -2,16 +2,20 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard, Building2, Truck, CheckSquare, Wrench,
-  FileText, IdCard, Receipt, KeyRound, LogOut, Menu, X, Eye, ArrowLeft,
+  FileText, IdCard, Receipt, KeyRound, LogOut, Menu, X, Eye, ArrowLeft, Gauge,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { formatCnpj } from './ui';
 import { NotificationBell } from '../../components/NotificationBell';
+import { GESTAO_VEICULOS_SUBMENU } from './gestaoVeiculos/util';
 
-const MENU = [
+type ItemMenu = { to: string; label: string; icon: typeof Truck; end?: boolean; filhos?: { to: string; label: string; end?: boolean }[] };
+
+const MENU: ItemMenu[] = [
   { to: '/portal', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/portal/empresa', label: 'Cadastro da Empresa', icon: Building2 },
   { to: '/portal/veiculos', label: 'Meus Veículos', icon: Truck },
+  { to: '/portal/gestao-veiculos', label: 'Gestão de Veículos', icon: Gauge, filhos: GESTAO_VEICULOS_SUBMENU },
   { to: '/portal/ordens-servico', label: 'Ordens de Serviço', icon: CheckSquare },
   { to: '/portal/manutencao', label: 'Manutenção', icon: Wrench },
   { to: '/portal/documentos', label: 'Nota Fiscal', icon: FileText },
@@ -29,20 +33,39 @@ export function PortalLayout() {
 
   const nav = (
     <nav aria-label="Portal do Gestor de Frota" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4">
-      {MENU.map(({ to, label, icon: Icon, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          onClick={() => setOpen(false)}
-          className={({ isActive }) =>
-            `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-              isActive ? 'bg-primary/10 text-link' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-            }`}
-        >
-          <Icon size={17} aria-hidden="true" />
-          {label}
-        </NavLink>
+      {MENU.map(({ to, label, icon: Icon, end, filhos }) => (
+        <div key={to}>
+          <NavLink
+            to={to}
+            end={end}
+            onClick={() => setOpen(false)}
+            className={({ isActive }) =>
+              `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                isActive && !filhos ? 'bg-primary/10 text-link' : isActive ? 'text-link' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+          >
+            <Icon size={17} aria-hidden="true" />
+            {label}
+          </NavLink>
+          {filhos && (
+            <div className="mb-1 ml-[1.35rem] mt-0.5 flex flex-col gap-0.5 border-l border-border pl-3">
+              {filhos.map(f => (
+                <NavLink
+                  key={f.to}
+                  to={f.to}
+                  end={f.end}
+                  onClick={() => setOpen(false)}
+                  className={({ isActive }) =>
+                    `rounded-md px-2 py-1.5 text-[13px] transition-colors ${
+                      isActive ? 'bg-primary/10 font-medium text-link' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                >
+                  {f.label}
+                </NavLink>
+              ))}
+            </div>
+          )}
+        </div>
       ))}
     </nav>
   );

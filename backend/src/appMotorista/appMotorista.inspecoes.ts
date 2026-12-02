@@ -21,6 +21,12 @@ import { CATEGORIAS, COMBUSTIVEIS, CONDICOES_GERAIS, TIPOS_CHECKLIST } from '../
 
 const MAX_FUTURO_MS = 10 * 60 * 1000; // tolerância para o relógio do aparelho
 
+export const localizacaoSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  precisaoMetros: z.number().min(0).max(100_000).nullish(),
+});
+
 const inspecaoSchema = z.object({
   id: z.string().uuid(),
   tipo: z.enum(TIPOS_CHECKLIST),
@@ -35,6 +41,8 @@ const inspecaoSchema = z.object({
   combustivel: z.enum(COMBUSTIVEIS).nullish(),
   condicaoGeral: z.enum(CONDICOES_GERAIS).nullish(),
   declaracaoAceita: z.literal(true, { message: 'Confirme a declaração para enviar a inspeção.' }),
+  // Localização do aparelho ao finalizar (opcional; versões antigas do app não enviam)
+  localizacao: localizacaoSchema.nullish(),
   respostas: z.array(z.object({
     itemId: z.string().min(1).max(64),
     resposta: z.enum(['OK', 'NAO_OK', 'NA']),
@@ -46,19 +54,26 @@ const inspecaoSchema = z.object({
 const ipDe = (req: Request) => req.ip || req.socket?.remoteAddress || null;
 
 /** Inspeções que o usuário do app pode ver: as que ele mesmo fez. */
-function doAutor(scope: DriverScope): Prisma.InspecaoWhereInput {
+export function doAutor(scope: DriverScope): Prisma.InspecaoWhereInput {
   return scope.tipo === 'MOTORISTA'
     ? { driverId: scope.driverId, companyId: scope.companyId, clientId: scope.clientId }
     : { userId: scope.userId, companyId: scope.companyId };
 }
 
-async function autorDaInspecao(scope: DriverScope) {
+export async function autorDaInspecao(scope: DriverScope) {
   if (scope.tipo === 'MOTORISTA') {
     const d = await basePrisma.fleetDriver.findUniqueOrThrow({ where: { id: scope.driverId }, select: { nome: true, cpf: true } });
     return { nome: d.nome, cpf: mascararCpf(d.cpf) };
   }
   const u = await basePrisma.user.findUniqueOrThrow({ where: { id: scope.userId }, select: { name: true, appAdminCredencial: { select: { cpf: true } } } });
   return { nome: u.name, cpf: mascararCpf(u.appAdminCredencial?.cpf || '') };
+}
+
+/** Aparelho da sessão atual (gravado nos registros enviados). */
+export async function dispositivoDaSessao(scope: DriverScope) {
+  return scope.tipo === 'MOTORISTA'
+    ? (await basePrisma.fleetDriverSession.findUnique({ where: { id: scope.sessionId }, select: { dispositivo: true } }))?.dispositivo
+    : (await basePrisma.appAdminSession.findUnique({ where: { id: scope.sessionId }, select: { dispositivo: true } }))?.dispositivo;
 }
 
 const detalheInclude = {
@@ -88,6 +103,7 @@ function inspecaoView(i: InspecaoDetalhe) {
     totalImpeditivos: i.totalImpeditivos,
     observacoes: i.observacoes,
     conteudoHash: i.conteudoHash,
+    localizacao: i.latitude != null && i.longitude != null ? { latitude: i.latitude, longitude: i.longitude, precisaoMetros: i.precisaoMetros } : null,
     // Retorno: dados da chegada e comparação com a saída
     combustivel: i.combustivel,
     condicaoGeral: i.condicaoGeral,
@@ -217,10 +233,10 @@ export const AppMotoristaInspecoesController = {
         observacoes: body.observacoes || null, declaracaoAceita: true,
         inspecaoSaidaId: saida?.id || null, combustivel: body.combustivel || null, condicaoGeral: body.condicaoGeral || null,
         respostas: [...respostas].sort((a, b) => a.itemId.localeCompare(b.itemId)).map(r => ({ itemId: r.itemId, descricao: r.descricao, resposta: r.resposta, observacao: r.observacao })),
+        // Só entra no hash quando enviada (mantém o hash das versões antigas do app)
+        ...(body.localizacao ? { localizacao: body.localizacao } : {}),
       });
-      const dispositivo = scope.tipo === 'MOTORISTA'
-        ? (await basePrisma.fleetDriverSession.findUnique({ where: { id: scope.sessionId }, select: { dispositivo: true } }))?.dispositivo
-        : (await basePrisma.appAdminSession.findUnique({ where: { id: scope.sessionId }, select: { dispositivo: true } }))?.dispositivo;
+      const dispositivo = await dispositivoDaSessao(scope);
 
       let criada: InspecaoDetalhe;
       try {
@@ -235,6 +251,9 @@ export const AppMotoristaInspecoesController = {
               dispositivo: dispositivo || null, totalNaoOk: resultado.totalNaoOk, totalImpeditivos: resultado.totalImpeditivos,
               inspecaoSaidaId: saida?.id || null, combustivel: body.combustivel || null, condicaoGeral: body.condicaoGeral || null,
               totalNovasAvarias,
+              latitude: body.localizacao?.latitude ?? null,
+              longitude: body.localizacao?.longitude ?? null,
+              precisaoMetros: body.localizacao?.precisaoMetros ?? null,
               respostas: { create: respostas },
             },
             include: detalheInclude,

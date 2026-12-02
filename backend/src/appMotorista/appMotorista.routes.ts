@@ -4,6 +4,7 @@ import { driverAuthMiddleware } from './appMotorista.scope';
 import { AppMotoristaVeiculosController as V } from './appMotorista.veiculos';
 import { AppMotoristaAdminController as ADM } from './appMotorista.admin';
 import { AppMotoristaInspecoesController as I } from './appMotorista.inspecoes';
+import { GestaoVeiculosAppController as GV, receberArquivo } from '../gestaoVeiculos/gestaoVeiculos.app';
 import { limitarPorCpf, limitarPorIp, normalizarCpfNoCorpo } from './appMotorista.rateLimit';
 
 /**
@@ -31,6 +32,12 @@ appMotoristaRoutes.get('/checklist/modelo', I.modelo);
 appMotoristaRoutes.post('/inspecoes', I.enviar);
 appMotoristaRoutes.get('/inspecoes', I.listar);
 appMotoristaRoutes.get('/inspecoes/:id', I.detalhe);
+
+// Gestão de Veículos: abastecimentos e arquivos (fotos do checklist, comprovantes)
+appMotoristaRoutes.post('/abastecimentos', GV.enviarAbastecimento);
+appMotoristaRoutes.get('/abastecimentos', GV.listarAbastecimentos);
+appMotoristaRoutes.get('/abastecimentos/:id', GV.detalheAbastecimento);
+appMotoristaRoutes.put('/arquivos/:id', receberArquivo, GV.enviarArquivo);
 
 // Administrador da oficina: escolhe o cliente cujas frotas vai ver
 appMotoristaRoutes.get('/admin/clientes', ADM.clientes);
