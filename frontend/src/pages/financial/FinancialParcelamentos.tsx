@@ -34,7 +34,7 @@ export function FinancialParcelamentos() {
       setItems(r.items);
       setTotal(r.total);
     } catch (e) {
-      toast.error(apiError(e, 'Não foi possível carregar os parcelamentos.'));
+      toast.error(apiError(e, 'Não foi possível carregar os pagamentos.'));
     } finally {
       setLoading(false);
     }
@@ -46,7 +46,7 @@ export function FinancialParcelamentos() {
   // PDF direto da lista: carrega o detalhe, renderiza fora da tela e gera
   useEffect(() => {
     if (!pdf || !pdfRef.current) return;
-    generatePdf(pdfRef.current, `parcelamento-${pdf.codigo}.pdf`, { title: `Parcelamento ${pdf.codigo}`, viewerPath: `/financial/parcelamentos/${pdf.id}/pdf` })
+    generatePdf(pdfRef.current, `parcelamento-${pdf.codigo}.pdf`, { title: `Pagamento ${pdf.codigo}`, viewerPath: `/financial/parcelamentos/${pdf.id}/pdf` })
       .catch(() => toast.error('Não foi possível gerar o PDF.'))
       .finally(() => { setPdf(null); setPdfBusy(null); });
   }, [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,7 +57,7 @@ export function FinancialParcelamentos() {
       setPdf(await parcelamentoApi.get(id));
     } catch (e) {
       setPdfBusy(null);
-      toast.error(apiError(e, 'Não foi possível carregar o parcelamento.'));
+      toast.error(apiError(e, 'Não foi possível carregar o pagamento.'));
     }
   };
 
@@ -67,11 +67,11 @@ export function FinancialParcelamentos() {
     <div className="space-y-6 pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Parcelamento</h1>
+          <h1 className="text-2xl font-bold text-foreground">Pagamento</h1>
           <p className="text-muted-foreground text-sm">Junte orçamentos de um cliente e divida o total em parcelas lançadas em Contas a Receber.</p>
         </div>
         <Link to="/financial/parcelamentos/novo" className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground font-semibold text-sm rounded-xl hover:bg-primary/95 transition-all shadow-sm shrink-0 w-fit">
-          <Plus size={16} /> Novo Parcelamento
+          <Plus size={16} /> Novo Pagamento
         </Link>
       </div>
 
@@ -103,10 +103,10 @@ export function FinancialParcelamentos() {
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 text-muted-foreground text-sm">
             <RefreshCw size={24} className="animate-spin mb-3 text-primary" />
-            <span>Carregando parcelamentos…</span>
+            <span>Carregando pagamentos…</span>
           </div>
         ) : items.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-muted-foreground text-sm">Nenhum parcelamento encontrado.</div>
+          <div className="flex flex-col items-center justify-center py-20 text-muted-foreground text-sm">Nenhum pagamento encontrado.</div>
         ) : (
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left text-sm">

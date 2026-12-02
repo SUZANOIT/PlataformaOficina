@@ -386,13 +386,13 @@ export function AttachmentsUpload({ quoteId, readOnly = false }: AttachmentsUplo
           </div>
         </div>
 
-        {/* Boletos antigos: só consulta (novos boletos são enviados em Gestão Financeira > Parcelamento) */}
+        {/* Boletos antigos: só consulta (novos boletos são enviados em Gestão Financeira > Pagamento) */}
         {boletos.length > 0 && (
           <div className="space-y-4">
             <div className="flex justify-between items-end border-b border-border pb-2">
               <div>
                 <h4 className="font-semibold text-foreground">Boleto</h4>
-                <span className="text-xs text-muted-foreground">Boletos novos são enviados em Gestão Financeira &gt; Parcelamento.</span>
+                <span className="text-xs text-muted-foreground">Boletos novos são enviados em Gestão Financeira &gt; Pagamento.</span>
               </div>
             </div>
             <div className="space-y-2">

@@ -51,19 +51,19 @@ export function CancelarParcelamentoModal({ id, codigo, onClose, onDone }: { id:
     setBusy(true);
     try {
       const p = await parcelamentoApi.cancel(id, motivo);
-      toast.success(`Parcelamento ${codigo} cancelado.`);
+      toast.success(`Pagamento ${codigo} cancelado.`);
       onDone(p);
     } catch (e) {
-      toast.error(apiError(e, 'Não foi possível cancelar o parcelamento.'));
+      toast.error(apiError(e, 'Não foi possível cancelar o pagamento.'));
       setBusy(false);
     }
   };
   return (
     <SimpleModal title={`Cancelar ${codigo}`} onClose={onClose} footer={<>
       <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>Voltar</button>
-      <button type="button" className={btnDanger} onClick={enviar} disabled={busy || motivo.trim().length < 3}><Ban size={16} /> {busy ? 'Cancelando…' : 'Cancelar parcelamento'}</button>
+      <button type="button" className={btnDanger} onClick={enviar} disabled={busy || motivo.trim().length < 3}><Ban size={16} /> {busy ? 'Cancelando…' : 'Cancelar pagamento'}</button>
     </>}>
-      <p>As parcelas em aberto serão canceladas em Contas a Receber. Parcelas já pagas e o histórico são mantidos, e os orçamentos ficam liberados para um novo parcelamento.</p>
+      <p>As parcelas em aberto serão canceladas em Contas a Receber. Parcelas já pagas e o histórico são mantidos, e os orçamentos ficam liberados para um novo pagamento.</p>
       <label className="block space-y-1.5">
         <span className="font-medium">Motivo <span className="text-rose-600">*</span></span>
         <textarea value={motivo} onChange={e => setMotivo(e.target.value)} rows={3} className={`${inputCls} h-auto py-2`} autoFocus />
@@ -136,7 +136,7 @@ export function ParcelamentoDetail() {
           setParams({}, { replace: true });
         }
       })
-      .catch(e => { if (ativo) setErro(apiError(e, 'Não foi possível carregar o parcelamento.')); });
+      .catch(e => { if (ativo) setErro(apiError(e, 'Não foi possível carregar o pagamento.')); });
     return () => { ativo = false; };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -158,7 +158,7 @@ export function ParcelamentoDetail() {
       });
       setP(r);
       setEditando(false);
-      toast.success('Parcelamento atualizado.');
+      toast.success('Pagamento atualizado.');
     } catch (e) {
       toast.error(apiError(e, 'Não foi possível salvar.'));
     } finally {
@@ -220,7 +220,7 @@ export function ParcelamentoDetail() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnSecondary} disabled={isGeneratingPdf} onClick={() => generatePdf(pdfRef.current, `parcelamento-${p.codigo}.pdf`, { title: `Parcelamento ${p.codigo}`, viewerPath: `/financial/parcelamentos/${p.id}/pdf` })}>
+          <button type="button" className={btnSecondary} disabled={isGeneratingPdf} onClick={() => generatePdf(pdfRef.current, `parcelamento-${p.codigo}.pdf`, { title: `Pagamento ${p.codigo}`, viewerPath: `/financial/parcelamentos/${p.id}/pdf` })}>
             <FileDown size={16} /> {isGeneratingPdf ? 'Gerando…' : 'Gerar PDF'}
           </button>
           {ativo && !editando && <button type="button" className={btnSecondary} onClick={() => iniciarEdicao(p)}><Pencil size={16} /> Editar</button>}
@@ -275,7 +275,7 @@ export function ParcelamentoDetail() {
                 <span className="text-sm font-medium text-foreground">Observações</span>
                 <textarea value={form.observacoes} onChange={e => setForm(f => ({ ...f, observacoes: e.target.value }))} rows={2} className={`${inputCls} h-auto py-2`} />
               </label>
-              <p className="text-xs text-muted-foreground sm:col-span-2">Os vencimentos das parcelas em aberto podem ser alterados na tabela abaixo. Para mudar orçamentos, valores ou a quantidade de parcelas, cancele e crie um novo parcelamento.</p>
+              <p className="text-xs text-muted-foreground sm:col-span-2">Os vencimentos das parcelas em aberto podem ser alterados na tabela abaixo. Para mudar orçamentos, valores ou a quantidade de parcelas, cancele e crie um novo pagamento.</p>
             </div>
           ) : (
             <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -382,7 +382,7 @@ export function ParcelamentoDetail() {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">Cada parcela é uma conta em Contas a Receber. A baixa feita lá (status Recebida) também atualiza o parcelamento. Baixar o boleto não registra pagamento.</p>
+        <p className="mt-3 text-xs text-muted-foreground">Cada parcela é uma conta em Contas a Receber. A baixa feita lá (status Recebida) também atualiza o pagamento. Baixar o boleto não registra pagamento.</p>
       </section>
 
       {editando && (

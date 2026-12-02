@@ -1079,7 +1079,7 @@ export const QuoteController = {
       // Orçamento que já entrou em parcelamento fica preservado (histórico financeiro)
       const parcelamento = await prisma.parcelamentoOrcamento.findFirst({ where: { quoteId: id }, select: { parcelamento: { select: { numero: true } } } });
       if (parcelamento) {
-        return res.status(409).json({ error: `Este orçamento faz parte do parcelamento PARC-${String(parcelamento.parcelamento.numero).padStart(5, '0')} e não pode ser excluído.`, code: 'ORCAMENTO_PARCELADO' });
+        return res.status(409).json({ error: `Este orçamento faz parte do pagamento PARC-${String(parcelamento.parcelamento.numero).padStart(5, '0')} e não pode ser excluído.`, code: 'ORCAMENTO_PARCELADO' });
       }
 
       await prisma.quote.delete({

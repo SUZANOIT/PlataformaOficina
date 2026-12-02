@@ -840,7 +840,7 @@ export const PortalGestorController = {
     try {
       const scope = getPortalScope(req);
       const r = await boletoUrlPortal(scope, String(req.params.id), String(req.params.parcelaId));
-      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_DOWNLOAD', `Download do boleto de parcelamento ${r.anexoId}`, 'SUCCESS');
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_DOWNLOAD', `Download do boleto de pagamento ${r.anexoId}`, 'SUCCESS');
       return res.json({ url: r.url, nome: r.nome });
     } catch (error: any) {
       if (error instanceof ParcelamentoError) return res.status(error.status).json({ error: error.status === 404 ? 'Boleto não encontrado' : error.message, code: error.code });
