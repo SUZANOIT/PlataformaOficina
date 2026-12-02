@@ -855,6 +855,11 @@ ${bankingText}`;
           return;
         }
       }
+      if (selectedVehicleId && !(data.veiculoPrefixo || '').trim()) {
+        toast.error('Informe o prefixo do veículo.');
+        document.getElementById('quote-veiculo-prefixo')?.focus();
+        return;
+      }
 
       const { plataformaGestao: _pg, oficina: _of, ...formData } = data as QuoteFormValues & { plataformaGestao?: unknown; oficina?: unknown };
 
@@ -1386,6 +1391,23 @@ ${bankingText}`;
                       )}
                       {!isViewing && hideClientDetails && (
                         <span className="text-muted-foreground">Cadastre o veículo no módulo de Frota.</span>
+                      )}
+                    </div>
+                  )}
+                  {/* Prefixo: obrigatório; o informado aqui é salvo no cadastro do veículo */}
+                  {selectedVehicleId && (
+                    <div className="space-y-1.5 pt-1">
+                      <label htmlFor="quote-veiculo-prefixo" className="text-sm font-medium">Prefixo do veículo <span className="text-destructive">*</span></label>
+                      <input
+                        id="quote-veiculo-prefixo"
+                        {...register('veiculoPrefixo')}
+                        disabled={isViewing}
+                        placeholder="Ex: PFX-102"
+                        aria-invalid={!isViewing && !(watch('veiculoPrefixo') || '').trim()}
+                        className={`w-full px-4 py-2 bg-input/50 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 ${!isViewing && !(watch('veiculoPrefixo') || '').trim() ? 'border-amber-500' : 'border-border'}`}
+                      />
+                      {!isViewing && !(watch('veiculoPrefixo') || '').trim() && (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">Este veículo está sem prefixo. Informe para salvar o orçamento; ele fica gravado no cadastro do veículo.</p>
                       )}
                     </div>
                   )}
@@ -2381,6 +2403,8 @@ ${bankingText}`;
                     maxLength={8}
                   />
                 </div>
+                {/* Com veículo selecionado o prefixo é editado ao lado do veículo (seção 3) */}
+                {!selectedVehicleId && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Prefixo</label>
                   <input 
@@ -2390,6 +2414,7 @@ ${bankingText}`;
                     className="w-full px-3.5 py-2 bg-input/50 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
                   />
                 </div>
+                )}
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Frota</label>

@@ -213,9 +213,17 @@ async function resolveCadastro(data: QuoteInput, existing?: { plataformaGestaoId
   // Com plataforma e sem veículo: orçamento sem veículo vinculado
   if (!vehicle) return { client: updatedClient, vehicle: null } as const;
 
+  // Prefixo é obrigatório e pertence ao veículo: o informado no orçamento vai para o cadastro
+  const prefixo = (data.veiculoPrefixo || '').trim() || (vehicle.prefixo || '').trim();
+  if (!prefixo) return { error: 'Informe o prefixo do veículo.' } as const;
+  data.veiculoPrefixo = prefixo;
+
   const hodometro = data.veiculoHodometro ? (parseInt(data.veiculoHodometro.replace(/\D/g, '')) || 0) : 0;
-  if (hodometro > vehicle.kmAtual) {
-    await prisma.vehicle.update({ where: { id: vehicle.id }, data: { kmAtual: hodometro } });
+  const vehicleChanges: { kmAtual?: number; prefixo?: string } = {};
+  if (hodometro > vehicle.kmAtual) vehicleChanges.kmAtual = hodometro;
+  if (prefixo !== vehicle.prefixo) vehicleChanges.prefixo = prefixo;
+  if (Object.keys(vehicleChanges).length > 0) {
+    await prisma.vehicle.update({ where: { id: vehicle.id }, data: vehicleChanges });
   }
 
   // A OS guarda a placa do cadastro (não a digitada)
