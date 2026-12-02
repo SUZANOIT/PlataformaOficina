@@ -58,6 +58,8 @@ export interface ParcelamentoListItem {
 export interface CriarParcelamento {
   clientId: string; quoteIds: string[]; modalidade: Modalidade; modalidadeDescricao?: string;
   quantidadeParcelas: number; dataPrimeiraParcela: string; observacoes?: string;
+  /** Mesma chave nas tentativas de confirmar: o servidor devolve o parcelamento já gerado. */
+  chaveConfirmacao?: string;
 }
 
 const BASE = '/financial/parcelamentos';
@@ -75,7 +77,7 @@ export const parcelamentoApi = {
     const fd = new FormData();
     fd.append('dados', JSON.stringify(dados));
     Object.entries(boletos).forEach(([n, f]) => fd.append(`boleto_${n}`, f));
-    return (await api.post<ParcelamentoDetalhe>(BASE, fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+    return (await api.post<ParcelamentoDetalhe & { jaGerado?: boolean }>(BASE, fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
   },
   get: async (id: string) => (await api.get<ParcelamentoDetalhe>(`${BASE}/${id}`)).data,
   update: async (id: string, data: { modalidade?: Modalidade; modalidadeDescricao?: string | null; observacoes?: string | null; vencimentos?: { parcelaId: string; vencimento: string }[] }) =>

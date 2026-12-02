@@ -5,7 +5,7 @@ import { apiErrorMessage, portalGestorApi } from '../../services/portalGestor';
 import type { EmpresaPdf, ParcelamentoDetalhe } from '../../services/parcelamento';
 import { ParcelamentoPdfTemplate } from '../../components/ParcelamentoPdfTemplate';
 import { useGeneratePdf } from '../../hooks/useGeneratePdf';
-import { formatBRL, formatDia, formatInstante, STATUS_PARCELA, STATUS_PARCELAMENTO , toPdfData } from '../../utils/parcelamento';
+import { formatBRL, formatDia, formatInstante, STATUS_PARCELA, STATUS_PARCELAMENTO, toPdfData, rotuloParcela } from '../../utils/parcelamento';
 import { Card, EmptyState, Loadable, Stat, Table, btnSecondary, useLoad } from './ui';
 
 function Badge({ map, status }: { map: Record<string, { label: string; className: string }>; status: string }) {
@@ -84,7 +84,7 @@ function ParcelamentoCard({ p, empresa }: { p: ParcelamentoDetalhe; empresa: Emp
         <Table head={['Parcela', 'Vencimento', 'Valor', 'Status', 'Boleto']}>
           {p.parcelas.map(x => (
             <tr key={x.id}>
-              <td className="px-4 py-2.5 font-medium text-foreground">{x.numero}/{p.quantidadeParcelas}</td>
+              <td className="px-4 py-2.5 font-medium text-foreground">{rotuloParcela(x.numero, p.quantidadeParcelas)}</td>
               <td className="px-4 py-2.5 tabular-nums text-foreground">{formatDia(x.vencimento)}</td>
               <td className="px-4 py-2.5 tabular-nums text-foreground">{formatBRL(x.valor)}</td>
               <td className="px-4 py-2.5">

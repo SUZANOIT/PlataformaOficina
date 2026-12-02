@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, FileDown, Paperclip, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { MODALIDADES, apiError, modalidadeLabel, parcelamentoApi, type EmpresaPdf, type Modalidade, type OrcamentoDisponivel } from '../../services/parcelamento';
-import { MAX_PARCELAS, boletoInvalido, formatBRL, formatDia, formatDocumento, formatInstante, hojeIso, isIsoDate, previewCronograma, totalOrcamentos } from '../../utils/parcelamento';
+import { MAX_PARCELAS, boletoInvalido, formatBRL, formatDia, formatDocumento, formatInstante, hojeIso, isIsoDate, previewCronograma, totalOrcamentos, rotuloParcela } from '../../utils/parcelamento';
 import { ParcelamentoPdfTemplate, type ParcelamentoPdfData } from '../../components/ParcelamentoPdfTemplate';
 import { useGeneratePdf } from '../../hooks/useGeneratePdf';
 
@@ -95,6 +95,8 @@ export function ParcelamentoForm() {
   const [boletosEscolhidos, setBoletos] = useState<Record<number, File>>({});
   const [etapa, setEtapa] = useState<'editar' | 'confirmar'>('editar');
   const [salvando, setSalvando] = useState(false);
+  // Mesma chave em todas as tentativas desta tela: o backend não gera as parcelas duas vezes
+  const [chaveConfirmacao] = useState(() => crypto.randomUUID());
   const pdfRef = useRef<HTMLDivElement>(null);
   const { generatePdf, isGeneratingPdf } = useGeneratePdf();
   const [empresa, setEmpresa] = useState<EmpresaPdf | null>(null);
@@ -163,9 +165,11 @@ export function ParcelamentoForm() {
       const p = await parcelamentoApi.create({
         clientId: cliente.id, quoteIds: escolhidos.map(o => o.id), modalidade,
         modalidadeDescricao: modalidade === 'OUTRO' ? modalidadeDescricao : undefined,
-        quantidadeParcelas: qtd, dataPrimeiraParcela: primeira, observacoes,
+        quantidadeParcelas: qtd, dataPrimeiraParcela: primeira, observacoes, chaveConfirmacao,
       }, boletos);
-      toast.success(`Parcelamento ${p.codigo} criado.`);
+      toast.success(p.jaGerado
+        ? `O parcelamento ${p.codigo} já tinha sido gerado. Nenhum lançamento foi duplicado.`
+        : `Parcelamento ${p.codigo} criado: ${p.quantidadeParcelas} parcela${p.quantidadeParcelas > 1 ? 's' : ''} lançada${p.quantidadeParcelas > 1 ? 's' : ''} em Contas a Receber.`);
       navigate(`/financial/parcelamentos/${p.id}`, { replace: true });
     } catch (e) {
       toast.error(apiError(e, 'Não foi possível criar o parcelamento.'));
@@ -192,7 +196,7 @@ export function ParcelamentoForm() {
         <tbody className="divide-y divide-border">
           {cronograma.map(p => (
             <tr key={p.numero}>
-              <td className="px-3 py-2 text-foreground font-medium">{p.numero}/{cronograma.length}</td>
+              <td className="px-3 py-2 text-foreground font-medium">{rotuloParcela(p.numero, cronograma.length)}</td>
               <td className="px-3 py-2 text-foreground tabular-nums">{formatDia(p.vencimento)}</td>
               <td className="px-3 py-2 text-muted-foreground">{p.orcamentos.map(o => `#${o.numeroOrcamento}`).join(', ')}</td>
               <td className="px-3 py-2 text-right font-semibold text-foreground tabular-nums">{formatBRL(p.valor)}</td>

@@ -907,8 +907,16 @@ export const FinancialController = {
         }
       }
       if (category) whereClause.categoria = category as string;
-      if (origemTipo) whereClause.origem_tipo = origemTipo as string;
-      if (origemId) whereClause.origem_id = origemId as string;
+      if (origemTipo === 'CLIENTE' && origemId) {
+        // Cliente: lançamentos de origem Cliente e parcelas dos parcelamentos desse cliente
+        whereClause.AND = [{ OR: [
+          { origem_tipo: 'CLIENTE', origem_id: origemId as string },
+          { parcelamentoParcela: { parcelamento: { clientId: origemId as string } } },
+        ] }];
+      } else {
+        if (origemTipo) whereClause.origem_tipo = origemTipo as string;
+        if (origemId) whereClause.origem_id = origemId as string;
+      }
       if (search) {
         whereClause.OR = [
           { cliente: { contains: search as string, mode: 'insensitive' } },
@@ -946,7 +954,14 @@ export const FinancialController = {
                   }
                 }
               }
-            }
+            },
+            // Parcela de parcelamento: número da parcela, parcelamento e cliente de origem
+            parcelamentoParcela: {
+              select: {
+                numero: true,
+                parcelamento: { select: { id: true, numero: true, quantidadeParcelas: true, clientId: true } },
+              },
+            },
           },
           orderBy: { vencimento: 'asc' },
           skip,

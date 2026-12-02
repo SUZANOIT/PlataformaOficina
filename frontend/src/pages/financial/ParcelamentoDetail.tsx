@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Ban, CheckCircle2, Download, FileDown, Paperclip, Pencil, RefreshCw, Save, Trash2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { MODALIDADES, apiError, parcelamentoApi, type Modalidade, type ParcelaDetalhe, type ParcelamentoDetalhe } from '../../services/parcelamento';
-import { formatBRL, formatDia, formatDocumento, formatInstante, hojeIso, STATUS_PARCELA, STATUS_PARCELAMENTO , toPdfData, boletoInvalido } from '../../utils/parcelamento';
+import { formatBRL, formatDia, formatDocumento, formatInstante, hojeIso, STATUS_PARCELA, STATUS_PARCELAMENTO, toPdfData, boletoInvalido, rotuloParcela } from '../../utils/parcelamento';
 import { ParcelamentoPdfTemplate } from '../../components/ParcelamentoPdfTemplate';
 import { useGeneratePdf } from '../../hooks/useGeneratePdf';
 
@@ -87,7 +87,7 @@ function PagamentoModal({ p, parcela, onClose, onDone }: { p: ParcelamentoDetalh
     }
   };
   return (
-    <SimpleModal title={`Registrar pagamento — parcela ${parcela.numero}/${p.quantidadeParcelas}`} onClose={onClose} footer={<>
+    <SimpleModal title={`Registrar pagamento — parcela ${rotuloParcela(parcela.numero, p.quantidadeParcelas)}`} onClose={onClose} footer={<>
       <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>Voltar</button>
       <button type="button" className={btnPrimary} onClick={enviar} disabled={busy || !data}><CheckCircle2 size={16} /> {busy ? 'Registrando…' : 'Confirmar pagamento'}</button>
     </>}>
@@ -334,7 +334,7 @@ export function ParcelamentoDetail() {
                 const aberta = x.status === 'AGUARDANDO' || x.status === 'VENCIDO';
                 return (
                   <tr key={x.id}>
-                    <td className="px-3 py-2 font-medium text-foreground">{x.numero}/{p.quantidadeParcelas}</td>
+                    <td className="px-3 py-2 font-medium text-foreground">{rotuloParcela(x.numero, p.quantidadeParcelas)}</td>
                     <td className="px-3 py-2 text-foreground tabular-nums">
                       {editando && aberta ? (
                         <input type="date" value={form.vencimentos[x.id] || ''} onChange={e => setForm(f => ({ ...f, vencimentos: { ...f.vencimentos, [x.id]: e.target.value } }))} className={`${inputCls} h-9 w-40`} aria-label={`Vencimento da parcela ${x.numero}`} />

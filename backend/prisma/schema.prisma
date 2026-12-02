@@ -2593,6 +2593,9 @@ model Parcelamento {
   canceladoEm         DateTime? @map("cancelado_em")
   canceladoPorNome    String?   @map("cancelado_por_nome") @db.VarChar(255)
   motivoCancelamento  String?   @map("motivo_cancelamento") @db.Text
+  // Chave enviada pela tela de confirmação: a mesma confirmação repetida devolve
+  // o parcelamento já gerado, sem lançar as parcelas de novo
+  chaveConfirmacao    String?   @unique @map("chave_confirmacao") @db.VarChar(64)
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 

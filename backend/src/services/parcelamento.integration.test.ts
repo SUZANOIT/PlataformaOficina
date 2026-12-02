@@ -372,6 +372,45 @@ async function main() {
     assert.deepStrictEqual(r.body.parcelas.map((p: any) => p.valor), [333.33, 333.33, 333.34]);
   });
 
+  await test('Geração automática: uma conta por parcela, 01/03, pendente, cliente e parcelamento; sem duplicar', async () => {
+    const qA = await mkQuote(compA.id, clientX.id, 1000.01, 'Aprovado');
+    const body = { clientId: clientX.id, quoteIds: [qA.id], modalidade: 'PIX', quantidadeParcelas: 3, dataPrimeiraParcela: addDays(today, 10), chaveConfirmacao: `chave-${SFX}-0001` };
+    const r1 = await http('POST', '/financial/parcelamentos', A, body);
+    assert.strictEqual(r1.status, 201, JSON.stringify(r1.body));
+    const recs = await db.financialReceivable.findMany({ where: { origem_id: r1.body.id }, orderBy: { vencimento: 'asc' } });
+    assert.strictEqual(recs.length, 3);
+    assert.deepStrictEqual(recs.map((x: any) => x.valor), [333.33, 333.33, 333.35]);
+    assert.ok(recs.every((x: any) => x.status === 'PENDENTE' && x.formaRecebimento === 'PIX' && x.cliente === 'Transportes X LTDA'));
+    assert.deepStrictEqual(recs.map((x: any) => (x.descricao.match(/Parcela (\d\d\/\d\d)/) || [])[1]), ['01/03', '02/03', '03/03']);
+    assert.deepStrictEqual(recs.map((x: any) => x.vencimento.toISOString().slice(0, 10)), r1.body.parcelas.map((p: any) => p.vencimento.slice(0, 10)));
+    assert.strictEqual(await db.financialAudit.count({ where: { receivableId: { in: recs.map((x: any) => x.id) }, action: 'CREATE' } }), 3);
+    // Confirmar de novo (mesma chave): devolve o mesmo parcelamento, nada é gerado de novo
+    const r2 = await http('POST', '/financial/parcelamentos', A, body);
+    assert.strictEqual(r2.status, 200);
+    assert.strictEqual(r2.body.id, r1.body.id);
+    assert.strictEqual(r2.body.jaGerado, true);
+    assert.strictEqual(await db.financialReceivable.count({ where: { origem_tipo: 'PARCELAMENTO', linkedQuotes: { some: { quoteId: qA.id } } } }), 3);
+    assert.strictEqual(await db.parcelamento.count({ where: { orcamentos: { some: { quoteId: qA.id } } } }), 1);
+    // Duas confirmações simultâneas com outra chave e outro orçamento: só uma gera
+    const qB = await mkQuote(compA.id, clientX.id, 300, 'Aprovado');
+    const b2 = { ...body, quoteIds: [qB.id], chaveConfirmacao: `chave-${SFX}-0002` };
+    const [s1, s2] = await Promise.all([http('POST', '/financial/parcelamentos', A, b2), http('POST', '/financial/parcelamentos', A, b2)]);
+    assert.deepStrictEqual([s1.status, s2.status].sort(), [200, 201]);
+    assert.strictEqual(s1.body.id, s2.body.id);
+    assert.strictEqual(await db.financialReceivable.count({ where: { origem_id: s1.body.id } }), 3);
+    // Outra oficina não recupera o parcelamento pela chave
+    const outra = await http('POST', '/financial/parcelamentos', tok(adminB), { ...body, clientId: clientB.id, quoteIds: [qB.id] });
+    assert.notStrictEqual(outra.status, 200);
+    // Contas a Receber: filtro pelo cliente traz as parcelas; cada uma mostra o parcelamento e o número
+    const list = await http('GET', `/financial/receivables?origemTipo=CLIENTE&origemId=${clientX.id}&limit=100`, A);
+    assert.strictEqual(list.status, 200);
+    const doParc = list.body.receivables.filter((x: any) => x.parcelamentoParcela?.parcelamento.id === r1.body.id);
+    assert.deepStrictEqual(doParc.map((x: any) => x.parcelamentoParcela.numero), [1, 2, 3]);
+    assert.ok(!list.body.receivables.some((x: any) => x.parcelamentoParcela && x.parcelamentoParcela.parcelamento.clientId !== clientX.id));
+    const porTipo = await http('GET', '/financial/receivables?origemTipo=PARCELAMENTO&limit=100', A);
+    assert.ok(porTipo.body.receivables.length >= 6 && porTipo.body.receivables.every((x: any) => x.origem_tipo === 'PARCELAMENTO'));
+  });
+
   await test('Um orçamento em 1 parcela, modalidade Outro com descrição', async () => {
     const r = await http('POST', '/financial/parcelamentos', A, { clientId: clientX.id, quoteIds: [q3.id], modalidade: 'OUTRO', modalidadeDescricao: 'Cheque', quantidadeParcelas: 1, dataPrimeiraParcela: today });
     assert.strictEqual(r.status, 201, JSON.stringify(r.body));

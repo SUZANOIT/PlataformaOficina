@@ -25,7 +25,7 @@ import { ensureClientStorageFolder, CLIENT_SUBFOLDERS } from './clientStorageFol
 import {
   FORMA_RECEBIMENTO, MAX_PARCELAS, MODALIDADES, ORIGEM_PARCELAMENTO, QUOTE_STATUS_NAO_PARCELAVEIS,
   buildCronograma, codigoParcelamento, dateOnly, fromCents, isModalidade, parcelaStatusFromReceivable,
-  parseDueDate, resumoParcelas, round2, situacaoParcela, statusParcelamento, toCents, todaySaoPaulo,
+  parseDueDate, resumoParcelas, conferirCronograma, rotuloParcela, round2, situacaoParcela, statusParcelamento, toCents, todaySaoPaulo,
   SITUACAO_PARCELA_LABEL, type Modalidade,
 } from './parcelamento.rules';
 
@@ -206,7 +206,11 @@ export interface CriarParcelamentoInput {
   observacoes?: string | null;
   /** Boletos por número da parcela (só modalidade BOLETO). */
   boletos?: Map<number, ArquivoBoleto>;
+  /** Chave única da tela de confirmação (evita gerar duas vezes). */
+  chaveConfirmacao?: string | null;
 }
+
+const CHAVE_RE = /^[A-Za-z0-9-]{8,64}$/;
 
 function validarEntrada(input: CriarParcelamentoInput) {
   if (!input.clientId) fail(400, 'Selecione o cliente.');
@@ -251,7 +255,21 @@ async function carregarOrcamentosParaParcelar(tx: Tx, companyId: string, clientI
   return quotes;
 }
 
+/**
+ * Cria o parcelamento e gera, uma única vez, uma conta a receber por parcela.
+ * Confirmação repetida (mesma chave) devolve o parcelamento já gerado (jaGerado).
+ */
 export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput) {
+  const chave = input.chaveConfirmacao ? String(input.chaveConfirmacao) : null;
+  if (chave && !CHAVE_RE.test(chave)) fail(400, 'Chave de confirmação inválida.');
+  const jaGerado = async () => {
+    if (!chave) return null;
+    const existente = await basePrisma.parcelamento.findFirst({ where: { chaveConfirmacao: chave, companyId: ctx.companyId } });
+    return existente ? Object.assign(existente, { jaGerado: true as const }) : null;
+  };
+  const anterior = await jaGerado();
+  if (anterior) return anterior;
+
   const { ids, qtd, primeira, modalidade, boletos } = validarEntrada(input);
 
   const client = await basePrisma.client.findFirst({
@@ -283,6 +301,8 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
     return await basePrisma.$transaction(async tx => {
       const quotes = await carregarOrcamentosParaParcelar(tx, ctx.companyId, client!.id, ids);
       const cronograma = buildCronograma(quotes, qtd, primeira);
+      const problema = conferirCronograma(cronograma, quotes, qtd);
+      if (problema) fail(422, `Parcelamento não gerado: ${problema}`, 'CRONOGRAMA_INCONSISTENTE');
 
       const parc = await tx.parcelamento.create({
         data: {
@@ -297,6 +317,7 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
           observacoes: (input.observacoes || '').trim() || null,
           criadoPorId: ctx.userId || null,
           criadoPorNome: ctx.userName,
+          chaveConfirmacao: chave,
           orcamentos: {
             create: quotes.map(q => ({ quoteId: q.id, valor: q.total, quoteAtivoId: q.id })),
           },
@@ -313,7 +334,7 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
             origem_tipo: ORIGEM_PARCELAMENTO,
             origem_id: parc.id,
             categoria: 'Serviços Oficina',
-            descricao: `Parcelamento ${codigo} - Parcela ${p.numero}/${qtd} - Orç. ${p.alocacao.map(a => `#${a.numeroOrcamento}`).join(', ')} - ${clienteNome}`,
+            descricao: `Parcelamento ${codigo} - Parcela ${rotuloParcela(p.numero, qtd)} - Orç. ${p.alocacao.map(a => `#${a.numeroOrcamento}`).join(', ')} - ${clienteNome}`,
             valor: p.valor,
             dataEmissao: new Date(),
             vencimento: p.vencimento,
@@ -331,7 +352,7 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
                 action: 'CREATE',
                 newStatus: 'PENDENTE',
                 user: ctx.userName,
-                changes: `Operação: Parcela ${p.numero}/${qtd} do parcelamento ${codigo}\nOrigem: Orçamento ${numerosOs}\nValor: ${brl(p.valor)}`,
+                changes: `Operação: Parcela ${rotuloParcela(p.numero, qtd)} do parcelamento ${codigo} (geração automática)\nOrigem: Orçamento ${numerosOs}\nValor: ${brl(p.valor)}`,
               },
             },
           },
@@ -372,10 +393,15 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
           description: `Orçamento incluído no parcelamento ${codigo} (${qtd} parcela(s), ${MODALIDADES[modalidade]}). Valor do orçamento mantido: ${brl(q.total)}.`,
         })),
       });
-      return parc;
+      return Object.assign(parc, { jaGerado: false as const });
     }, { timeout: 30000 });
   } catch (e: any) {
     await limparEnviados();
+    // Duas confirmações iguais ao mesmo tempo: a segunda devolve a que foi gravada
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      const outro = await jaGerado();
+      if (outro) return outro;
+    }
     if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2002' || e.code === 'P2034')) {
       fail(409, 'Um dos orçamentos acabou de ser incluído em outro parcelamento. Atualize a lista e tente novamente.', 'ORCAMENTO_JA_PARCELADO');
     }
@@ -644,7 +670,7 @@ export async function registrarPagamento(ctx: Ctx, id: string, parcelaId: string
     basePrisma.financialAudit.create({
       data: {
         receivableId: rec!.id, action: 'STATUS_CHANGE', previousStatus: rec!.status, newStatus: 'RECEBIDA', user: ctx.userName,
-        changes: `Pagamento da parcela ${parcela!.numero}/${p.quantidadeParcelas} do parcelamento ${codigoParcelamento(p.numero)} registrado em ${dateOnly(data!).split('-').reverse().join('/')}.${body.observacao ? ` Obs.: ${String(body.observacao).slice(0, 500)}` : ''}`,
+        changes: `Pagamento da parcela ${rotuloParcela(parcela!.numero, p.quantidadeParcelas)} do parcelamento ${codigoParcelamento(p.numero)} registrado em ${dateOnly(data!).split('-').reverse().join('/')}.${body.observacao ? ` Obs.: ${String(body.observacao).slice(0, 500)}` : ''}`,
       },
     }),
   ]);

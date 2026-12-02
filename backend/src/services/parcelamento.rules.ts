@@ -117,6 +117,31 @@ export function alocarProporcional(parcelasCents: number[], orcamentosCents: num
   return m;
 }
 
+/** Número da parcela com dois dígitos: 01/05, 02/05… (três dígitos acima de 99 não ocorre: máx. 48). */
+export const rotuloParcela = (numero: number, total: number) => `${String(numero).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
+
+/**
+ * Confere o cronograma antes de gravar: quantidade de parcelas, valores positivos,
+ * soma das parcelas = total do parcelamento = soma dos orçamentos, e a parte de cada
+ * orçamento somando exatamente o valor dele. Retorna o problema encontrado ou null.
+ */
+export function conferirCronograma(c: { total: number; parcelas: ParcelaPlanejada[] }, quotes: QuoteParaParcelar[], quantidade: number): string | null {
+  if (c.parcelas.length !== quantidade) return `Foram calculadas ${c.parcelas.length} parcelas, mas foram pedidas ${quantidade}.`;
+  if (c.parcelas.some(p => !(toCents(p.valor) > 0))) return 'Há parcela sem valor.';
+  const totalCents = toCents(c.total);
+  const somaParcelas = c.parcelas.reduce((s, p) => s + toCents(p.valor), 0);
+  const somaOrcamentos = quotes.reduce((s, q) => s + toCents(q.total), 0);
+  if (somaParcelas !== totalCents || somaOrcamentos !== totalCents) return 'A soma das parcelas não confere com o valor total.';
+  for (const p of c.parcelas) {
+    if (p.alocacao.reduce((s, a) => s + toCents(a.valor), 0) !== toCents(p.valor)) return `A divisão da parcela ${p.numero} entre os orçamentos não confere.`;
+  }
+  for (const q of quotes) {
+    const alocado = c.parcelas.flatMap(p => p.alocacao).filter(a => a.quoteId === q.id).reduce((s, a) => s + toCents(a.valor), 0);
+    if (alocado !== toCents(q.total)) return `As parcelas não somam o valor do orçamento #${q.numeroOrcamento}.`;
+  }
+  return null;
+}
+
 export type SituacaoParcela = 'AGUARDANDO' | 'VENCIDO' | 'PAGO' | 'CANCELADO';
 
 export const SITUACAO_PARCELA_LABEL: Record<SituacaoParcela, string> = {
