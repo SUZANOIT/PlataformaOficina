@@ -12,7 +12,7 @@ const t = (name: string, fn: () => void) => { fn(); n++; console.log(`✔ ${name
 const rec = (id: string, numero: number, valor: number, parcela: number, venc: string) => ({
   id, numeroRecebimento: numero, valor, status: 'PENDENTE', vencimento: new Date(venc), dataRecebimento: null,
   descricao: `Parcelamento PARC-00001 - Parcela ${parcela}/3 - Orç. #218, #222, #223 - MERCADAO DA CHAPA`, attachments: [],
-  parcelamentoParcela: { numero: parcela, parcelamento: { numero: 1, quantidadeParcelas: 3 } },
+  parcelamentoParcela: { numero: parcela, parcelamento: { numero: 1, quantidadeParcelas: 3, orcamentos: [218, 222, 223].map(numeroOrcamento => ({ quote: { numeroOrcamento } })) } },
 });
 const r72 = rec('r72', 72, 4657.73, 1, '2026-12-15');
 const r73 = rec('r73', 73, 4657.73, 2, '2027-01-15');
@@ -22,30 +22,33 @@ const quote = (numeroOrcamento: number, links: [any, number][], status = 'Aguard
   linkedReceivables: links.map(([receivable, valorVinculado]) => ({ receivable, valorVinculado })),
 });
 
-t('Veículo mostra a parte do seu orçamento em cada parcela, com orçamento, parcela e pagamento', () => {
+const sp = (x: string) => x.replace(/\s/g, ' ');
+
+t('Veículo mostra o valor da parcela do pagamento (soma dos orçamentos) e a parte do veículo na descrição', () => {
   const { financeiro } = buildVehicleSections({}, [quote(218, [[r72, 1806], [r73, 1806], [r74, 1806]])], 'portal');
-  assert.deepStrictEqual(financeiro.map((f: any) => f.valor), [1806, 1806, 1806]);
-  assert.strictEqual(financeiro.reduce((s: number, f: any) => s + f.valor, 0), 5418);
+  assert.deepStrictEqual(financeiro.map((f: any) => f.valor), [4657.74, 4657.73, 4657.73]);
+  assert.deepStrictEqual(financeiro.map((f: any) => f.parteVeiculo), [1806, 1806, 1806]);
   assert.deepStrictEqual(financeiro.map((f: any) => f.titulo), [
-    'Orçamento #218 · Parcela 03/03 do pagamento PARC-00001',
-    'Orçamento #218 · Parcela 02/03 do pagamento PARC-00001',
-    'Orçamento #218 · Parcela 01/03 do pagamento PARC-00001',
+    'Parcela 03/03 do pagamento PARC-00001',
+    'Parcela 02/03 do pagamento PARC-00001',
+    'Parcela 01/03 do pagamento PARC-00001',
   ]);
-  assert.strictEqual(financeiro[2].descricao.replace(/\s/g, ' '), 'Parte deste veículo na parcela. Parcela completa: R$ 4.657,73');
+  assert.strictEqual(sp(financeiro[2].descricao), 'Orçamentos #218, #222, #223 · deste veículo: #218 (R$ 1.806,00)');
 });
 
-t('Dois orçamentos do mesmo veículo na mesma parcela: uma linha só, com a soma', () => {
+t('Dois orçamentos do mesmo veículo na mesma parcela: uma linha só, valor da parcela', () => {
   const { financeiro } = buildVehicleSections({}, [quote(222, [[r72, 923.4]]), quote(218, [[r72, 1806]])], 'portal');
   assert.strictEqual(financeiro.length, 1);
-  assert.strictEqual(financeiro[0].valor, 2729.4);
-  assert.strictEqual(financeiro[0].titulo, 'Orçamento #218, #222 · Parcela 01/03 do pagamento PARC-00001');
+  assert.strictEqual(financeiro[0].valor, 4657.73);
+  assert.strictEqual(financeiro[0].parteVeiculo, 2729.4);
+  assert.strictEqual(sp(financeiro[0].descricao), 'Orçamentos #218, #222, #223 · deste veículo: #218, #222 (R$ 2.729,40)');
 });
 
-t('Todos os orçamentos no mesmo veículo: parcela completa', () => {
+t('Todos os orçamentos no mesmo veículo: só a lista de orçamentos', () => {
   const { financeiro } = buildVehicleSections({}, [quote(218, [[r72, 1806]]), quote(222, [[r72, 923.4]]), quote(223, [[r72, 1928.33]])], 'admin');
   assert.strictEqual(financeiro.length, 1);
   assert.strictEqual(financeiro[0].valor, 4657.73);
-  assert.strictEqual(financeiro[0].descricao, 'Parcela completa do pagamento PARC-00001');
+  assert.strictEqual(financeiro[0].descricao, 'Orçamentos #218, #222, #223');
 });
 
 t('Conta a receber comum (sem pagamento) continua igual', () => {

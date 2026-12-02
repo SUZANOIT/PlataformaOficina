@@ -15,7 +15,12 @@ export type VehicleDetailsAudience = 'admin' | 'portal';
 /** Include da conta a receber no cockpit: anexos + parcela do Pagamento (Financeiro > Pagamento) de origem. */
 export const VEHICLE_RECEIVABLE_INCLUDE = {
   attachments: true,
-  parcelamentoParcela: { select: { numero: true, parcelamento: { select: { numero: true, quantidadeParcelas: true } } } },
+  parcelamentoParcela: {
+    select: {
+      numero: true,
+      parcelamento: { select: { numero: true, quantidadeParcelas: true, orcamentos: { select: { quote: { select: { numeroOrcamento: true } } } } } },
+    },
+  },
 } as const;
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -196,6 +201,7 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
           orcamentos: [q.numeroOrcamento],
           parcela: rotuloParcela(parcela.numero, parcela.parcelamento.quantidadeParcelas),
           pagamento: codigoParcelamento(parcela.parcelamento.numero),
+          orcamentosPagamento: (parcela.parcelamento.orcamentos || []).map((o: any) => o.quote?.numeroOrcamento).filter((x: any) => x != null),
           valorParcela: r.valor,
           descricao: r.descricao,
           valor: link.valorVinculado,
@@ -268,13 +274,18 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
     }
   });
 
-  // Parcela de Pagamento: título com orçamento(s), parcela e pagamento; a descrição diz que o valor é a parte do veículo
+  // Parcela de Pagamento: o valor exibido é o da parcela do pagamento (soma de todos os orçamentos
+  // do pagamento); a descrição lista os orçamentos e quanto dela é deste veículo.
+  const lista = (nums: number[]) => [...new Set(nums)].sort((a, b) => a - b).map(n => `#${n}`).join(', ');
   parcelasPagamento.forEach(item => {
-    const orcs = [...item.orcamentos].sort((a: number, b: number) => a - b).map((n: number) => `#${n}`).join(', ');
-    item.titulo = `Orçamento ${orcs} · Parcela ${item.parcela} do pagamento ${item.pagamento}`;
-    item.descricao = Math.abs(item.valor - item.valorParcela) < 0.005
-      ? `Parcela completa do pagamento ${item.pagamento}`
-      : `Parte deste veículo na parcela. Parcela completa: ${brl(item.valorParcela)}`;
+    const parteVeiculo = item.valor;
+    const todos = item.orcamentosPagamento.length ? item.orcamentosPagamento : item.orcamentos;
+    item.titulo = `Parcela ${item.parcela} do pagamento ${item.pagamento}`;
+    item.valor = item.valorParcela;
+    item.parteVeiculo = parteVeiculo;
+    item.descricao = Math.abs(parteVeiculo - item.valorParcela) < 0.005
+      ? `Orçamentos ${lista(todos)}`
+      : `Orçamentos ${lista(todos)} · deste veículo: ${lista(item.orcamentos)} (${brl(parteVeiculo)})`;
   });
 
   financeiro.sort((a, b) => new Date(b.vencimento).getTime() - new Date(a.vencimento).getTime());
