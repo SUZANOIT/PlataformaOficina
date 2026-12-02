@@ -436,7 +436,6 @@ routes.post('/financial/receivables', FinancialController.createReceivable);
 routes.put('/financial/receivables/:id', FinancialController.updateReceivable);
 routes.delete('/financial/receivables/:id', FinancialController.deleteReceivable);
 
-routes.post('/financial/approve/:id', FinancialController.approveTransaction);
 
 // Parcelamento Financeiro (orçamentos do cliente divididos em parcelas de Contas a Receber)
 routes.use('/financial/parcelamentos', parcelamentoRoutes);

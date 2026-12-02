@@ -8,7 +8,6 @@ import {
   Paperclip, 
   Calendar, 
   FileText, 
-  Check, 
   X, 
   History,
   RefreshCw
@@ -512,53 +511,6 @@ export function FinancialReceivables() {
     }
   };
 
-  // Workflow Approval Handler
-  const handleApprovalWorkflow = async (action: 'APPROVE' | 'REJECT') => {
-    if (!selectedReceivable) return;
-    const token = localStorage.getItem('token');
-
-    const comment = window.prompt(`Digite uma observação para esta aprovação/reprovação:`);
-    if (comment === null) return;
-
-    let userEmail = 'Aprovador';
-    try {
-      const meRes = await fetch('/auth/me', { headers: { 'Authorization': `Bearer ${token}` } });
-      if (meRes.ok) {
-        const me = await meRes.json();
-        userEmail = me.email;
-      }
-    } catch (err) {
-      console.error(err);
-    }
-
-    try {
-      const res = await fetch(`/financial/approve/${selectedReceivable.id}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-          'x-user-email': userEmail
-        },
-        body: JSON.stringify({
-          type: 'RECEBER',
-          action,
-          comments: comment
-        })
-      });
-
-      if (res.ok) {
-        toast.success(action === 'APPROVE' ? 'Receita aprovada!' : 'Receita reprovada.');
-        setIsDetailOpen(false);
-        fetchReceivables();
-      } else {
-        toast.error('Falha no fluxo de aprovação.');
-      }
-    } catch (err) {
-      console.error(err);
-      toast.error('Erro de conexão ao processar.');
-    }
-  };
-
   // Status Badge Colors Helper
   const getStatusBadge = (statusStr: string) => {
     switch (statusStr) {
@@ -673,9 +625,6 @@ export function FinancialReceivables() {
         >
           <option value="">Todos os Status</option>
           <option value="PENDENTE">Pendente</option>
-          <option value="EM ANÁLISE">Em Análise</option>
-          <option value="APROVADA">Aprovada</option>
-          <option value="REPROVADA">Reprovada</option>
           <option value="RECEBIDA">Recebida</option>
           <option value="CANCELADA">Cancelada</option>
         </select>
@@ -1099,9 +1048,10 @@ export function FinancialReceivables() {
                     className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                   >
                     <option value="PENDENTE">Pendente</option>
-                    <option value="EM ANÁLISE">Em Análise</option>
-                    <option value="APROVADA">Aprovada</option>
-                    <option value="REPROVADA">Reprovada</option>
+                    {/* Aprovações foram retiradas: estes status só aparecem em lançamentos antigos */}
+                    {status === 'EM ANÁLISE' && <option value="EM ANÁLISE">Em Análise</option>}
+                    {status === 'APROVADA' && <option value="APROVADA">Aprovada</option>}
+                    {status === 'REPROVADA' && <option value="REPROVADA">Reprovada</option>}
                     <option value="RECEBIDA">Recebida (Conciliada)</option>
                     <option value="CANCELADA">Cancelada</option>
                   </select>
@@ -1520,30 +1470,6 @@ export function FinancialReceivables() {
                   <p className="text-xs text-muted-foreground italic">Nenhum anexo disponível para esta receita.</p>
                 )}
               </div>
-
-              {/* Workflow de Aprovação */}
-              {selectedReceivable.status === 'EM ANÁLISE' && (
-                <div className="p-4 bg-primary/10 border border-primary/20 rounded-xl space-y-3">
-                  <div>
-                    <h4 className="font-bold text-sm text-foreground">Workflow de Aprovação Financeira</h4>
-                    <p className="text-xs text-muted-foreground">Esta receita requer aprovação de lançamento.</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button 
-                      onClick={() => handleApprovalWorkflow('APPROVE')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 text-white font-semibold text-xs rounded-lg hover:bg-emerald-600 transition-colors"
-                    >
-                      <Check size={14} /> Confirmar Recebimento
-                    </button>
-                    <button 
-                      onClick={() => handleApprovalWorkflow('REJECT')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500 text-white font-semibold text-xs rounded-lg hover:bg-red-600 transition-colors"
-                    >
-                      <X size={14} /> Reprovar
-                    </button>
-                  </div>
-                </div>
-              )}
 
               {/* Logs de Auditoria */}
               <div className="border-t border-border/60 pt-4">
