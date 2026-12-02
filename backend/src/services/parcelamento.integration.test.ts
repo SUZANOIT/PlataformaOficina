@@ -466,6 +466,57 @@ async function main() {
     assert.strictEqual(await db.financialReceivable.aggregate({ where: { origem_id: ok.body.id }, _sum: { valor: true } }).then((x: any) => Math.round(x._sum.valor * 100)), 90000);
   });
 
+  await test('Garantia da OS começa ao gerar as parcelas e deixa de contar se o parcelamento for cancelado', async () => {
+    const qG = await mkQuote(compA.id, clientX.id, 600, 'Aprovado');
+    const antes = await http('GET', `/quotes/${qG.id}`, A);
+    assert.strictEqual(antes.status, 200, JSON.stringify(antes.body));
+    assert.strictEqual(antes.body.garantiaInfo.status, 'AGUARDANDO_PAGAMENTO');
+    const r = await http('POST', '/financial/parcelamentos', A, { clientId: clientX.id, quoteIds: [qG.id], modalidade: 'PIX', quantidadeParcelas: 2, dataPrimeiraParcela: addDays(today, 30) });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const depois = await http('GET', `/quotes/${qG.id}`, A);
+    assert.deepStrictEqual([depois.body.garantiaInfo.status, depois.body.garantiaInfo.origem, depois.body.garantiaInfo.inicio, depois.body.garantiaInfo.diasRestantes], ['ATIVA', 'PARCELAMENTO', today, 90]);
+    assert.strictEqual(depois.body.status, 'Aprovado', 'status da OS não muda');
+    assert.ok(!('parcelamentos' in depois.body));
+    const lista = await http('GET', '/quotes', A);
+    assert.strictEqual(lista.body.find((x: any) => x.id === qG.id).garantiaInfo.origem, 'PARCELAMENTO');
+    const c = await http('POST', `/financial/parcelamentos/${r.body.id}/cancelar`, A, { motivo: 'teste garantia' });
+    assert.strictEqual(c.status, 200, JSON.stringify(c.body));
+    assert.strictEqual((await http('GET', `/quotes/${qG.id}`, A)).body.garantiaInfo.status, 'AGUARDANDO_PAGAMENTO');
+  });
+
+  await test('Filtro por cliente: Contas a Receber e Contas a Pagar', async () => {
+    const rxManual = await db.financialReceivable.create({ data: {
+      companyId: compA.id, cliente: 'Logística Y', categoria: 'Serviços', descricao: 'Manual Y origem', valor: 10,
+      dataEmissao: new Date(), vencimento: new Date(), formaRecebimento: 'PIX', responsavel: 'x', origem_tipo: 'CLIENTE', origem_id: clientY.id,
+    } });
+    const rxQuote = await db.financialReceivable.create({ data: {
+      companyId: compA.id, cliente: 'Avulso', categoria: 'Serviços', descricao: 'Ligado ao orçamento Y', valor: 11,
+      dataEmissao: new Date(), vencimento: new Date(), formaRecebimento: 'PIX', responsavel: 'x', linkedQuotes: { create: [{ quoteId: qY2.id, valorVinculado: 11 }] },
+    } });
+    const rec = await http('GET', `/financial/receivables?clientId=${clientY.id}&limit=200`, A);
+    assert.strictEqual(rec.status, 200, JSON.stringify(rec.body));
+    const ids = rec.body.receivables.map((x: any) => x.id);
+    assert.ok(ids.includes(rxManual.id) && ids.includes(rxQuote.id), 'origem Cliente e orçamento vinculado');
+    assert.ok(rec.body.receivables.some((x: any) => x.parcelamentoParcela?.parcelamento.clientId === clientY.id), 'parcelas do parcelamento do cliente');
+    assert.ok(!rec.body.receivables.some((x: any) => x.parcelamentoParcela && x.parcelamentoParcela.parcelamento.clientId !== clientY.id));
+    assert.ok(!rec.body.receivables.some((x: any) => x.descricao === 'Lançamento manual'), 'lançamento do cliente X não aparece');
+    // Combina com outros filtros (origem Parcelamento + cliente)
+    const comb = await http('GET', `/financial/receivables?clientId=${clientY.id}&origemTipo=PARCELAMENTO&limit=200`, A);
+    assert.ok(comb.body.receivables.length > 0 && comb.body.receivables.every((x: any) => x.origem_tipo === 'PARCELAMENTO'));
+
+    const mkPay = (descricao: string, quoteId: string) => db.financialPayable.create({ data: {
+      companyId: compA.id, fornecedor: 'Peças SA', categoria: 'Peças', centroCusto: 'Oficina', descricao, valor: 50,
+      dataEmissao: new Date(), vencimento: new Date(), formaPagamento: 'Pix', responsavel: 'x', linkedQuotes: { create: [{ quoteId, valorVinculado: 50 }] },
+    } });
+    const pY = await mkPay('Peça do orçamento Y', qY2.id);
+    const pX = await mkPay('Peça do orçamento X', q1.id);
+    const pag = await http('GET', `/financial/payables?clientId=${clientY.id}&limit=200`, A);
+    assert.strictEqual(pag.status, 200, JSON.stringify(pag.body));
+    const pids = (pag.body.payables || []).map((x: any) => x.id);
+    assert.ok(pids.includes(pY.id) && !pids.includes(pX.id), JSON.stringify(pids));
+    await db.financialPayable.deleteMany({ where: { id: { in: [pY.id, pX.id] } } });
+  });
+
   await test('Um orçamento em 1 parcela, modalidade Outro com descrição', async () => {
     const r = await http('POST', '/financial/parcelamentos', A, { clientId: clientX.id, quoteIds: [q3.id], modalidade: 'OUTRO', modalidadeDescricao: 'Cheque', quantidadeParcelas: 1, dataPrimeiraParcela: today });
     assert.strictEqual(r.status, 201, JSON.stringify(r.body));
@@ -479,6 +530,7 @@ async function main() {
   const companyIds = [compA.id, compB.id];
   await db.parcelamento.deleteMany({ where: { companyId: { in: companyIds } } });
   await db.financialReceivable.deleteMany({ where: { companyId: { in: companyIds } } });
+  await db.financialPayable.deleteMany({ where: { companyId: { in: companyIds } } });
   await db.quoteHistory.deleteMany({ where: { companyId: { in: companyIds } } });
   await db.quote.deleteMany({ where: { companyId: { in: companyIds } } });
   await db.user.deleteMany({ where: { companyId: { in: companyIds } } });

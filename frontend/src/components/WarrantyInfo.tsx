@@ -12,8 +12,12 @@ export interface GarantiaInfo {
   termino: string | null;
   diasRestantes: number | null;
   proximaDoVencimento: boolean;
+  /** Início pelo pagamento da OS ou pela geração do parcelamento. */
+  origem?: 'PAGAMENTO' | 'PARCELAMENTO' | null;
   descricao: string;
 }
+
+const inicioPor = (g: GarantiaInfo) => (g.origem === 'PARCELAMENTO' ? ' (parcelamento)' : g.origem === 'PAGAMENTO' ? ' (pagamento)' : '');
 
 /** 'AAAA-MM-DD' -> 'DD/MM/AAAA' (apenas formatação). */
 const formatDay = (day?: string | null) => (day ? day.split('-').reverse().join('/') : '—');
@@ -35,7 +39,7 @@ export function WarrantyBadge({ garantia, className = '' }: { garantia?: Garanti
   const { cls, Icon } = tone(garantia);
   const curto = garantia.status === 'AGUARDANDO_PAGAMENTO' ? 'Garantia após pagamento' : garantia.descricao;
   const title = garantia.inicio
-    ? `${garantia.descricao} · ${garantia.prazoDias} dias, de ${formatDay(garantia.inicio)} a ${formatDay(garantia.termino)}`
+    ? `${garantia.descricao} · ${garantia.prazoDias} dias, de ${formatDay(garantia.inicio)} a ${formatDay(garantia.termino)}${garantia.origem === 'PARCELAMENTO' ? ' · iniciada na geração do parcelamento' : ''}`
     : garantia.descricao;
   return (
     <span title={title} className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${cls} ${className}`}>
@@ -51,7 +55,7 @@ export function WarrantyDetails({ garantia, className = '' }: { garantia?: Garan
   const { cls, Icon } = tone(garantia);
   const itens: [string, string][] = [
     ['Prazo', `${garantia.prazoDias} dias`],
-    ['Início', formatDay(garantia.inicio)],
+    ['Início', garantia.inicio ? `${formatDay(garantia.inicio)}${inicioPor(garantia)}` : '—'],
     ['Término', formatDay(garantia.termino)],
     ['Dias restantes', garantia.diasRestantes === null ? '—' : String(garantia.diasRestantes)],
   ];

@@ -87,6 +87,8 @@ export function FinancialPayables() {
   const [companyFilter, setCompanyFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [costCenterFilter, setCostCenterFilter] = useState('');
+  const [clientFilter, setClientFilter] = useState('');
+  const [clients, setClients] = useState<{ id: string; nome: string }[]>([]);
   const [quoteSearch, setQuoteSearch] = useState('');
   const [startDateFilter, setStartDateFilter] = useState(() => {
     const now = new Date();
@@ -220,6 +222,10 @@ export function FinancialPayables() {
     fetchSuppliers();
     fetchApprovedQuotes();
     fetchCategories();
+    fetch('/registry/clients', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+      .then(r => (r.ok ? r.json() : []))
+      .then(data => setClients(Array.isArray(data) ? data : []))
+      .catch(err => console.error(err));
   }, []);
 
   // Sincronizar valor alocado de forma automática com o valor do lançamento se houver apenas 1 orçamento vinculado
@@ -247,6 +253,7 @@ export function FinancialPayables() {
       if (companyFilter) params.append('companyId', companyFilter);
       if (categoryFilter) params.append('category', categoryFilter);
       if (costCenterFilter) params.append('costCenter', costCenterFilter);
+      if (clientFilter) params.append('clientId', clientFilter);
       if (startDateFilter) params.append('startDate', startDateFilter);
       if (endDateFilter) params.append('endDate', endDateFilter);
 
@@ -271,7 +278,7 @@ export function FinancialPayables() {
 
   useEffect(() => {
     fetchPayables();
-  }, [page, search, statusFilter, companyFilter, categoryFilter, costCenterFilter, startDateFilter, endDateFilter]);
+  }, [page, search, statusFilter, companyFilter, categoryFilter, costCenterFilter, clientFilter, startDateFilter, endDateFilter]);
 
   // Handle File Upload (Convert to Base64)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -652,7 +659,7 @@ export function FinancialPayables() {
       />
 
       {/* Advanced Filters Panel */}
-      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
           <input 
@@ -672,6 +679,19 @@ export function FinancialPayables() {
           <option value="">Todas as Empresas</option>
           {companies.map(c => (
             <option key={c.id} value={c.id}>{c.nomeFantasia || c.razaoSocial}</option>
+          ))}
+        </select>
+
+        <select
+          value={clientFilter}
+          onChange={(e) => { setClientFilter(e.target.value); setPage(1); }}
+          className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none w-full"
+          title="Despesas vinculadas a orçamentos do cliente"
+          aria-label="Filtrar por cliente"
+        >
+          <option value="">Todos os Clientes</option>
+          {[...clients].sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR')).map(c => (
+            <option key={c.id} value={c.id}>{c.nome}</option>
           ))}
         </select>
 
