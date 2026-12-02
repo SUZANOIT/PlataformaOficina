@@ -26,7 +26,7 @@ const { todaySaoPaulo } = require('./parcelamento.rules');
 // Armazenamento simulado
 const stored = new Map<string, { name: string; size: number }>();
 let seq = 0;
-svc.setParcelamentoStorage({
+const memStorage = {
   async upload(file: any, clientId: string, pasta: string) {
     const key = `clientes/${clientId}/boletos/${pasta}/${++seq}-${file.originalname}`;
     stored.set(key, { name: file.originalname, size: file.size });
@@ -37,7 +37,8 @@ svc.setParcelamentoStorage({
     if (!stored.has(key)) throw new svc.ParcelamentoError(404, 'Arquivo do boleto indisponível no armazenamento.');
     return `https://storage.test/${key}?sig=1`;
   },
-});
+};
+svc.setParcelamentoStorage(memStorage);
 
 const SFX = Math.random().toString(36).slice(2, 8);
 let base = '';
@@ -409,6 +410,60 @@ async function main() {
     assert.ok(!list.body.receivables.some((x: any) => x.parcelamentoParcela && x.parcelamentoParcela.parcelamento.clientId !== clientX.id));
     const porTipo = await http('GET', '/financial/receivables?origemTipo=PARCELAMENTO&limit=100', A);
     assert.ok(porTipo.body.receivables.length >= 6 && porTipo.body.receivables.every((x: any) => x.origem_tipo === 'PARCELAMENTO'));
+  });
+
+  await test('Transacional: falha no meio da geração não deixa parcelamento, contas nem boletos', async () => {
+    const qF = await mkQuote(compA.id, clientX.id, 900, 'Aprovado');
+    const contar = async () => ({
+      parc: await db.parcelamento.count({ where: { orcamentos: { some: { quoteId: qF.id } } } }),
+      contas: await db.financialReceivable.count({ where: { linkedQuotes: { some: { quoteId: qF.id } } } }),
+    });
+    const form = () => {
+      const f = new FormData();
+      f.append('dados', JSON.stringify({ clientId: clientX.id, quoteIds: [qF.id], modalidade: 'BOLETO', quantidadeParcelas: 3, dataPrimeiraParcela: addDays(today, 5) }));
+      f.append('boleto_1', pdf('b1.pdf'));
+      f.append('boleto_2', pdf('b2.pdf'));
+      return f;
+    };
+    const arquivosAntes = stored.size;
+    // 1) O banco recusa a 2ª conta a receber: nada fica gravado e os boletos enviados são apagados
+    await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION parc_test_falha() RETURNS trigger AS $$ BEGIN
+      IF NEW.descricao LIKE '%Parcela 02/03%' AND NEW.valor = 300 THEN RAISE EXCEPTION 'falha simulada'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER parc_test_falha BEFORE INSERT ON "FinancialReceivable" FOR EACH ROW EXECUTE FUNCTION parc_test_falha()`);
+    try {
+      const r = await http('POST', '/financial/parcelamentos', A, form());
+      assert.strictEqual(r.status, 500, JSON.stringify(r.body));
+    } finally {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS parc_test_falha ON "FinancialReceivable"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS parc_test_falha()`);
+    }
+    assert.deepStrictEqual(await contar(), { parc: 0, contas: 0 });
+    assert.strictEqual(stored.size, arquivosAntes, 'boletos enviados devem ser removidos');
+    // 2) Falha no envio do 2º boleto: nada é gerado e o 1º boleto é apagado
+    let envios = 0;
+    svc.setParcelamentoStorage({
+      async upload(file: any, clientId: string, pasta: string) {
+        if (++envios === 2) throw new Error('armazenamento indisponível');
+        const key = `clientes/${clientId}/boletos/${pasta}/${++seq}-${file.originalname}`;
+        stored.set(key, { name: file.originalname, size: file.size });
+        return { bucket: 'test', key, contentType: file.mimetype, size: file.size };
+      },
+      async remove(key: string) { stored.delete(key); },
+      async downloadUrl(key: string) { return key; },
+    });
+    try {
+      const r = await http('POST', '/financial/parcelamentos', A, form());
+      assert.strictEqual(r.status, 500);
+    } finally {
+      svc.setParcelamentoStorage(memStorage);
+    }
+    assert.deepStrictEqual(await contar(), { parc: 0, contas: 0 });
+    assert.strictEqual(stored.size, arquivosAntes);
+    // 3) Depois da falha, a mesma operação funciona e gera as 3 contas
+    const ok = await http('POST', '/financial/parcelamentos', A, form());
+    assert.strictEqual(ok.status, 201, JSON.stringify(ok.body));
+    assert.deepStrictEqual(await contar(), { parc: 1, contas: 3 });
+    assert.strictEqual(await db.financialReceivable.aggregate({ where: { origem_id: ok.body.id }, _sum: { valor: true } }).then((x: any) => Math.round(x._sum.valor * 100)), 90000);
   });
 
   await test('Um orçamento em 1 parcela, modalidade Outro com descrição', async () => {
