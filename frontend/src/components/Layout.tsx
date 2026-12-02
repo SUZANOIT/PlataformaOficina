@@ -355,14 +355,6 @@ export function Layout() {
                     </Link>
                   )}
                   <Link 
-                    to="/financial/approvals" 
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
-                  >
-                    <CheckSquare size={16} className="text-amber-500" />
-                    <span>Aprovações</span>
-                  </Link>
-                  <Link 
                     to="/financial/reports" 
                     onClick={() => setIsMobileMenuOpen(false)}
                     className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
@@ -895,13 +887,6 @@ export function Layout() {
                       <span>Pagamento</span>
                     </Link>
                   )}
-                  <Link 
-                    to="/financial/approvals" 
-                    className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
-                  >
-                    <CheckSquare size={16} className="text-amber-500" />
-                    <span>Aprovações</span>
-                  </Link>
                   <Link 
                     to="/financial/reports" 
                     className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"

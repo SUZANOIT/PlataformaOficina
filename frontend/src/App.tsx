@@ -15,7 +15,6 @@ import { ChecklistApp } from './pages/ChecklistApp';
 import { FinancialDashboard } from './pages/financial/FinancialDashboard';
 import { FinancialPayables } from './pages/financial/FinancialPayables';
 import { FinancialReceivables } from './pages/financial/FinancialReceivables';
-import { FinancialApprovals } from './pages/financial/FinancialApprovals';
 import { FinancialReports } from './pages/financial/FinancialReports';
 import { FinancialCategories } from './pages/financial/FinancialCategories';
 import { FiscalDocuments } from './pages/financial/FiscalDocuments';
@@ -193,7 +192,6 @@ function App() {
               <Route path="financial/parcelamentos" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialParcelamentos /></ModuleGuard>} />
               <Route path="financial/parcelamentos/novo" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><ParcelamentoForm /></ModuleGuard>} />
               <Route path="financial/parcelamentos/:id" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><ParcelamentoDetail /></ModuleGuard>} />
-              <Route path="financial/approvals" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialApprovals /></ModuleGuard>} />
               <Route path="financial/reports" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialReports /></ModuleGuard>} />
               <Route path="financial/categories" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialCategories /></ModuleGuard>} />
               <Route path="financial/fiscal-documents" element={<ModuleGuard moduleKey="fiscal" moduleName="Contabilidade e Fiscal"><FiscalDocuments /></ModuleGuard>} />
