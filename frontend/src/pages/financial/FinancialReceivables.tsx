@@ -759,9 +759,11 @@ export function FinancialReceivables() {
                           <span className={`px-1.5 py-0.5 rounded-md text-[8px] font-bold uppercase shrink-0 ${
                             (r as any).origem_tipo === 'CLIENTE'
                               ? 'bg-blue-500/10 text-blue-500'
-                              : 'bg-purple-500/10 text-purple-500'
+                              : (r as any).origem_tipo === 'PARCELAMENTO'
+                                ? 'bg-sky-500/10 text-sky-600'
+                                : 'bg-purple-500/10 text-purple-500'
                           }`}>
-                            {(r as any).origem_tipo === 'CLIENTE' ? 'Cliente' : 'Plataforma'}
+                            {(r as any).origem_tipo === 'CLIENTE' ? 'Cliente' : (r as any).origem_tipo === 'PARCELAMENTO' ? 'Parcelamento' : 'Plataforma'}
                           </span>
                         )}
                         <span className="truncate">{r.cliente}</span>
@@ -1363,9 +1365,11 @@ export function FinancialReceivables() {
                       <span className={`px-1.5 py-0.5 rounded-md text-[8px] font-bold uppercase ${
                         selectedReceivable.origem_tipo === 'CLIENTE'
                           ? 'bg-blue-500/10 text-blue-500'
-                          : 'bg-purple-500/10 text-purple-500'
+                          : selectedReceivable.origem_tipo === 'PARCELAMENTO'
+                            ? 'bg-sky-500/10 text-sky-600'
+                            : 'bg-purple-500/10 text-purple-500'
                       }`}>
-                        {selectedReceivable.origem_tipo === 'CLIENTE' ? 'Cliente' : 'Plataforma'}
+                        {selectedReceivable.origem_tipo === 'CLIENTE' ? 'Cliente' : selectedReceivable.origem_tipo === 'PARCELAMENTO' ? 'Parcelamento' : 'Plataforma'}
                       </span>
                     )}
                     <span className="font-bold text-foreground">{selectedReceivable.cliente}</span>

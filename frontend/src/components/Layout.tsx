@@ -28,7 +28,8 @@ import {
   ArrowLeftRight,
   Clock,
   Briefcase,
-  Inbox
+  Inbox,
+  CalendarRange
 } from 'lucide-react';
 import { NotificationBell } from './NotificationBell';
 
@@ -343,6 +344,16 @@ export function Layout() {
                     <TrendingUp size={16} className="text-emerald-500" />
                     <span>Contas a Receber</span>
                   </Link>
+                  {(user?.roleAdmin || user?.roleContasReceber) && (
+                    <Link
+                      to="/financial/parcelamentos"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
+                    >
+                      <CalendarRange size={16} className="text-sky-500" />
+                      <span>Parcelamento</span>
+                    </Link>
+                  )}
                   <Link 
                     to="/financial/approvals" 
                     onClick={() => setIsMobileMenuOpen(false)}
@@ -874,6 +885,16 @@ export function Layout() {
                     <TrendingUp size={16} className="text-emerald-500" />
                     <span>Contas a Receber</span>
                   </Link>
+                  {(user?.roleAdmin || user?.roleContasReceber) && (
+                    <Link
+                      to="/financial/parcelamentos"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
+                    >
+                      <CalendarRange size={16} className="text-sky-500" />
+                      <span>Parcelamento</span>
+                    </Link>
+                  )}
                   <Link 
                     to="/financial/approvals" 
                     className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"

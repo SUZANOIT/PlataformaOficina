@@ -8,6 +8,16 @@ function parseLocalDate(val: string): Date {
 }
 import { prisma } from '../lib/prisma';
 import { z } from 'zod';
+import { receivableBloqueadoParaExclusao, syncFromReceivable } from '../services/parcelamento.service';
+
+/** Parcela de parcelamento acompanha a conta a receber (falha aqui não desfaz a baixa). */
+async function syncParcelamento(receivableId: string, userName: string) {
+  try {
+    await syncFromReceivable(receivableId, { userName });
+  } catch (e) {
+    console.error(`[Parcelamento] Falha ao sincronizar a parcela da conta ${receivableId}:`, e);
+  }
+}
 
 const attachmentSchema = z.object({
   fileName: z.string(),
@@ -1117,6 +1127,18 @@ export const FinancialController = {
         return res.status(404).json({ error: 'Lançamento não encontrado' });
       }
 
+      // Parcela de parcelamento: valor, origem e vínculos com os orçamentos são do parcelamento
+      if (original.origem_tipo === 'PARCELAMENTO') {
+        if (updateFields.valor !== undefined && updateFields.valor !== null && updateFields.valor !== '' &&
+          Math.round(Number(updateFields.valor) * 100) !== Math.round(original.valor * 100)) {
+          return res.status(409).json({ error: 'O valor desta parcela é definido pelo parcelamento e não pode ser alterado aqui.', code: 'PARCELAMENTO_VALOR' });
+        }
+        delete updateFields.linkedQuotes;
+        updateFields.origem_tipo = original.origem_tipo;
+        updateFields.origem_id = original.origem_id;
+        updateFields.quoteId = original.quoteId;
+      }
+
       // Validar saldos dos orçamentos se houver vinculação no update
       if (updateFields.linkedQuotes !== undefined) {
         if (updateFields.linkedQuotes && updateFields.linkedQuotes.length > 0) {
@@ -1245,7 +1267,8 @@ export const FinancialController = {
       // ----------------------------------------------------
       const qId = updated.quoteId || (updated.linkedQuotes && updated.linkedQuotes.length > 0 ? updated.linkedQuotes[0].quoteId : null);
       
-      if (qId && (updated.status === 'RECEBIDA' || updated.status === 'LIQUIDADO' || updated.status === 'PAGA')) {
+      // Parcela de parcelamento não quita o orçamento inteiro (o parcelamento controla os recebíveis)
+      if (qId && updated.origem_tipo !== 'PARCELAMENTO' && (updated.status === 'RECEBIDA' || updated.status === 'LIQUIDADO' || updated.status === 'PAGA')) {
         const allReceivables = await prisma.financialReceivable.findMany({
           where: {
             OR: [
@@ -1275,6 +1298,8 @@ export const FinancialController = {
       }
       // ----------------------------------------------------
 
+      if (updated.origem_tipo === 'PARCELAMENTO') await syncParcelamento(id, executor);
+
       return res.json(updated);
     } catch (error) {
       console.error('Error updating receivable:', error);
@@ -1288,6 +1313,11 @@ export const FinancialController = {
       const original = await prisma.financialReceivable.findUnique({ where: { id } });
       if (!original) {
         return res.status(404).json({ error: 'Lançamento não encontrado' });
+      }
+
+      const parcelamento = await receivableBloqueadoParaExclusao(id);
+      if (parcelamento) {
+        return res.status(409).json({ error: `Esta conta é uma parcela do parcelamento ${parcelamento}. Para removê-la, cancele o parcelamento em Gestão Financeira > Parcelamento.`, code: 'PARCELAMENTO_ATIVO' });
       }
 
       await prisma.financialReceivable.delete({ where: { id } });
@@ -1359,6 +1389,8 @@ export const FinancialController = {
             comments: comments || '',
           }
         });
+
+        if (original.origem_tipo === 'PARCELAMENTO') await syncParcelamento(id, executor);
 
         return res.json(updated);
       }

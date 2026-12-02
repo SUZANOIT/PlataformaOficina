@@ -63,6 +63,10 @@ import { PortalOrdensServico, PortalDocumentos } from './pages/portalGestor/Port
 import { PortalMotoristas } from './pages/portalGestor/PortalMotoristas';
 import { PortalMeuAcesso } from './pages/portalGestor/PortalMeuAcesso';
 import { PortalFinanceiro } from './pages/portalGestor/PortalFinanceiro';
+import { FinancialParcelamentos } from './pages/financial/FinancialParcelamentos';
+import { ParcelamentoForm } from './pages/financial/ParcelamentoForm';
+import { ParcelamentoDetail } from './pages/financial/ParcelamentoDetail';
+import { ParcelamentoPdfViewer } from './pages/financial/ParcelamentoPdfViewer';
 import { SaaSAuthGuard } from './components/SaaSAuthGuard';
 import { SaaSLayout } from './components/SaaSLayout';
 
@@ -138,6 +142,8 @@ function App() {
             
             {/* Visualização de PDF com URL legível (número do documento em vez de blob:<uuid>) */}
             <Route path="/orcamentos/:numero/pdf" element={<ProtectedRoute><QuotePdfViewer source="oficina" /></ProtectedRoute>} />
+            <Route path="/financial/parcelamentos/:id/pdf" element={<ProtectedRoute><ParcelamentoPdfViewer source="oficina" /></ProtectedRoute>} />
+            <Route path="/portal/parcelamentos/:id/pdf" element={<PortalGestorRoute><ParcelamentoPdfViewer source="portal" /></PortalGestorRoute>} />
             <Route path="/portal/orcamentos/:numero/pdf" element={<PortalGestorRoute><QuotePdfViewer source="portal" /></PortalGestorRoute>} />
             <Route path="/documento/:nome" element={<ProtectedRoute><GenericDocumentViewer /></ProtectedRoute>} />
 
@@ -184,6 +190,9 @@ function App() {
               <Route path="financial/dashboard" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialDashboard /></ModuleGuard>} />
               <Route path="financial/payables" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialPayables /></ModuleGuard>} />
               <Route path="financial/receivables" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialReceivables /></ModuleGuard>} />
+              <Route path="financial/parcelamentos" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialParcelamentos /></ModuleGuard>} />
+              <Route path="financial/parcelamentos/novo" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><ParcelamentoForm /></ModuleGuard>} />
+              <Route path="financial/parcelamentos/:id" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><ParcelamentoDetail /></ModuleGuard>} />
               <Route path="financial/approvals" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialApprovals /></ModuleGuard>} />
               <Route path="financial/reports" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialReports /></ModuleGuard>} />
               <Route path="financial/categories" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialCategories /></ModuleGuard>} />
