@@ -115,7 +115,7 @@ function ParcelamentoCard({ p, empresa }: { p: ParcelamentoDetalhe; empresa: Emp
 export function PortalParcelamentos() {
   const state = useLoad(() => portalGestorApi.parcelamentos());
   return (
-    <section className="mt-8" aria-labelledby="portal-parcelamentos">
+    <section aria-labelledby="portal-parcelamentos">
       <h2 id="portal-parcelamentos" className="mb-1 text-lg font-semibold text-foreground">Parcelamentos</h2>
       <p className="mb-4 text-sm text-muted-foreground">Orçamentos que a oficina reuniu em um parcelamento, com o cronograma de pagamento.</p>
       <Loadable state={state}>
