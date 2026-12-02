@@ -1,6 +1,7 @@
 import { api } from './api';
 import { authStorage } from '../utils/auth';
 import type { EmpresaPdf, ParcelamentoDetalhe } from './parcelamento';
+import type * as GV from '../pages/portalGestor/gestaoVeiculos/tipos';
 
 /** Cliente HTTP do Portal do Gestor de Frota (todas as rotas são filtradas pela empresa no backend). */
 const get = async <T = any>(path: string, params?: Record<string, any>) => (await api.get<T>(`/portal-gestor${path}`, { params })).data;
@@ -50,6 +51,25 @@ export const portalGestorApi = {
   criarSolicitacao: async (data: { vehicleId: string; descricao: string; km: number }) => (await api.post('/portal-gestor/solicitacoes', data)).data,
   gerarOrdemServico: async (id: string, km: number) => (await api.post(`/portal-gestor/solicitacoes/${id}/ordem-servico`, { km })).data,
 
+  // Gestão de Veículos: registros do App Motorista (somente leitura)
+  gestaoVeiculos: {
+    veiculos: (params?: { busca?: string; motoristaId?: string }) => get<GV.VeiculoGestao[]>('/gestao-veiculos/veiculos', params),
+    veiculo: (id: string) => get<GV.VeiculoDetalhe>(`/gestao-veiculos/veiculos/${id}`),
+    motoristas: () => get<GV.MotoristaOpcao[]>('/gestao-veiculos/motoristas'),
+    checklists: (params: GestaoFiltros) => get<GV.ChecklistResumo[]>('/gestao-veiculos/checklists', params),
+    checklist: (id: string) => get<GV.ChecklistCompleto>(`/gestao-veiculos/checklists/${id}`),
+    abastecimentos: (params: GestaoFiltros & { ordem?: 'asc' | 'desc' }) =>
+      get<{ abastecimentos: GV.Abastecimento[]; resumo: { quantidade: number; litros: number; valorTotal: number } }>('/gestao-veiculos/abastecimentos', params),
+    abastecimento: (id: string) => get<GV.Abastecimento>(`/gestao-veiculos/abastecimentos/${id}`),
+    ocorrencia: (id: string) => get<GV.Ocorrencia>(`/gestao-veiculos/ocorrencias/${id}`),
+    historico: (params: GestaoFiltros & { tipo?: string }) => get<{ eventos: GV.EventoHistorico[]; temMais: boolean }>('/gestao-veiculos/historico', params),
+    /** Foto ou comprovante (com o token do portal) como URL local do navegador. */
+    arquivoUrl: async (id: string) => {
+      const r = await api.get<Blob>(`/portal-gestor/gestao-veiculos/arquivos/${id}/conteudo`, { responseType: 'blob' });
+      return URL.createObjectURL(r.data);
+    },
+  },
+
   meuAcesso: () => get('/meu-acesso'),
   trocarSenha: async (senhaAtual: string, novaSenha: string) => {
     const data = (await api.post('/portal-gestor/meu-acesso/senha', { senhaAtual, novaSenha })).data;
@@ -58,6 +78,16 @@ export const portalGestorApi = {
     return data;
   },
 };
+
+/** Filtros da Gestão de Veículos (datas em AAAA-MM-DD). */
+export interface GestaoFiltros {
+  vehicleId?: string;
+  placa?: string;
+  motoristaId?: string;
+  de?: string;
+  ate?: string;
+  limite?: number;
+}
 
 export const apiErrorMessage = (e: any, fallback = 'Não foi possível concluir a operação.') =>
   e?.response?.data?.error || e?.response?.data?.message || fallback;

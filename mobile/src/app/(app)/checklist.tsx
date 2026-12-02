@@ -1,12 +1,14 @@
 import * as Crypto from 'expo-crypto';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, ApiError, type Combustivel, type CondicaoGeral, type ItemChecklist, type ModeloChecklist, type RespostaValor, type TipoChecklist } from '../../api';
 import {
-  chegadaPendente, COMBUSTIVEL_ROTULO, CONDICAO_ROTULO, GRAVIDADE_ROTULO, itemPendente, MIN_DESCRICAO, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type Rascunho,
+  chegadaPendente, COMBUSTIVEL_ROTULO, CONDICAO_ROTULO, fotosParaFila, GRAVIDADE_ROTULO, itemPendente, MIN_DESCRICAO, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type FotoRascunho, type Rascunho,
 } from '../../lib/checklist';
+import { apagarArquivoLocal, localizacaoAtual, tirarFoto } from '../../lib/dispositivo';
+import { useFila } from '../../sync/FilaProvider';
 import { formatarKm, lerKm } from '../../lib/km';
 import { apagarRascunho, lerRascunho, salvarRascunho } from '../../lib/rascunhoStore';
 import { useSelecao } from '../../selecao/SelecaoProvider';
@@ -20,12 +22,15 @@ const OPCOES: { valor: RespostaValor; rotulo: string; cor: string; fundo: string
 ];
 
 /** Cartão de um item. Memorizado: digitar em um item não redesenha os outros. */
-const ItemCartao = memo(function ItemCartao({ item, resposta, onResponder, onDescrever, destacar }: {
+const ItemCartao = memo(function ItemCartao({ item, resposta, onResponder, onDescrever, destacar, fotos, onFoto, onRemoverFoto }: {
   item: ItemChecklist;
   resposta?: Rascunho['respostas'][string];
   onResponder: (itemId: string, v: RespostaValor) => void;
   onDescrever: (itemId: string, texto: string) => void;
   destacar: boolean;
+  fotos: FotoRascunho[];
+  onFoto: (itemId: string | null) => void;
+  onRemoverFoto: (id: string) => void;
 }) {
   const naoOk = resposta?.resposta === 'NAO_OK';
   const faltaDescricao = naoOk && (resposta?.observacao || '').trim().length < MIN_DESCRICAO;
@@ -79,11 +84,31 @@ const ItemCartao = memo(function ItemCartao({ item, resposta, onResponder, onDes
             Gravidade definida pela oficina: <Text style={{ fontWeight: '800' }}>{GRAVIDADE_ROTULO[item.gravidade]}</Text>
             {item.impeditivo ? ' · bloqueia o caminhão' : ''}
           </Text>
+          <Fotos fotos={fotos} onRemover={onRemoverFoto} />
+          <Botao variante="secundario" titulo={fotos.length ? 'TIRAR OUTRA FOTO' : 'TIRAR FOTO DO PROBLEMA'}
+            subtitulo={item.fotoObrigatoria ? 'Foto recomendada pela oficina' : undefined} onPress={() => onFoto(item.id)} />
         </View>
       ) : null}
     </View>
   );
 });
+
+const SEM_FOTOS: FotoRascunho[] = [];
+
+/** Miniaturas das fotos tiradas (toque longo remove). */
+function Fotos({ fotos, onRemover }: { fotos: FotoRascunho[]; onRemover: (id: string) => void }) {
+  if (!fotos.length) return null;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: espaco.xs }}>
+      {fotos.map(f => (
+        <Pressable key={f.id} onLongPress={() => onRemover(f.id)} accessibilityRole="imagebutton" accessibilityLabel="Foto tirada. Toque e segure para remover.">
+          <Image source={{ uri: f.uri }} style={{ width: 84, height: 84, borderRadius: 10, backgroundColor: cores.bordaSuave }} />
+        </Pressable>
+      ))}
+      <Text style={{ fontSize: fonte.pequena, color: cores.textoSuave, width: '100%' }}>Toque e segure uma foto para remover.</Text>
+    </View>
+  );
+}
 
 /** Opções grandes lado a lado (combustível, condição geral). */
 function Opcoes<T extends string>({ rotulo, opcoes, valor, onEscolher }: { rotulo: string; opcoes: Record<T, string>; valor?: T; onEscolher: (v: T) => void }) {
@@ -113,6 +138,7 @@ export default function Checklist() {
   const tipo: TipoChecklist = params.tipo === 'RETORNO' ? 'RETORNO' : 'PRE_VIAGEM';
   const retorno = tipo === 'RETORNO';
   const { dono, selecao, atualizarVeiculo, escolher } = useSelecao();
+  const fila = useFila();
   const [kmSaida, setKmSaida] = useState(0);
   const [kmTexto, setKmTexto] = useState('');
   const [modelo, setModelo] = useState<ModeloChecklist | null>(null);
@@ -190,6 +216,31 @@ export default function Checklist() {
     respostas: { ...r.respostas, [itemId]: { ...r.respostas[itemId], observacao: texto } },
   })), [atualizar]);
 
+  const fotografar = useCallback(async (itemId: string | null) => {
+    const id = Crypto.randomUUID();
+    try {
+      const f = await tirarFoto(id);
+      if (!f) return;
+      if ('erro' in f) { setAviso({ tipo: 'alerta', texto: f.erro }); return; }
+      atualizar(r => ({ ...r, fotos: [...(r.fotos || []), { id, itemId, ...f }] }));
+    } catch {
+      setAviso({ tipo: 'erro', texto: 'Não foi possível tirar a foto.' });
+    }
+  }, [atualizar]);
+  const removerFoto = useCallback((id: string) => atualizar(r => {
+    const f = (r.fotos || []).find(x => x.id === id);
+    if (f) apagarArquivoLocal(f.uri);
+    return { ...r, fotos: (r.fotos || []).filter(x => x.id !== id) };
+  }), [atualizar]);
+
+  // Fotos por item com referência estável (os cartões memorizados não redesenham a cada tecla)
+  const fotosRascunho = rascunho?.fotos;
+  const fotosPorItem = useMemo(() => {
+    const m = new Map<string, FotoRascunho[]>();
+    for (const f of fotosRascunho || []) if (f.itemId) m.set(f.itemId, [...(m.get(f.itemId) || []), f]);
+    return m;
+  }, [fotosRascunho]);
+
   const irPara = (p: number) => {
     setPasso(p);
     setDestacar(false);
@@ -226,11 +277,17 @@ export default function Checklist() {
   const enviar = async () => {
     setEnviando(true);
     setAviso(null);
+    // Localização é opcional: sem permissão ou sem GPS o envio segue
+    const envio = { ...montarEnvio(modelo, rascunho), localizacao: await localizacaoAtual() };
+    const placa = selecao?.veiculo.placa || '';
+    const fotos = dono ? fotosParaFila(rascunho, dono, placa) : [];
     try {
-      const r = await api.enviarInspecao(montarEnvio(modelo, rascunho));
+      const r = await api.enviarInspecao(envio);
       enviado.current = true; // nada mais grava o rascunho depois do envio
       aGravar.current = null;
       if (dono) await apagarRascunho(dono, rascunho.vehicleId, rascunho.tipo);
+      // Fotos vão pela fila (enviam em segundo plano e sobrevivem à falta de sinal)
+      if (fotos.length) fila.adicionar(fotos).catch(() => undefined);
       if (r.veiculoAtual) {
         // Retorno: o KM de chegada passa a ser o KM do caminhão no aparelho
         if (retorno) await escolher(r.veiculoAtual, rascunho.km);
@@ -245,8 +302,16 @@ export default function Checklist() {
         setAviso({ tipo: 'alerta', texto: 'A oficina atualizou o checklist agora há pouco. Suas respostas foram mantidas; confira os itens pendentes e envie de novo.' });
       } else if (e instanceof ApiError && e.code === 'KM_MENOR') {
         setAviso({ tipo: 'erro', texto: e.message, corrigirKm: true });
-      } else if (e instanceof ApiError && e.semConexao) {
-        setAviso({ tipo: 'alerta', texto: 'Sem conexão com a internet. Suas respostas estão salvas neste celular; tente enviar de novo quando tiver sinal.' });
+      } else if (e instanceof ApiError && e.semConexao && dono) {
+        // Sem conexão: o checklist e as fotos vão para a fila e são enviados sozinhos quando o sinal voltar
+        await fila.adicionar([
+          { tipo: 'INSPECAO', id: rascunho.id, dono, payload: envio, rascunho, descricao: `Checklist ${retorno ? 'de retorno' : 'pré-viagem'} · ${placa}` },
+          ...fotos,
+        ]);
+        enviado.current = true;
+        aGravar.current = null;
+        await apagarRascunho(dono, rascunho.vehicleId, rascunho.tipo);
+        router.replace({ pathname: '/envios', params: { novo: '1' } });
       } else {
         setAviso({ tipo: 'erro', texto: e instanceof ApiError ? e.message : 'Não foi possível enviar o checklist.' });
       }
@@ -316,7 +381,8 @@ export default function Checklist() {
             ) : null}
             {cat.itens.map(it => (
               <ItemCartao key={it.id} item={it} resposta={rascunho.respostas[it.id]} destacar={destacar}
-                onResponder={responder} onDescrever={descrever} />
+                onResponder={responder} onDescrever={descrever}
+                fotos={fotosPorItem.get(it.id) || SEM_FOTOS} onFoto={fotografar} onRemoverFoto={removerFoto} />
             ))}
             <Botao titulo={passo === categorias.length - 1 ? 'REVISAR E ENVIAR' : 'PRÓXIMA CATEGORIA'} onPress={avancar} />
             {passo > 0 || retorno ? <Botao variante="texto" titulo={passo > 0 ? 'Categoria anterior' : 'Dados de chegada'} onPress={() => irPara(passo - 1)} /> : null}
@@ -380,6 +446,12 @@ export default function Checklist() {
                 ))}
               </Cartao>
             ) : null}
+
+            <Cartao>
+              <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.texto }}>Fotos do caminhão (opcional)</Text>
+              <Fotos fotos={(rascunho.fotos || []).filter(f => !f.itemId)} onRemover={removerFoto} />
+              <Botao variante="secundario" titulo="TIRAR FOTO" onPress={() => fotografar(null)} />
+            </Cartao>
 
             <View style={{ gap: espaco.xs }}>
               <Text style={estilos.rotulo}>Observações (opcional)</Text>

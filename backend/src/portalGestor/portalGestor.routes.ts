@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { PortalGestorController as C } from './portalGestor.controller';
 import { requirePortalUser } from './portalGestor.scope';
 import { ManutencaoPortalController as M } from '../manutencao/manutencao.controller';
+import { GestaoVeiculosPortalController as GV } from '../gestaoVeiculos/gestaoVeiculos.portal';
 import { AppMotoristaPortalController as AM } from '../appMotorista/appMotorista.portal.controller';
 
 /**
@@ -60,6 +61,18 @@ portalGestorRoutes.post('/solicitacoes/:id/ordem-servico', M.gerarOs);
 portalGestorRoutes.get('/notificacoes', M.notificacoes);
 portalGestorRoutes.post('/notificacoes/lidas', M.marcarTodas);
 portalGestorRoutes.post('/notificacoes/:id/lida', M.marcarLida);
+
+// Gestão de Veículos: checklists, abastecimentos e histórico enviados pelo App Motorista (somente leitura)
+portalGestorRoutes.get('/gestao-veiculos/veiculos', GV.veiculos);
+portalGestorRoutes.get('/gestao-veiculos/veiculos/:id', GV.veiculo);
+portalGestorRoutes.get('/gestao-veiculos/motoristas', GV.motoristas);
+portalGestorRoutes.get('/gestao-veiculos/checklists', GV.checklists);
+portalGestorRoutes.get('/gestao-veiculos/checklists/:id', GV.checklist);
+portalGestorRoutes.get('/gestao-veiculos/abastecimentos', GV.abastecimentos);
+portalGestorRoutes.get('/gestao-veiculos/abastecimentos/:id', GV.abastecimento);
+portalGestorRoutes.get('/gestao-veiculos/ocorrencias/:id', GV.ocorrencia);
+portalGestorRoutes.get('/gestao-veiculos/historico', GV.historico);
+portalGestorRoutes.get('/gestao-veiculos/arquivos/:id/conteudo', GV.arquivo);
 
 portalGestorRoutes.get('/meu-acesso', C.myAccess);
 portalGestorRoutes.post('/meu-acesso/senha', C.changePassword);

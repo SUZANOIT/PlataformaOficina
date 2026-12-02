@@ -28,6 +28,8 @@ export default function AppLayout() {
       <Stack.Screen name="checklist" options={({ route }) => ({ title: (route.params as { tipo?: string } | undefined)?.tipo === 'RETORNO' ? 'Checklist de retorno' : 'Checklist pré-viagem' })} />
       <Stack.Screen name="inspecoes/index" options={{ title: 'Histórico' }} />
       <Stack.Screen name="inspecoes/[id]" options={{ title: 'Resultado do checklist' }} />
+      <Stack.Screen name="abastecimento" options={{ title: 'Abastecimento' }} />
+      <Stack.Screen name="envios" options={{ title: 'Envios pendentes' }} />
     </Stack>
   );
 }

@@ -1,0 +1,69 @@
+/** Tipos das respostas da API da Gestão de Veículos (/portal-gestor/gestao-veiculos). */
+
+export interface Situacao { codigo: string; descricao: string }
+export interface VeiculoResumo { id: string; placa: string; marca: string; modelo: string; prefixo: string | null; frota: string | null }
+export interface Pessoa { nome: string; cpf: string }
+export interface Localizacao { latitude: number; longitude: number; precisaoMetros?: number | null }
+export interface MotoristaOpcao { id: string; nome: string; status: string }
+
+export interface ArquivoInfo {
+  id: string; tipo: string; tipoDescricao: string; itemId: string | null; contentType: string; tamanho: number;
+  capturadoEm: string | null; recebidoEm: string;
+}
+
+export interface VeiculoGestao {
+  id: string; placa: string; marca: string; modelo: string; prefixo: string | null; frota: string | null; subfrota: string | null;
+  numeroFrota: string | null; kmAtual: number; status: string; situacao: Situacao;
+  motoristas: { id: string; nome: string }[];
+  ultimoChecklist: { id: string; tipo: string; status: string; descricao: string; finalizadaEm: string; recebidaEm: string; autor: string } | null;
+  ultimoAbastecimento: { id: string; abastecidoEm: string; autorNome: string } | null;
+}
+
+export interface VeiculoDetalhe extends Omit<VeiculoGestao, 'ultimoAbastecimento'> {
+  versao: string | null; anoFabricacao: number; anoModelo: number; combustivel: string | null;
+  totais: { checklists: number; abastecimentos: number; ocorrenciasAbertas: number; arquivos: number };
+}
+
+export interface ChecklistResumo {
+  id: string; tipo: string; tipoDescricao: string; status: string; statusDescricao: string; motivo: string | null; km: number;
+  finalizadaEm: string; recebidaEm: string; totalNaoOk: number; totalImpeditivos: number; totalRespostas: number; totalFotos: number;
+  motorista: Pessoa; veiculo: VeiculoResumo;
+}
+
+export interface RespostaChecklist {
+  itemId: string; categoria: string; categoriaNome: string; descricao: string; gravidade: string; gravidadeDescricao: string;
+  impeditivo: boolean; resposta: string; observacao: string | null; respondidoEm: string | null; novaAvaria: boolean; fotos: string[];
+}
+
+export interface ChecklistCompleto {
+  id: string; tipo: string; tipoDescricao: string; status: string; statusDescricao: string; motivo: string | null;
+  veiculo: VeiculoResumo; motorista: Pessoa; km: number; iniciadaEm: string; finalizadaEm: string; sincronizadaEm: string;
+  observacoes: string | null; localizacao: Localizacao | null; conteudoHash: string;
+  totais: { respostas: number; aprovados: number; reprovados: number; impeditivos: number };
+  aprovados: RespostaChecklist[]; reprovados: RespostaChecklist[]; naoAplicaveis: RespostaChecklist[];
+  fotos: ArquivoInfo[];
+}
+
+export interface Abastecimento {
+  id: string; veiculo: VeiculoResumo; subfrota: string | null; motorista: Pessoa; km: number;
+  combustivel: string; combustivelDescricao: string; litros: number; valorLitro: number; valorTotal: number;
+  posto: { nome: string | null; cnpj: string | null }; observacoes: string | null; localizacao: Localizacao | null;
+  abastecidoEm: string; criadoEm: string; sincronizadoEm: string; conteudoHash: string; arquivos: ArquivoInfo[];
+}
+
+export interface Ocorrencia {
+  id: string; categoria: string; categoriaNome: string; item: string; observacao: string | null; gravidade: string; gravidadeDescricao: string;
+  impeditiva: boolean; novaAvaria: boolean; status: string; resolucao: string | null; resolvidaEm: string | null; criadaEm: string;
+  veiculo: VeiculoResumo; checklist: { id: string; tipo: string; tipoDescricao: string; km: number; finalizadaEm: string };
+  motorista: Pessoa; fotos: ArquivoInfo[];
+}
+
+export type TipoEvento = 'CHECKLIST' | 'ABASTECIMENTO' | 'OCORRENCIA' | 'ARQUIVO';
+
+export interface EventoHistorico {
+  tipo: TipoEvento; id: string; data: string; sincronizadoEm: string | null; titulo: string; descricao: string;
+  veiculo: VeiculoResumo | null; motorista: string | null; status?: string;
+  registro?: { tipo: 'CHECKLIST' | 'ABASTECIMENTO'; id: string }; arquivos?: string[];
+}
+
+export interface RegistroRef { tipo: 'CHECKLIST' | 'ABASTECIMENTO' | 'OCORRENCIA'; id: string }

@@ -9,6 +9,7 @@ import { useSelecao } from '../../selecao/SelecaoProvider';
 import { Aviso, Botao, Carregando, Cartao, estilos } from '../../ui/componentes';
 import { cores, espaco, fonte } from '../../ui/theme';
 import { useVeiculos } from '../../ui/useVeiculos';
+import { useFila } from '../../sync/FilaProvider';
 import { Situacao, VeiculoResumo } from '../../ui/VeiculoResumo';
 import { dataHora } from '../../ui/StatusInspecao';
 
@@ -46,6 +47,7 @@ export default function Inicio() {
   const { motorista } = useAuth();
   const { selecao, carregada, atualizarVeiculo, limpar } = useSelecao();
   const { dados, erro, carregando, recarregar } = useVeiculos();
+  const fila = useFila();
 
   // Ao voltar para o início, confere de novo os vínculos no servidor
   useFocusEffect(useCallback(() => { recarregar(); }, [recarregar]));
@@ -128,11 +130,22 @@ export default function Inicio() {
 
         <Liberacao veiculo={veiculo} />
 
+        {fila.pendentes || fila.falhas ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push('/envios')}>
+            <Aviso tipo={fila.falhas ? 'erro' : 'alerta'}>
+              {fila.falhas ? `${fila.falhas} registro(s) recusado(s) pelo sistema. ` : ''}
+              {fila.pendentes ? `${fila.pendentes} registro(s) salvo(s) no celular aguardando conexão${fila.sincronizando ? ' (enviando…)' : ''}. ` : ''}Toque para ver.
+            </Aviso>
+          </Pressable>
+        ) : null}
+
         <Botao titulo="NOVO CHECKLIST" subtitulo={podeChecklist ? 'Pré-viagem' : 'Sem caminhão vinculado'} desabilitado={!podeChecklist} onPress={() => router.push('/checklist')} />
         {/* Retorno: só com viagem aberta (saída aprovada sem retorno). Ocorrências: Fase 9 */}
         <Botao variante="secundario" titulo="CHECKLIST DE RETORNO"
           subtitulo={veiculo.viagemAberta ? `Saída ${dataHora(veiculo.viagemAberta.saidaEm)} · ${formatarKm(veiculo.viagemAberta.kmSaida)}` : 'Sem viagem aberta'}
           desabilitado={!veiculo.viagemAberta} onPress={() => router.push({ pathname: '/checklist', params: { tipo: 'RETORNO' } })} />
+        <Botao variante="secundario" titulo="REGISTRAR ABASTECIMENTO" subtitulo="Litros, valor, posto e comprovante"
+          desabilitado={!podeChecklist} onPress={() => router.push('/abastecimento')} />
         <View style={{ flexDirection: 'row', gap: espaco.md }}>
           <Botao style={{ flex: 1 }} variante="secundario" titulo="HISTÓRICO" subtitulo="Meus checklists" onPress={() => router.push('/inspecoes')} />
           <Botao style={{ flex: 1 }} variante="secundario" titulo="OCORRÊNCIAS" subtitulo="Em breve" desabilitado onPress={() => undefined} />

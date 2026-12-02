@@ -113,6 +113,8 @@ export interface EnvioInspecao {
   condicaoGeral?: CondicaoGeral | null;
   declaracaoAceita: true;
   respostas: { itemId: string; resposta: RespostaValor; observacao?: string | null; respondidoEm?: string | null }[];
+  /** Opcional: só quando o motorista permite a localização */
+  localizacao?: Localizacao | null;
 }
 
 export interface InspecaoResumo {
@@ -156,4 +158,58 @@ export interface VeiculosResposta {
   podeIniciarChecklist: boolean;
   codigo?: string;
   mensagem?: string;
+}
+
+// ------------------------------------------------------------ Gestão de Veículos
+export interface Localizacao {
+  latitude: number;
+  longitude: number;
+  precisaoMetros?: number | null;
+}
+
+export type CombustivelAbastecimento = 'DIESEL_S10' | 'DIESEL_S500' | 'GASOLINA' | 'ETANOL' | 'GNV' | 'ARLA_32' | 'OUTRO';
+
+export interface EnvioAbastecimento {
+  id: string; // UUID gerado no aparelho (chave de idempotência)
+  vehicleId: string;
+  km: number;
+  combustivel: CombustivelAbastecimento;
+  litros: number;
+  valorLitro: number;
+  valorTotal: number;
+  postoNome?: string | null;
+  postoCnpj?: string | null;
+  observacoes?: string | null;
+  abastecidoEm: string;
+  criadoEm: string;
+  localizacao?: Localizacao | null;
+}
+
+export interface AbastecimentoResposta {
+  id: string;
+  veiculo: { id: string; placa: string; marca: string; modelo: string };
+  km: number;
+  combustivel: CombustivelAbastecimento;
+  combustivelDescricao: string;
+  litros: number;
+  valorLitro: number;
+  valorTotal: number;
+  posto: { nome: string | null; cnpj: string | null };
+  abastecidoEm: string;
+  sincronizadoEm: string;
+  duplicado?: boolean;
+}
+
+export type TipoArquivo = 'FOTO_CHECKLIST' | 'FOTO_ITEM' | 'COMPROVANTE';
+
+/** Foto/comprovante guardado no aparelho até o envio. */
+export interface EnvioArquivo {
+  id: string; // UUID gerado no aparelho (chave de idempotência)
+  registroTipo: 'INSPECAO' | 'ABASTECIMENTO';
+  registroId: string;
+  tipo: TipoArquivo;
+  itemId?: string | null;
+  capturadoEm?: string | null;
+  uri: string; // arquivo local (pasta do app)
+  mimeType: string;
 }
