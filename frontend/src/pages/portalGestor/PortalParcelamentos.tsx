@@ -46,7 +46,7 @@ function ParcelamentoCard({ p, empresa }: { p: ParcelamentoDetalhe; empresa: Emp
           type="button"
           className={btnSecondary}
           disabled={isGeneratingPdf}
-          onClick={() => generatePdf(pdfRef.current, `parcelamento-${p.codigo}.pdf`, { title: `Parcelamento ${p.codigo}`, viewerPath: `/portal/parcelamentos/${p.id}/pdf` })}
+          onClick={() => generatePdf(pdfRef.current, `parcelamento-${p.codigo}.pdf`, { title: `Pagamento ${p.codigo}`, viewerPath: `/portal/parcelamentos/${p.id}/pdf` })}
         >
           <FileDown size={16} /> {isGeneratingPdf ? 'Gerando…' : 'Gerar PDF'}
         </button>
@@ -59,7 +59,7 @@ function ParcelamentoCard({ p, empresa }: { p: ParcelamentoDetalhe; empresa: Emp
         <div><p className="text-muted-foreground">Próximo vencimento</p><p className="font-semibold text-foreground tabular-nums">{formatDia(p.resumo.proximoVencimento)}</p></div>
       </div>
 
-      <h4 className="mb-2 text-sm font-semibold text-foreground">Orçamentos incluídos neste parcelamento</h4>
+      <h4 className="mb-2 text-sm font-semibold text-foreground">Orçamentos incluídos neste pagamento</h4>
       <div className="mb-4 rounded-lg border border-border">
         <Table head={['Orçamento', 'Veículo', 'Placa', 'Valor', 'Status']}>
           {p.orcamentos.map(o => (
@@ -116,15 +116,15 @@ export function PortalParcelamentos() {
   const state = useLoad(() => portalGestorApi.parcelamentos());
   return (
     <section aria-labelledby="portal-parcelamentos">
-      <h2 id="portal-parcelamentos" className="mb-1 text-lg font-semibold text-foreground">Parcelamentos</h2>
-      <p className="mb-4 text-sm text-muted-foreground">Orçamentos que a oficina reuniu em um parcelamento, com o cronograma de pagamento.</p>
+      <h2 id="portal-parcelamentos" className="mb-1 text-lg font-semibold text-foreground">Pagamentos</h2>
+      <p className="mb-4 text-sm text-muted-foreground">Orçamentos que a oficina reuniu em um pagamento, com o cronograma das parcelas.</p>
       <Loadable state={state}>
         {(data) => data.parcelamentos.length === 0 ? (
-          <Card><EmptyState message="Nenhum parcelamento." /></Card>
+          <Card><EmptyState message="Nenhum pagamento." /></Card>
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Stat label="Parcelamentos" value={data.resumo.quantidade} hint={`${data.resumo.ativos} ativo${data.resumo.ativos === 1 ? '' : 's'}`} />
+              <Stat label="Pagamentos" value={data.resumo.quantidade} hint={`${data.resumo.ativos} ativo${data.resumo.ativos === 1 ? '' : 's'}`} />
               <Stat label="Valor parcelado" value={formatBRL(data.resumo.valorTotal)} />
               <Stat label="Em aberto" value={formatBRL(data.resumo.valorEmAberto)} tone={data.resumo.valorEmAberto > 0 ? 'warn' : 'default'} />
               <Stat label="Vencido" value={formatBRL(data.resumo.valorVencido)} tone={data.resumo.valorVencido > 0 ? 'danger' : 'default'} />

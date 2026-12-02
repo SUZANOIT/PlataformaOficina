@@ -15,7 +15,7 @@ async function syncParcelamento(receivableId: string, userName: string) {
   try {
     await syncFromReceivable(receivableId, { userName });
   } catch (e) {
-    console.error(`[Parcelamento] Falha ao sincronizar a parcela da conta ${receivableId}:`, e);
+    console.error(`[Pagamento] Falha ao sincronizar a parcela da conta ${receivableId}:`, e);
   }
 }
 
@@ -1160,7 +1160,7 @@ export const FinancialController = {
       if (original.origem_tipo === 'PARCELAMENTO') {
         if (updateFields.valor !== undefined && updateFields.valor !== null && updateFields.valor !== '' &&
           Math.round(Number(updateFields.valor) * 100) !== Math.round(original.valor * 100)) {
-          return res.status(409).json({ error: 'O valor desta parcela é definido pelo parcelamento e não pode ser alterado aqui.', code: 'PARCELAMENTO_VALOR' });
+          return res.status(409).json({ error: 'O valor desta parcela é definido pelo pagamento e não pode ser alterado aqui.', code: 'PARCELAMENTO_VALOR' });
         }
         delete updateFields.linkedQuotes;
         updateFields.origem_tipo = original.origem_tipo;
@@ -1346,7 +1346,7 @@ export const FinancialController = {
 
       const parcelamento = await receivableBloqueadoParaExclusao(id);
       if (parcelamento) {
-        return res.status(409).json({ error: `Esta conta é uma parcela do parcelamento ${parcelamento}. Para removê-la, cancele o parcelamento em Gestão Financeira > Parcelamento.`, code: 'PARCELAMENTO_ATIVO' });
+        return res.status(409).json({ error: `Esta conta é uma parcela do pagamento ${parcelamento}. Para removê-la, cancele o pagamento em Gestão Financeira > Pagamento.`, code: 'PARCELAMENTO_ATIVO' });
       }
 
       await prisma.financialReceivable.delete({ where: { id } });

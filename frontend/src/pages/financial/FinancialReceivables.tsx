@@ -657,7 +657,7 @@ export function FinancialReceivables() {
           value={clientFilter}
           onChange={(e) => { setClientFilter(e.target.value); setPage(1); }}
           className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none w-full"
-          title="Recebimentos do cliente: origem Cliente, parcelamentos e orçamentos vinculados"
+          title="Recebimentos do cliente: origem Cliente, pagamentos e orçamentos vinculados"
           aria-label="Filtrar por cliente"
         >
           <option value="">Todos os Clientes</option>
@@ -705,7 +705,7 @@ export function FinancialReceivables() {
           <option value="">Todos os Tipos de Origem</option>
           <option value="CLIENTE">Cliente</option>
           <option value="PLATAFORMA">Plataforma</option>
-          <option value="PARCELAMENTO">Parcelamento</option>
+          <option value="PARCELAMENTO">Pagamento</option>
         </select>
 
         <select 
@@ -782,13 +782,13 @@ export function FinancialReceivables() {
                                 ? 'bg-sky-500/10 text-sky-600'
                                 : 'bg-purple-500/10 text-purple-500'
                           }`}>
-                            {(r as any).origem_tipo === 'CLIENTE' ? 'Cliente' : (r as any).origem_tipo === 'PARCELAMENTO' ? 'Parcelamento' : 'Plataforma'}
+                            {(r as any).origem_tipo === 'CLIENTE' ? 'Cliente' : (r as any).origem_tipo === 'PARCELAMENTO' ? 'Pagamento' : 'Plataforma'}
                           </span>
                         )}
                         <span className="truncate">{r.cliente}</span>
                       </div>
                       {r.parcelamentoParcela && (
-                        <Link to={`/financial/parcelamentos/${r.parcelamentoParcela.parcelamento.id}`} className="text-[10px] text-primary font-bold flex items-center gap-1 mt-0.5 truncate hover:underline" title="Parcelamento de origem">
+                        <Link to={`/financial/parcelamentos/${r.parcelamentoParcela.parcelamento.id}`} className="text-[10px] text-primary font-bold flex items-center gap-1 mt-0.5 truncate hover:underline" title="Pagamento de origem">
                           <span className="truncate">📋 {codigoParcelamento(r.parcelamentoParcela.parcelamento.numero)} · Parcela {rotuloParcela(r.parcelamentoParcela.numero, r.parcelamentoParcela.parcelamento.quantidadeParcelas)}</span>
                         </Link>
                       )}
@@ -1393,7 +1393,7 @@ export function FinancialReceivables() {
                             ? 'bg-sky-500/10 text-sky-600'
                             : 'bg-purple-500/10 text-purple-500'
                       }`}>
-                        {selectedReceivable.origem_tipo === 'CLIENTE' ? 'Cliente' : selectedReceivable.origem_tipo === 'PARCELAMENTO' ? 'Parcelamento' : 'Plataforma'}
+                        {selectedReceivable.origem_tipo === 'CLIENTE' ? 'Cliente' : selectedReceivable.origem_tipo === 'PARCELAMENTO' ? 'Pagamento' : 'Plataforma'}
                       </span>
                     )}
                     <span className="font-bold text-foreground">{selectedReceivable.cliente}</span>
@@ -1401,7 +1401,7 @@ export function FinancialReceivables() {
                 </div>
                 {selectedReceivable.parcelamentoParcela && (
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Parcelamento de origem</span>
+                    <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Pagamento de origem</span>
                     <Link to={`/financial/parcelamentos/${selectedReceivable.parcelamentoParcela.parcelamento.id}`} className="font-extrabold text-primary hover:underline">
                       {codigoParcelamento(selectedReceivable.parcelamentoParcela.parcelamento.numero)} · Parcela {rotuloParcela(selectedReceivable.parcelamentoParcela.numero, selectedReceivable.parcelamentoParcela.parcelamento.quantidadeParcelas)}
                     </Link>

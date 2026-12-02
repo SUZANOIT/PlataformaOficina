@@ -238,12 +238,12 @@ async function carregarOrcamentosParaParcelar(tx: Tx, companyId: string, clientI
   });
   if (quotes.length !== ids.length) fail(404, 'Orçamento não encontrado.');
   const outroCliente = quotes.find(q => q.clientId !== clientId);
-  if (outroCliente) fail(400, `O orçamento #${outroCliente.numeroOrcamento} é de outro cliente. Um parcelamento não pode misturar clientes.`, 'CLIENTE_DIFERENTE');
+  if (outroCliente) fail(400, `O orçamento #${outroCliente.numeroOrcamento} é de outro cliente. Um pagamento não pode misturar clientes.`, 'CLIENTE_DIFERENTE');
   const pago = quotes.find(q => QUOTE_STATUS_NAO_PARCELAVEIS.includes(q.status));
   if (pago) fail(400, `O orçamento #${pago.numeroOrcamento} está ${pago.status.toLowerCase()} e não pode ser parcelado.`, 'ORCAMENTO_PAGO');
   const parcelado = quotes.find(q => q.parcelamentos.length > 0);
   if (parcelado) {
-    fail(409, `O orçamento #${parcelado.numeroOrcamento} já está no parcelamento ${codigoParcelamento(parcelado.parcelamentos[0].parcelamento.numero)}.`, 'ORCAMENTO_JA_PARCELADO');
+    fail(409, `O orçamento #${parcelado.numeroOrcamento} já está no pagamento ${codigoParcelamento(parcelado.parcelamentos[0].parcelamento.numero)}.`, 'ORCAMENTO_JA_PARCELADO');
   }
   const semValor = quotes.find(q => !(q.total > 0));
   if (semValor) fail(400, `O orçamento #${semValor.numeroOrcamento} não tem valor.`);
@@ -302,7 +302,7 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
       const quotes = await carregarOrcamentosParaParcelar(tx, ctx.companyId, client!.id, ids);
       const cronograma = buildCronograma(quotes, qtd, primeira);
       const problema = conferirCronograma(cronograma, quotes, qtd);
-      if (problema) fail(422, `Parcelamento não gerado: ${problema}`, 'CRONOGRAMA_INCONSISTENTE');
+      if (problema) fail(422, `Pagamento não gerado: ${problema}`, 'CRONOGRAMA_INCONSISTENTE');
 
       const parc = await tx.parcelamento.create({
         data: {
@@ -334,13 +334,13 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
             origem_tipo: ORIGEM_PARCELAMENTO,
             origem_id: parc.id,
             categoria: 'Serviços Oficina',
-            descricao: `Parcelamento ${codigo} - Parcela ${rotuloParcela(p.numero, qtd)} - Orç. ${p.alocacao.map(a => `#${a.numeroOrcamento}`).join(', ')} - ${clienteNome}`,
+            descricao: `Pagamento ${codigo} - Parcela ${rotuloParcela(p.numero, qtd)} - Orç. ${p.alocacao.map(a => `#${a.numeroOrcamento}`).join(', ')} - ${clienteNome}`,
             valor: p.valor,
             dataEmissao: new Date(),
             vencimento: p.vencimento,
             formaRecebimento: FORMA_RECEBIMENTO[modalidade],
             responsavel: ctx.userName,
-            observacoes: `Parcelamento ${codigo} (orçamentos ${numerosOs})`,
+            observacoes: `Pagamento ${codigo} (orçamentos ${numerosOs})`,
             status: 'PENDENTE',
             quoteId: null,
             responsavel_lancamento_id: ctx.userId || null,
@@ -352,7 +352,7 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
                 action: 'CREATE',
                 newStatus: 'PENDENTE',
                 user: ctx.userName,
-                changes: `Operação: Parcela ${rotuloParcela(p.numero, qtd)} do parcelamento ${codigo} (geração automática)\nOrigem: Orçamento ${numerosOs}\nValor: ${brl(p.valor)}`,
+                changes: `Operação: Parcela ${rotuloParcela(p.numero, qtd)} do pagamento ${codigo} (geração automática)\nOrigem: Orçamento ${numerosOs}\nValor: ${brl(p.valor)}`,
               },
             },
           },
@@ -383,14 +383,14 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
       await tx.parcelamentoHistorico.create({
         data: {
           parcelamentoId: parc.id, acao: 'CRIADO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName,
-          descricao: `Parcelamento ${codigo} criado: ${quotes.length} orçamento(s) (${numerosOs}), total ${brl(cronograma.total)}, ${qtd} parcela(s) em ${MODALIDADES[modalidade]}, 1ª em ${dateOnly(primeira).split('-').reverse().join('/')}.${enviados.size ? ` ${enviados.size} boleto(s) anexado(s).` : ''}`,
+          descricao: `Pagamento ${codigo} criado: ${quotes.length} orçamento(s) (${numerosOs}), total ${brl(cronograma.total)}, ${qtd} parcela(s) em ${MODALIDADES[modalidade]}, 1ª em ${dateOnly(primeira).split('-').reverse().join('/')}.${enviados.size ? ` ${enviados.size} boleto(s) anexado(s).` : ''}`,
         },
       });
       await tx.quoteHistory.createMany({
         data: quotes.map(q => ({
           quoteId: q.id, companyId: ctx.companyId, userId: ctx.userId || null, userName: ctx.userName,
           action: 'PARCELAMENTO_VINCULADO',
-          description: `Orçamento incluído no parcelamento ${codigo} (${qtd} parcela(s), ${MODALIDADES[modalidade]}). Valor do orçamento mantido: ${brl(q.total)}.`,
+          description: `Orçamento incluído no pagamento ${codigo} (${qtd} parcela(s), ${MODALIDADES[modalidade]}). Valor do orçamento mantido: ${brl(q.total)}.`,
         })),
       });
       return Object.assign(parc, { jaGerado: false as const });
@@ -403,7 +403,7 @@ export async function criarParcelamento(ctx: Ctx, input: CriarParcelamentoInput)
       if (outro) return outro;
     }
     if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2002' || e.code === 'P2034')) {
-      fail(409, 'Um dos orçamentos acabou de ser incluído em outro parcelamento. Atualize a lista e tente novamente.', 'ORCAMENTO_JA_PARCELADO');
+      fail(409, 'Um dos orçamentos acabou de ser incluído em outro pagamento. Atualize a lista e tente novamente.', 'ORCAMENTO_JA_PARCELADO');
     }
     throw e;
   }
@@ -559,7 +559,7 @@ export async function listParcelamentos(companyId: string, f: ListFilters) {
 
 async function findParcelamento(companyId: string, id: string) {
   const p = await basePrisma.parcelamento.findFirst({ where: { id, companyId }, include: detalheInclude });
-  if (!p) fail(404, 'Parcelamento não encontrado.');
+  if (!p) fail(404, 'Pagamento não encontrado.');
   return p!;
 }
 
@@ -590,7 +590,7 @@ async function recalcularStatus(tx: Tx, parcelamentoId: string, ctx?: { userId?:
       data: {
         parcelamentoId: p.id, acao: novo === 'CONCLUIDO' ? 'CONCLUIDO' : 'REABERTO',
         usuarioId: ctx?.userId || null, usuarioNome: ctx?.userName || 'Sistema',
-        descricao: novo === 'CONCLUIDO' ? 'Todas as parcelas foram pagas: parcelamento concluído.' : 'Uma parcela voltou a ficar em aberto: parcelamento reaberto.',
+        descricao: novo === 'CONCLUIDO' ? 'Todas as parcelas foram pagas: pagamento concluído.' : 'Uma parcela voltou a ficar em aberto: pagamento reaberto.',
       },
     });
   }
@@ -654,7 +654,7 @@ export async function receivableBloqueadoParaExclusao(receivableId: string) {
  */
 export async function registrarPagamento(ctx: Ctx, id: string, parcelaId: string, body: { dataPagamento?: string; observacao?: string }) {
   const p = await findParcelamento(ctx.companyId, id);
-  if (p.status === 'CANCELADO') fail(400, 'Parcelamento cancelado.');
+  if (p.status === 'CANCELADO') fail(400, 'Pagamento cancelado.');
   const parcela = p.parcelas.find(x => x.id === parcelaId);
   if (!parcela) fail(404, 'Parcela não encontrada.');
   if (parcela!.status === 'PAGO') fail(400, 'Esta parcela já está paga.');
@@ -670,7 +670,7 @@ export async function registrarPagamento(ctx: Ctx, id: string, parcelaId: string
     basePrisma.financialAudit.create({
       data: {
         receivableId: rec!.id, action: 'STATUS_CHANGE', previousStatus: rec!.status, newStatus: 'RECEBIDA', user: ctx.userName,
-        changes: `Pagamento da parcela ${rotuloParcela(parcela!.numero, p.quantidadeParcelas)} do parcelamento ${codigoParcelamento(p.numero)} registrado em ${dateOnly(data!).split('-').reverse().join('/')}.${body.observacao ? ` Obs.: ${String(body.observacao).slice(0, 500)}` : ''}`,
+        changes: `Pagamento da parcela ${rotuloParcela(parcela!.numero, p.quantidadeParcelas)} do pagamento ${codigoParcelamento(p.numero)} registrado em ${dateOnly(data!).split('-').reverse().join('/')}.${body.observacao ? ` Obs.: ${String(body.observacao).slice(0, 500)}` : ''}`,
       },
     }),
   ]);
@@ -696,7 +696,7 @@ export interface EditarInput {
  */
 export async function editarParcelamento(ctx: Ctx, id: string, input: EditarInput) {
   const p = await findParcelamento(ctx.companyId, id);
-  if (p.status !== 'ATIVO') fail(400, 'Só é possível editar parcelamentos ativos.');
+  if (p.status !== 'ATIVO') fail(400, 'Só é possível editar pagamentos ativos.');
   const mudancas: string[] = [];
   const data: Prisma.ParcelamentoUpdateInput = {};
 
@@ -756,7 +756,7 @@ export async function cancelarParcelamento(ctx: Ctx, id: string, motivo: string)
   const m = (motivo || '').trim();
   if (m.length < 3) fail(400, 'Informe o motivo do cancelamento.');
   const p = await findParcelamento(ctx.companyId, id);
-  if (p.status === 'CANCELADO') fail(400, 'Este parcelamento já está cancelado.');
+  if (p.status === 'CANCELADO') fail(400, 'Este pagamento já está cancelado.');
   const codigo = codigoParcelamento(p.numero);
 
   await basePrisma.$transaction(async tx => {
@@ -769,7 +769,7 @@ export async function cancelarParcelamento(ctx: Ctx, id: string, motivo: string)
         if (rec && OPEN_RECEIVABLE_STATUSES.includes(rec.status)) {
           await tx.financialReceivable.update({ where: { id: parcela.receivableId }, data: { status: 'CANCELADA' } });
           await tx.financialAudit.create({
-            data: { receivableId: parcela.receivableId, action: 'STATUS_CHANGE', previousStatus: rec.status, newStatus: 'CANCELADA', user: ctx.userName, changes: `Parcelamento ${codigo} cancelado. Motivo: ${m}` },
+            data: { receivableId: parcela.receivableId, action: 'STATUS_CHANGE', previousStatus: rec.status, newStatus: 'CANCELADA', user: ctx.userName, changes: `Pagamento ${codigo} cancelado. Motivo: ${m}` },
           });
           canceladas++;
         }
@@ -784,14 +784,14 @@ export async function cancelarParcelamento(ctx: Ctx, id: string, motivo: string)
     await tx.parcelamentoHistorico.create({
       data: {
         parcelamentoId: id, acao: 'CANCELADO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName,
-        descricao: `Parcelamento cancelado. Motivo: ${m}. ${canceladas} conta(s) a receber em aberto cancelada(s)${pagas ? `; ${pagas} parcela(s) já paga(s) mantida(s)` : ''}. Orçamentos liberados.`,
+        descricao: `Pagamento cancelado. Motivo: ${m}. ${canceladas} conta(s) a receber em aberto cancelada(s)${pagas ? `; ${pagas} parcela(s) já paga(s) mantida(s)` : ''}. Orçamentos liberados.`,
       },
     });
     await tx.quoteHistory.createMany({
       data: p.orcamentos.map(o => ({
         quoteId: o.quoteId, companyId: ctx.companyId, userId: ctx.userId || null, userName: ctx.userName,
         action: 'PARCELAMENTO_CANCELADO',
-        description: `Parcelamento ${codigo} cancelado (${m}). O orçamento foi liberado para novo parcelamento.`,
+        description: `Pagamento ${codigo} cancelado (${m}). O orçamento foi liberado para novo pagamento.`,
       })),
     });
   });
@@ -807,7 +807,7 @@ export async function enviarBoleto(ctx: Ctx, id: string, parcelaId: string, file
   if (!file) fail(400, 'Selecione o arquivo PDF do boleto.');
   assertBoletoPdf(file!);
   const p = await findParcelamento(ctx.companyId, id);
-  if (p.status === 'CANCELADO') fail(400, 'Parcelamento cancelado.');
+  if (p.status === 'CANCELADO') fail(400, 'Pagamento cancelado.');
   if (p.modalidade !== 'BOLETO') fail(400, 'Boletos só podem ser anexados na modalidade Boleto bancário.');
   const parcela = p.parcelas.find(x => x.id === parcelaId);
   if (!parcela) fail(404, 'Parcela não encontrada.');
@@ -840,7 +840,7 @@ export async function enviarBoleto(ctx: Ctx, id: string, parcelaId: string, file
     throw e;
   }
   // O arquivo substituído sai do armazenamento (o registro fica no histórico)
-  if (anterior) await storage.remove(anterior.arquivo).catch(err => console.error(`[Parcelamento] Falha ao remover boleto substituído ${anterior.arquivo}:`, err?.message || err));
+  if (anterior) await storage.remove(anterior.arquivo).catch(err => console.error(`[Pagamento] Falha ao remover boleto substituído ${anterior.arquivo}:`, err?.message || err));
   return getParcelamento(ctx.companyId, id);
 }
 
@@ -856,7 +856,7 @@ export async function excluirBoleto(ctx: Ctx, id: string, parcelaId: string) {
       data: { parcelamentoId: id, acao: 'BOLETO_EXCLUIDO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName, descricao: `Boleto da parcela ${parcela!.numero} excluído: ${anexo!.nomeOriginal}.` },
     }),
   ]);
-  await storage.remove(anexo!.arquivo).catch(err => console.error(`[Parcelamento] Falha ao remover boleto ${anexo!.arquivo}:`, err?.message || err));
+  await storage.remove(anexo!.arquivo).catch(err => console.error(`[Pagamento] Falha ao remover boleto ${anexo!.arquivo}:`, err?.message || err));
   return getParcelamento(ctx.companyId, id);
 }
 

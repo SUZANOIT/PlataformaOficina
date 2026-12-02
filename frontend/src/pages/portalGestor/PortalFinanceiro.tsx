@@ -5,7 +5,7 @@ import { PageHeader } from './ui';
 export function PortalFinanceiro() {
   return (
     <>
-      <PageHeader title="Financeiro" description="Parcelamentos emitidos pela oficina para a sua empresa." />
+      <PageHeader title="Financeiro" description="Pagamentos emitidos pela oficina para a sua empresa." />
       <PortalParcelamentos />
     </>
   );

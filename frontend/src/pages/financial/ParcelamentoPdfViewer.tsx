@@ -25,7 +25,7 @@ export function ParcelamentoPdfViewer({ source }: { source: 'oficina' | 'portal'
     if (!dados || !templateRef.current || !resolver.current) return;
     const filename = `parcelamento-${dados.p.codigo}.pdf`;
     renderElementToPdfBlob(templateRef.current, filename)
-      .then(blob => resolver.current?.({ blob, filename, title: `Parcelamento ${dados.p.codigo}` }))
+      .then(blob => resolver.current?.({ blob, filename, title: `Pagamento ${dados.p.codigo}` }))
       .catch(e => rejecter.current?.(e));
   }, [dados]);
 
@@ -44,7 +44,7 @@ export function ParcelamentoPdfViewer({ source }: { source: 'oficina' | 'portal'
 
   return (
     <>
-      <DocumentViewer initialTitle="Demonstrativo de Parcelamento" loadFallback={loadFallback} />
+      <DocumentViewer initialTitle="Demonstrativo de Pagamento" loadFallback={loadFallback} />
       {dados && (
         <div className="absolute left-[-9999px] top-[-9999px]" aria-hidden="true">
           <ParcelamentoPdfTemplate ref={templateRef} data={toPdfData(dados.p)} empresa={dados.empresa} />

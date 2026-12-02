@@ -44,7 +44,7 @@ export const ParcelamentoPdfTemplate = forwardRef<HTMLDivElement, { data: Parcel
       {/* Cabeçalho */}
       <div className="flex flex-row justify-between items-start border-b-2 border-slate-900 pb-5 mb-6">
         <div className="text-left">
-          <h1 className="text-[26px] font-extrabold text-slate-900 tracking-tight uppercase leading-tight">Demonstrativo de Parcelamento</h1>
+          <h1 className="text-[26px] font-extrabold text-slate-900 tracking-tight uppercase leading-tight">Demonstrativo de Pagamento</h1>
           <p className="text-[15px] font-extrabold text-slate-700 mt-2 uppercase tracking-wide">{data.codigo || 'Prévia — não confirmado'}</p>
           <p className="text-[11px] text-slate-500 mt-1 font-medium">
             Emitido em {emissao}{data.createdAt ? ` • Criado em ${formatInstante(data.createdAt)}` : ''}
@@ -185,7 +185,7 @@ export const ParcelamentoPdfTemplate = forwardRef<HTMLDivElement, { data: Parcel
       )}
 
       <p className="text-[9px] text-slate-400 mt-6 text-center">
-        Os valores dos orçamentos não foram alterados pelo parcelamento. O pagamento de cada parcela é confirmado pela empresa emissora.
+        Os valores dos orçamentos não foram alterados pelo pagamento. O pagamento de cada parcela é confirmado pela empresa emissora.
       </p>
     </div>
   );

@@ -351,7 +351,7 @@ export function Layout() {
                       className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
                     >
                       <CalendarRange size={16} className="text-sky-500" />
-                      <span>Parcelamento</span>
+                      <span>Pagamento</span>
                     </Link>
                   )}
                   <Link 
@@ -892,7 +892,7 @@ export function Layout() {
                       className="flex items-center gap-3 px-3 py-1.5 rounded-md hover:bg-secondary transition-colors text-sm"
                     >
                       <CalendarRange size={16} className="text-sky-500" />
-                      <span>Parcelamento</span>
+                      <span>Pagamento</span>
                     </Link>
                   )}
                   <Link 

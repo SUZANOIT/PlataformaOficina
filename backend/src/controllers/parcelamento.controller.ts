@@ -33,8 +33,8 @@ export function handleParcelamentoError(res: Response, error: any, context: stri
     return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Cada boleto pode ter no máximo 10 MB.' : 'Envio de arquivos inválido.' });
   }
   if (error?.name === 'StorageCredentialError') return res.status(503).json({ error: error.message, code: 'STORAGE_CREDENTIALS' });
-  console.error(`[Parcelamento] ${context}:`, error);
-  return res.status(500).json({ error: 'Erro interno no parcelamento.' });
+  console.error(`[Pagamento] ${context}:`, error);
+  return res.status(500).json({ error: 'Erro interno no pagamento.' });
 }
 
 const asFile = (f?: Express.Multer.File): ArquivoBoleto | undefined =>
@@ -77,7 +77,7 @@ export const ParcelamentoController = {
   create: run('create', async (req, res) => {
     let dados: any = req.body;
     if (typeof req.body?.dados === 'string') {
-      try { dados = JSON.parse(req.body.dados); } catch { return res.status(400).json({ error: 'Dados do parcelamento inválidos.' }); }
+      try { dados = JSON.parse(req.body.dados); } catch { return res.status(400).json({ error: 'Dados do pagamento inválidos.' }); }
     }
     const boletos = new Map<number, ArquivoBoleto>();
     for (const f of (req.files as Express.Multer.File[] | undefined) || []) {
@@ -99,10 +99,10 @@ export const ParcelamentoController = {
       chaveConfirmacao: dados?.chaveConfirmacao ?? null,
     });
     if (parc.jaGerado) {
-      AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PARCELAMENTO_CRIADO', `Confirmação repetida do parcelamento ${parc.id}: nada gerado de novo`, 'DUPLICATE_ATTEMPT');
+      AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PARCELAMENTO_CRIADO', `Confirmação repetida do pagamento ${parc.id}: nada gerado de novo`, 'DUPLICATE_ATTEMPT');
       return res.status(200).json({ ...(await getParcelamento(ctx.companyId, parc.id)), jaGerado: true });
     }
-    AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PARCELAMENTO_CRIADO', `Parcelamento ${parc.id} criado com ${parc.quantidadeParcelas} conta(s) a receber`, 'SUCCESS');
+    AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PARCELAMENTO_CRIADO', `Pagamento ${parc.id} criado com ${parc.quantidadeParcelas} conta(s) a receber`, 'SUCCESS');
     return res.status(201).json(await getParcelamento(ctx.companyId, parc.id));
   }),
 

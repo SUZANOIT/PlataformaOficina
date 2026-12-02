@@ -168,11 +168,11 @@ export function ParcelamentoForm() {
         quantidadeParcelas: qtd, dataPrimeiraParcela: primeira, observacoes, chaveConfirmacao,
       }, boletos);
       toast.success(p.jaGerado
-        ? `O parcelamento ${p.codigo} já tinha sido gerado. Nenhum lançamento foi duplicado.`
-        : `Parcelamento ${p.codigo} criado: ${p.quantidadeParcelas} parcela${p.quantidadeParcelas > 1 ? 's' : ''} lançada${p.quantidadeParcelas > 1 ? 's' : ''} em Contas a Receber.`);
+        ? `O pagamento ${p.codigo} já tinha sido gerado. Nenhum lançamento foi duplicado.`
+        : `Pagamento ${p.codigo} criado: ${p.quantidadeParcelas} parcela${p.quantidadeParcelas > 1 ? 's' : ''} lançada${p.quantidadeParcelas > 1 ? 's' : ''} em Contas a Receber.`);
       navigate(`/financial/parcelamentos/${p.id}`, { replace: true });
     } catch (e) {
-      toast.error(apiError(e, 'Não foi possível criar o parcelamento.'));
+      toast.error(apiError(e, 'Não foi possível criar o pagamento.'));
       setSalvando(false);
     }
   };
@@ -259,8 +259,8 @@ export function ParcelamentoForm() {
     return (
       <div className="space-y-6 pb-12 max-w-5xl">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Confirmar parcelamento</h1>
-          <p className="text-muted-foreground text-sm">Confira os dados. Ao confirmar, as parcelas são lançadas em Contas a Receber e os orçamentos ficam vinculados a este parcelamento.</p>
+          <h1 className="text-2xl font-bold text-foreground">Confirmar pagamento</h1>
+          <p className="text-muted-foreground text-sm">Confira os dados. Ao confirmar, as parcelas são lançadas em Contas a Receber e os orçamentos ficam vinculados a este pagamento.</p>
         </div>
         <div className={card}>
           <h2 className={sectionTitle}>Cliente</h2>
@@ -287,11 +287,11 @@ export function ParcelamentoForm() {
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
           <button type="button" className={btnSecondary} onClick={() => setEtapa('editar')} disabled={salvando}><ArrowLeft size={16} /> Voltar e editar</button>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <button type="button" className={btnSecondary} disabled={isGeneratingPdf} onClick={() => generatePdf(pdfRef.current, 'parcelamento-previa.pdf', { title: 'Prévia do parcelamento' })}>
+            <button type="button" className={btnSecondary} disabled={isGeneratingPdf} onClick={() => generatePdf(pdfRef.current, 'parcelamento-previa.pdf', { title: 'Prévia do pagamento' })}>
               <FileDown size={16} /> {isGeneratingPdf ? 'Gerando…' : 'Pré-visualizar PDF'}
             </button>
             <button type="button" className={btnPrimary} onClick={confirmar} disabled={salvando}>
-              {salvando ? <RefreshCw size={16} className="animate-spin" /> : <Check size={16} />} {salvando ? 'Confirmando…' : 'Confirmar parcelamento'}
+              {salvando ? <RefreshCw size={16} className="animate-spin" /> : <Check size={16} />} {salvando ? 'Confirmando…' : 'Confirmar pagamento'}
             </button>
           </div>
         </div>
@@ -307,8 +307,8 @@ export function ParcelamentoForm() {
       <div className="flex items-center gap-3">
         <Link to="/financial/parcelamentos" className="p-2 rounded-lg hover:bg-muted text-muted-foreground" aria-label="Voltar"><ArrowLeft size={18} /></Link>
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Novo Parcelamento</h1>
-          <p className="text-muted-foreground text-sm">Os valores dos orçamentos não são alterados: o parcelamento só organiza o recebimento.</p>
+          <h1 className="text-2xl font-bold text-foreground">Novo Pagamento</h1>
+          <p className="text-muted-foreground text-sm">Os valores dos orçamentos não são alterados: o pagamento só organiza o recebimento.</p>
         </div>
       </div>
 
@@ -330,7 +330,7 @@ export function ParcelamentoForm() {
           {loadingOrc ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Carregando orçamentos…</p>
           ) : orcamentos.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Este cliente não tem orçamentos disponíveis para parcelamento (pagos e já parcelados não aparecem).</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">Este cliente não tem orçamentos disponíveis para pagamento (pagos e já parcelados não aparecem).</p>
           ) : (
             <div className="w-full overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -419,7 +419,7 @@ export function ParcelamentoForm() {
             <h2 className={sectionTitle}>5. Anexar boletos</h2>
             <span className="text-sm text-muted-foreground">{Object.keys(boletos).length} de {cronograma.length} parcela{cronograma.length > 1 ? 's' : ''} com boleto</span>
           </div>
-          <p className="mb-3 text-xs text-muted-foreground">Anexe o boleto (PDF, até 10 MB) de cada parcela. Não é obrigatório agora: os boletos também podem ser enviados, substituídos ou excluídos depois, na visualização do parcelamento.</p>
+          <p className="mb-3 text-xs text-muted-foreground">Anexe o boleto (PDF, até 10 MB) de cada parcela. Não é obrigatório agora: os boletos também podem ser enviados, substituídos ou excluídos depois, na visualização do pagamento.</p>
           {tabelaParcelas('boletos')}
         </section>
       )}
