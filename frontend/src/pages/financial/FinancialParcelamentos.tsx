@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Ban, Eye, FileDown, Pencil, Plus, RefreshCw, Search } from 'lucide-react';
+import { Ban, Edit, Eye, FileDown, Plus, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { MODALIDADES, apiError, parcelamentoApi, type ParcelamentoDetalhe, type ParcelamentoListItem } from '../../services/parcelamento';
 import { formatBRL, formatDia, formatDocumento, formatInstante , toPdfData } from '../../utils/parcelamento';
@@ -121,7 +121,7 @@ export function FinancialParcelamentos() {
                   <th className="p-3 hidden lg:table-cell">1ª parcela</th>
                   <th className="p-3">Status</th>
                   <th className="p-3 hidden xl:table-cell">Criado em</th>
-                  <th className="p-3 text-center">Ações</th>
+                  <th className="p-3 text-center w-36">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -154,16 +154,16 @@ export function FinancialParcelamentos() {
                     <td className="p-3 hidden xl:table-cell text-foreground whitespace-nowrap">{formatInstante(p.createdAt)}</td>
                     <td className="p-3">
                       <div className="flex items-center justify-center gap-1">
-                        <button type="button" title="Visualizar" aria-label="Visualizar" onClick={() => navigate(`/financial/parcelamentos/${p.id}`)} className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"><Eye size={16} /></button>
-                        {p.status === 'ATIVO' && (
-                          <button type="button" title="Editar" aria-label="Editar" onClick={() => navigate(`/financial/parcelamentos/${p.id}?editar=1`)} className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"><Pencil size={16} /></button>
-                        )}
-                        <button type="button" title="Gerar PDF" aria-label="Gerar PDF" disabled={pdfBusy === p.id} onClick={() => gerarPdf(p.id)} className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground disabled:opacity-50">
-                          {pdfBusy === p.id ? <RefreshCw size={16} className="animate-spin" /> : <FileDown size={16} />}
+                        <button type="button" title="Visualizar" aria-label="Visualizar" onClick={() => navigate(`/financial/parcelamentos/${p.id}`)} className="p-1.5 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors shrink-0"><Eye size={15} /></button>
+                        {p.status === 'ATIVO' ? (
+                          <button type="button" title="Editar" aria-label="Editar" onClick={() => navigate(`/financial/parcelamentos/${p.id}?editar=1`)} className="p-1.5 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors shrink-0"><Edit size={15} /></button>
+                        ) : <span className="w-[27px] shrink-0" aria-hidden="true" />}
+                        <button type="button" title="Gerar PDF" aria-label="Gerar PDF" disabled={pdfBusy === p.id} onClick={() => gerarPdf(p.id)} className="p-1.5 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors shrink-0 disabled:opacity-50">
+                          {pdfBusy === p.id ? <RefreshCw size={15} className="animate-spin" /> : <FileDown size={15} />}
                         </button>
-                        {p.status !== 'CANCELADO' && (
-                          <button type="button" title="Cancelar" aria-label="Cancelar" onClick={() => setCancelando(p)} className="p-1.5 rounded-md hover:bg-rose-500/10 text-rose-600"><Ban size={16} /></button>
-                        )}
+                        {p.status !== 'CANCELADO' ? (
+                          <button type="button" title="Cancelar" aria-label="Cancelar" onClick={() => setCancelando(p)} className="p-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors shrink-0"><Ban size={15} /></button>
+                        ) : <span className="w-[27px] shrink-0" aria-hidden="true" />}
                       </div>
                     </td>
                   </tr>

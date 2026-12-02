@@ -2262,7 +2262,7 @@ ${bankingText}`;
           </div>
         </div>
 
-        {/* Notas fiscais (peças e serviço) e comprovantes: liberados a partir de "Aguardando Pagamento" */}
+        {/* Notas fiscais (peças e serviço): liberadas a partir de "Aguardando Pagamento" (boletos ficam no Parcelamento) */}
         {id && (watchStatus === 'Aguardando Pagamento' || watchStatus === 'Pago') && (
           <div className="mt-8 pt-6 border-t border-border">
             <AttachmentsUpload quoteId={id} readOnly={isViewing} />
