@@ -13,6 +13,12 @@ export class ApiError extends Error {
 }
 
 /** Códigos em que a sessão acabou de vez: o app volta para o login. */
+/**
+ * Formato do checklist que este app entende. 2 = tipos de resposta do checklist do cliente
+ * (Sim/Não, Conforme, Bom/Regular/Ruim, numérico, texto) e itens opcionais.
+ */
+export const FORMATO_CHECKLIST = 2;
+
 const FIM_DE_SESSAO = new Set([
   'TOKEN_REVOKED', 'REFRESH_INVALID', 'INVALID_TOKEN', 'NO_SESSION',
   'APP_ACCESS_BLOCKED', 'APP_ACCESS_MISSING', 'DRIVER_INACTIVE', 'CLIENT_BLOCKED', 'ADMIN_REVOKED',
@@ -181,12 +187,12 @@ export class ApiClient {
 
   // ------------------------------------------------------------ checklist
   modeloChecklist(tipo: TipoChecklist = 'PRE_VIAGEM') {
-    return this.autenticado<ModeloChecklist>('GET', `/app-motorista/checklist/modelo?tipo=${tipo}`);
+    return this.autenticado<ModeloChecklist>('GET', `/app-motorista/checklist/modelo?tipo=${tipo}&formato=${FORMATO_CHECKLIST}`);
   }
 
   /** Envia a inspeção finalizada. É idempotente pelo id: reenviar devolve o mesmo resultado. */
   enviarInspecao(inspecao: EnvioInspecao) {
-    return this.autenticado<InspecaoDetalhe>('POST', '/app-motorista/inspecoes', inspecao);
+    return this.autenticado<InspecaoDetalhe>('POST', `/app-motorista/inspecoes?formato=${FORMATO_CHECKLIST}`, inspecao);
   }
 
   inspecoes(vehicleId?: string) {

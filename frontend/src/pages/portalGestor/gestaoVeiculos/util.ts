@@ -11,6 +11,7 @@ export const GESTAO_VEICULOS_SUBMENU = [
   { to: `${BASE_GESTAO}/checklists`, label: 'Checklist de Veículos' },
   { to: `${BASE_GESTAO}/abastecimentos`, label: 'Abastecimentos' },
   { to: `${BASE_GESTAO}/historico`, label: 'Histórico de Veículos' },
+  { to: `${BASE_GESTAO}/gestao-checklist`, label: 'Gestão de Checklist' },
 ];
 
 export const kmTexto = (v: unknown) => `${Number(v || 0).toLocaleString('pt-BR')} km`;

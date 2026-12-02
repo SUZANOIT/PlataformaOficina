@@ -2,6 +2,7 @@ import { api } from './api';
 import { authStorage } from '../utils/auth';
 import type { EmpresaPdf, ParcelamentoDetalhe } from './parcelamento';
 import type * as GV from '../pages/portalGestor/gestaoVeiculos/tipos';
+import type * as CK from '../pages/portalGestor/checklist/tipos';
 
 /** Cliente HTTP do Portal do Gestor de Frota (todas as rotas são filtradas pela empresa no backend). */
 const get = async <T = any>(path: string, params?: Record<string, any>) => (await api.get<T>(`/portal-gestor${path}`, { params })).data;
@@ -68,6 +69,19 @@ export const portalGestorApi = {
       const r = await api.get<Blob>(`/portal-gestor/gestao-veiculos/arquivos/${id}/conteudo`, { responseType: 'blob' });
       return URL.createObjectURL(r.data);
     },
+  },
+
+  // Gestão de Checklist: checklist do App Motorista configurado pelo cliente (versionado)
+  checklist: {
+    configuracao: () => get<CK.Configuracao>('/checklist'),
+    personalizar: async () => (await api.post<CK.Configuracao>('/portal-gestor/checklist/personalizar')).data,
+    salvarCategoria: async (dados: CK.CategoriaForm & { versao: number }, id?: string) =>
+      (id ? await api.put<CK.Configuracao>(`/portal-gestor/checklist/categorias/${id}`, dados) : await api.post<CK.Configuracao>('/portal-gestor/checklist/categorias', dados)).data,
+    excluirCategoria: async (id: string, versao: number) => (await api.delete<CK.Configuracao>(`/portal-gestor/checklist/categorias/${id}`, { params: { versao } })).data,
+    salvarItem: async (dados: CK.ItemForm & { versao: number }, id?: string) =>
+      (id ? await api.put<CK.Configuracao>(`/portal-gestor/checklist/itens/${id}`, dados) : await api.post<CK.Configuracao>('/portal-gestor/checklist/itens', dados)).data,
+    excluirItem: async (id: string, versao: number) => (await api.delete<CK.Configuracao>(`/portal-gestor/checklist/itens/${id}`, { params: { versao } })).data,
+    versoes: () => get<{ versoes: CK.Versao[] }>('/checklist/versoes'),
   },
 
   meuAcesso: () => get('/meu-acesso'),

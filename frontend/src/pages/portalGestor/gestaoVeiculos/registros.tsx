@@ -171,7 +171,7 @@ function ChecklistDetalhe({ id }: { id: string }) {
                 {c.reprovados.map((r: RespostaChecklist) => (
                   <li key={r.itemId} className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium">{r.descricao}</span>
+                      <span className="text-sm font-medium">{r.descricao}{r.valor ? `: ${r.valorRotulo || r.valor}` : ''}</span>
                       <span className="text-xs text-muted-foreground">{r.categoriaNome} · gravidade {r.gravidadeDescricao}</span>
                       {r.impeditivo && <span className="rounded bg-rose-600 px-1.5 text-[10px] font-bold uppercase text-white">Impeditivo</span>}
                       {r.novaAvaria && <span className="rounded bg-amber-500/20 px-1.5 text-[10px] font-bold uppercase text-amber-900">Avaria nova</span>}
@@ -194,7 +194,8 @@ function ChecklistDetalhe({ id }: { id: string }) {
             </h3>
             <ul className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
               {c.aprovados.map(r => (
-                <li key={r.itemId} className="flex items-start gap-2"><CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" /> {r.descricao}</li>
+                <li key={r.itemId} className="flex items-start gap-2"><CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <span>{r.descricao}{r.valor ? <span className="text-muted-foreground">: {r.valorRotulo || r.valor}</span> : null}{r.observacao ? <span className="block text-xs text-muted-foreground">{r.observacao}</span> : null}</span></li>
               ))}
             </ul>
             {c.naoAplicaveis.length > 0 && (

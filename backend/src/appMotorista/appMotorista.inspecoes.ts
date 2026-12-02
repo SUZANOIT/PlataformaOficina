@@ -6,8 +6,11 @@ import { mascararCpf } from './cpf';
 import { registrarAuditoria } from './appMotorista.auditoria';
 import { AppError, DriverScope, getDriverScope, handleAppError } from './appMotorista.scope';
 import { buscarVeiculoAutorizado, veiculoView } from './appMotorista.veiculos';
-import { avaliarInspecao, chaveItem, hashConteudo, modeloParaApp, obterModelo, STATUS_DESCRICAO } from '../checklist/checklist.service';
-import { CATEGORIAS, COMBUSTIVEIS, CONDICOES_GERAIS, TIPOS_CHECKLIST } from '../checklist/checklist.padrao';
+import {
+  avaliarInspecao, avaliarResposta, chaveItem, exigeAppAtualizado, hashConteudo, modeloParaApp, nomeCategoria, obterModeloVigente, ordenarRespostas,
+  registrarVersao, STATUS_DESCRICAO,
+} from '../checklist/checklist.service';
+import { COMBUSTIVEIS, CONDICOES_GERAIS, TIPOS_CHECKLIST, VALOR_ROTULO } from '../checklist/checklist.padrao';
 
 /**
  * Inspeções do App Motorista (Fase 5: pré-viagem; Fase 6: retorno).
@@ -45,7 +48,10 @@ const inspecaoSchema = z.object({
   localizacao: localizacaoSchema.nullish(),
   respostas: z.array(z.object({
     itemId: z.string().min(1).max(64),
-    resposta: z.enum(['OK', 'NAO_OK', 'NA']),
+    // OK / NÃO OK / N/A (itens OK / Não OK, e N/A em qualquer tipo que permita)
+    resposta: z.enum(['OK', 'NAO_OK', 'NA']).nullish(),
+    // Tipos novos: SIM/NAO, CONFORME/NAO_CONFORME, BOM/REGULAR/RUIM, número ou texto
+    valor: z.union([z.string().max(1000), z.number()]).nullish(),
     observacao: z.string().trim().max(1000).nullish(),
     respondidoEm: z.coerce.date().nullish(),
   })).min(1).max(300),
@@ -111,9 +117,10 @@ function inspecaoView(i: InspecaoDetalhe) {
     saida: i.inspecaoSaida ? { ...i.inspecaoSaida, autor: i.inspecaoSaida.autorNome } : null,
     kmRodados: i.inspecaoSaida ? i.km - i.inspecaoSaida.km : null,
     retorno: i.retorno,
-    respostas: i.respostas.map(r => ({
-      itemId: r.itemId, categoria: r.categoria, categoriaNome: CATEGORIAS[r.categoria] || r.categoria, descricao: r.descricao,
+    respostas: ordenarRespostas(i.respostas).map(r => ({
+      itemId: r.itemId, categoria: r.categoria, categoriaNome: nomeCategoria(r), descricao: r.descricao,
       gravidade: r.gravidade, impeditivo: r.impeditivo, resposta: r.resposta, observacao: r.observacao,
+      tipoResposta: r.tipoResposta, valor: r.valor, valorRotulo: r.valor ? VALOR_ROTULO[r.valor] || r.valor : VALOR_ROTULO[r.resposta] || r.resposta,
       novaAvaria: r.novaAvaria, respostaSaida: r.respostaSaida,
     })),
   };
@@ -125,13 +132,22 @@ async function respostaComVeiculo(scope: DriverScope, inspecao: InspecaoDetalhe,
   return { ...inspecaoView(inspecao), duplicada, veiculoAtual: veiculo };
 }
 
+const appDesatualizado = () =>
+  new AppError(409, 'O checklist da sua empresa foi atualizado. Atualize o aplicativo para continuar.', 'APP_DESATUALIZADO');
+
 export const AppMotoristaInspecoesController = {
-  /** GET /app-motorista/checklist/modelo?tipo=PRE_VIAGEM */
+  /**
+   * GET /app-motorista/checklist/modelo?tipo=PRE_VIAGEM&formato=2
+   * formato=2: app que entende os tipos de resposta do checklist do cliente. O app antigo
+   * recebe 409 APP_DESATUALIZADO quando o checklist do cliente usa tipos que ele não conhece.
+   */
   async modelo(req: Request, res: Response) {
     try {
       const scope = getDriverScope(req);
       const tipo = z.enum(TIPOS_CHECKLIST).catch('PRE_VIAGEM').parse(req.query.tipo);
-      return res.json(modeloParaApp(await obterModelo(scope.companyId, tipo)));
+      const modelo = await obterModeloVigente(scope.companyId, scope.clientId, tipo);
+      if (Number(req.query.formato || 1) < 2 && exigeAppAtualizado(modelo)) throw appDesatualizado();
+      return res.json(modeloParaApp(modelo));
     } catch (error) {
       return handleAppError(res, error, 'checklist.modelo');
     }
@@ -152,10 +168,11 @@ export const AppMotoristaInspecoesController = {
       }
 
       const veiculo = await buscarVeiculoAutorizado(scope, body.vehicleId);
-      const modelo = await obterModelo(scope.companyId, body.tipo);
+      const modelo = await obterModeloVigente(scope.companyId, scope.clientId, body.tipo);
       if (modelo.id !== body.modeloId || modelo.versao !== body.modeloVersao) {
+        if (Number(req.query.formato || 1) < 2 && exigeAppAtualizado(modelo)) throw appDesatualizado();
         return res.status(409).json({
-          error: 'O checklist foi atualizado pela oficina. Abra o checklist de novo para responder a versão atual.',
+          error: 'O checklist foi atualizado. Abra o checklist de novo para responder a versão atual.',
           code: 'MODELO_DESATUALIZADO',
           modelo: modeloParaApp(modelo),
         });
@@ -191,20 +208,16 @@ export const AppMotoristaInspecoesController = {
         throw new AppError(400, 'Combustível e condição geral são do checklist de retorno.', 'CAMPO_INVALIDO');
       }
 
-      // Todas as perguntas ativas respondidas, uma vez cada, com as regras do item
-      const itens = new Map(modelo.itens.filter(it => it.ativo).map(it => [it.id, it]));
-      const vistos = new Set<string>();
+      // Perguntas respondidas uma vez cada, com as regras do item; obrigatórias não podem faltar
+      const itens = new Map(modelo.itens.map(it => [it.id, it]));
+      const avaliadas = new Map<string, ReturnType<typeof avaliarResposta>>();
       for (const r of body.respostas) {
         const item = itens.get(r.itemId);
         if (!item) throw new AppError(400, 'Resposta para item inexistente no checklist.', 'ITEM_INVALIDO');
-        if (vistos.has(r.itemId)) throw new AppError(400, `Item respondido mais de uma vez: ${item.descricao}.`, 'ITEM_REPETIDO');
-        vistos.add(r.itemId);
-        if (r.resposta === 'NA' && !item.permiteNa) throw new AppError(422, `"Não se aplica" não é permitido para: ${item.descricao}.`, 'NA_NAO_PERMITIDO');
-        if (r.resposta === 'NAO_OK' && (r.observacao || '').length < 3) {
-          throw new AppError(422, `Descreva o problema encontrado em: ${item.descricao}.`, 'DESCRICAO_OBRIGATORIA');
-        }
+        if (avaliadas.has(r.itemId)) throw new AppError(400, `Item respondido mais de uma vez: ${item.descricao}.`, 'ITEM_REPETIDO');
+        avaliadas.set(r.itemId, avaliarResposta(item, r));
       }
-      const faltando = [...itens.values()].filter(it => !vistos.has(it.id));
+      const faltando = [...itens.values()].filter(it => it.obrigatorio && !avaliadas.has(it.id));
       if (faltando.length > 0) {
         throw new AppError(422, `Faltam ${faltando.length} item(ns) sem resposta: ${faltando.slice(0, 5).map(it => it.descricao).join(', ')}${faltando.length > 5 ? '…' : ''}.`, 'RESPOSTAS_INCOMPLETAS');
       }
@@ -213,13 +226,15 @@ export const AppMotoristaInspecoesController = {
       const naSaida = new Map((saida?.respostas || []).map(r => [chaveItem(r.descricao), r.resposta]));
       const respostas = body.respostas.map(r => {
         const it = itens.get(r.itemId)!;
+        const av = avaliadas.get(r.itemId)!;
         const respostaSaida = saida ? naSaida.get(chaveItem(it.descricao)) ?? null : null;
         return {
-          itemId: it.id, categoria: it.categoria, ordem: it.ordem, descricao: it.descricao, gravidade: it.gravidade,
-          impeditivo: it.impeditivo, resposta: r.resposta, observacao: r.resposta === 'OK' ? null : r.observacao || null,
+          itemId: it.id, categoria: it.categoria, categoriaNome: it.categoriaNome, categoriaOrdem: it.categoriaOrdem, ordem: it.ordem,
+          descricao: it.descricao, gravidade: it.gravidade, impeditivo: it.impeditivo, tipoResposta: it.tipoResposta,
+          resposta: av.resposta, valor: av.valor, observacao: av.observacao,
           respondidoEm: r.respondidoEm || null,
           respostaSaida,
-          novaAvaria: !!saida && r.resposta === 'NAO_OK' && respostaSaida !== 'NAO_OK',
+          novaAvaria: !!saida && av.resposta === 'NAO_OK' && respostaSaida !== 'NAO_OK',
         };
       });
       const totalNovasAvarias = respostas.filter(r => r.novaAvaria).length;
@@ -232,7 +247,10 @@ export const AppMotoristaInspecoesController = {
         iniciadaEm: body.iniciadaEm.toISOString(), finalizadaEm: body.finalizadaEm.toISOString(),
         observacoes: body.observacoes || null, declaracaoAceita: true,
         inspecaoSaidaId: saida?.id || null, combustivel: body.combustivel || null, condicaoGeral: body.condicaoGeral || null,
-        respostas: [...respostas].sort((a, b) => a.itemId.localeCompare(b.itemId)).map(r => ({ itemId: r.itemId, descricao: r.descricao, resposta: r.resposta, observacao: r.observacao })),
+        // O valor só entra quando existe (mantém o hash das inspeções OK / NÃO OK)
+        respostas: [...respostas].sort((a, b) => a.itemId.localeCompare(b.itemId)).map(r => ({
+          itemId: r.itemId, descricao: r.descricao, resposta: r.resposta, observacao: r.observacao, ...(r.valor != null ? { valor: r.valor } : {}),
+        })),
         // Só entra no hash quando enviada (mantém o hash das versões antigas do app)
         ...(body.localizacao ? { localizacao: body.localizacao } : {}),
       });
@@ -241,6 +259,8 @@ export const AppMotoristaInspecoesController = {
       let criada: InspecaoDetalhe;
       try {
         criada = await basePrisma.$transaction(async tx => {
+          // Garante a cópia da versão do checklist usada nesta execução
+          await registrarVersao(tx, modelo.id);
           const insp = await tx.inspecao.create({
             data: {
               id: body.id, companyId: scope.companyId, clientId: scope.clientId!, vehicleId: veiculo.id,
@@ -264,7 +284,7 @@ export const AppMotoristaInspecoesController = {
             await tx.ocorrencia.createMany({
               data: naoOk.map(r => ({
                 companyId: scope.companyId, clientId: scope.clientId!, vehicleId: veiculo.id, inspecaoId: insp.id, respostaId: r.id,
-                categoria: r.categoria, item: r.descricao, observacao: r.observacao, gravidade: r.gravidade, impeditiva: r.impeditivo,
+                categoria: r.categoria, categoriaNome: r.categoriaNome, item: r.descricao, observacao: r.observacao, gravidade: r.gravidade, impeditiva: r.impeditivo,
                 novaAvaria: r.novaAvaria,
               })),
             });

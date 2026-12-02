@@ -4,7 +4,7 @@ import { basePrisma } from '../lib/prisma';
 import { registrarAuditoria } from '../appMotorista/appMotorista.auditoria';
 import { AppError, handleAppError } from '../appMotorista/appMotorista.scope';
 import { CATEGORIAS, GRAVIDADES, TIPOS_CHECKLIST } from './checklist.padrao';
-import { obterModelo } from './checklist.service';
+import { nomeCategoria, obterModelo, registrarVersao } from './checklist.service';
 
 /**
  * Sistema da oficina (usuário com nível Administrador):
@@ -75,6 +75,7 @@ export const ChecklistOficinaController = {
       const ordem = (cat: string) => (contagem[cat] = (contagem[cat] || 0) + 1);
 
       await basePrisma.$transaction(async tx => {
+        await registrarVersao(tx, atual.id);
         // Itens removidos ficam inativos: inspeções antigas guardam a cópia do item
         await tx.checklistModeloItem.updateMany({ where: { modeloId: atual.id, id: { notIn: enviados } }, data: { ativo: false } });
         for (const it of body.itens) {
@@ -87,6 +88,8 @@ export const ChecklistOficinaController = {
         }
         const r = await tx.checklistModelo.updateMany({ where: { id: atual.id, versao: atual.versao }, data: { versao: { increment: 1 }, atualizadoPor: userId } });
         if (r.count === 0) throw new AppError(409, 'O checklist foi alterado por outra pessoa. Recarregue a página para ver a versão atual.', 'VERSAO_DESATUALIZADA');
+        // Cópia da versão anterior (se ainda não existia) e da nova
+        await registrarVersao(tx, atual.id, userId);
       });
 
       await registrarAuditoria(req, { userId, companyId, acao: 'CHECKLIST_MODELO_ALTERADO', resultado: 'SUCESSO', detalhes: `${body.tipo} v${atual.versao + 1} · ${body.itens.length} itens` });
@@ -105,7 +108,7 @@ export const ChecklistOficinaController = {
         orderBy: [{ impeditiva: 'desc' }, { createdAt: 'desc' }],
         take: 200,
         select: {
-          id: true, categoria: true, item: true, observacao: true, gravidade: true, impeditiva: true, novaAvaria: true, status: true,
+          id: true, categoria: true, categoriaNome: true, item: true, observacao: true, gravidade: true, impeditiva: true, novaAvaria: true, status: true,
           resolucao: true, resolvidaEm: true, createdAt: true,
           vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
           client: { select: { id: true, nome: true, empresa: true } },
@@ -113,7 +116,7 @@ export const ChecklistOficinaController = {
         },
       });
       return res.json({
-        ocorrencias: lista.map(o => ({ ...o, categoriaNome: CATEGORIAS[o.categoria] || o.categoria, client: { id: o.client.id, nome: o.client.empresa || o.client.nome } })),
+        ocorrencias: lista.map(o => ({ ...o, categoriaNome: nomeCategoria(o), client: { id: o.client.id, nome: o.client.empresa || o.client.nome } })),
       });
     } catch (error) {
       return handleAppError(res, error, 'checklistOficina.ocorrencias');

@@ -3,6 +3,7 @@ import { PortalGestorController as C } from './portalGestor.controller';
 import { requirePortalUser } from './portalGestor.scope';
 import { ManutencaoPortalController as M } from '../manutencao/manutencao.controller';
 import { GestaoVeiculosPortalController as GV } from '../gestaoVeiculos/gestaoVeiculos.portal';
+import { ChecklistPortalController as CK } from '../checklist/checklist.portal.controller';
 import { AppMotoristaPortalController as AM } from '../appMotorista/appMotorista.portal.controller';
 
 /**
@@ -56,6 +57,18 @@ portalGestorRoutes.get('/solicitacoes', M.listar);
 portalGestorRoutes.post('/solicitacoes', M.criar);
 portalGestorRoutes.get('/solicitacoes/:id', M.detalhe);
 portalGestorRoutes.post('/solicitacoes/:id/ordem-servico', M.gerarOs);
+
+// Gestão de Checklist: o cliente configura o checklist do App Motorista (versionado, exclusão lógica)
+portalGestorRoutes.get('/checklist', CK.configuracao);
+portalGestorRoutes.post('/checklist/personalizar', CK.personalizar);
+portalGestorRoutes.post('/checklist/categorias', CK.criarCategoria);
+portalGestorRoutes.put('/checklist/categorias/:id', CK.atualizarCategoria);
+portalGestorRoutes.delete('/checklist/categorias/:id', CK.excluirCategoria);
+portalGestorRoutes.post('/checklist/itens', CK.criarItem);
+portalGestorRoutes.put('/checklist/itens/:id', CK.atualizarItem);
+portalGestorRoutes.delete('/checklist/itens/:id', CK.excluirItem);
+portalGestorRoutes.get('/checklist/versoes', CK.versoes);
+portalGestorRoutes.get('/checklist/versoes/:versao', CK.versao);
 
 // Notificações do gestor
 portalGestorRoutes.get('/notificacoes', M.notificacoes);

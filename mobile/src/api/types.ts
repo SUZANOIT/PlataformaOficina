@@ -82,6 +82,12 @@ export type TipoChecklist = 'PRE_VIAGEM' | 'RETORNO';
 export type Combustivel = 'RESERVA' | 'UM_QUARTO' | 'METADE' | 'TRES_QUARTOS' | 'CHEIO';
 export type CondicaoGeral = 'BOA' | 'REGULAR' | 'RUIM';
 
+/**
+ * Tipo de resposta do item. OK_NAO_OK é o checklist da oficina; os demais vêm do
+ * checklist configurado pelo cliente no Portal. Servidor antigo não envia o campo (= OK_NAO_OK).
+ */
+export type TipoResposta = 'OK_NAO_OK' | 'SIM_NAO' | 'CONFORME' | 'BOM_REGULAR_RUIM' | 'NUMERICO' | 'TEXTO';
+
 export interface ItemChecklist {
   id: string;
   descricao: string;
@@ -89,13 +95,29 @@ export interface ItemChecklist {
   impeditivo: boolean;
   fotoObrigatoria: boolean;
   permiteNa: boolean;
+  /** Texto de ajuda do item */
+  detalhe?: string | null;
+  tipoResposta?: TipoResposta;
+  /** Valores possíveis (SIM/NAO, CONFORME/NAO_CONFORME, BOM/REGULAR/RUIM) */
+  opcoes?: string[];
+  /** Valor que conta como problema (equivale ao NÃO OK); null = nunca é problema */
+  valorFalha?: string | null;
+  /** false = pode ficar sem resposta (padrão: obrigatório) */
+  obrigatorio?: boolean;
+  /** false = o item não aceita observação (padrão: aceita) */
+  permiteObservacao?: boolean;
+  /** false = o item não aceita foto (padrão: aceita) */
+  permiteFoto?: boolean;
 }
 
 export interface ModeloChecklist {
   modeloId: string;
   versao: number;
   tipo: TipoChecklist;
+  /** OFICINA ou CLIENTE (checklist personalizado no Portal do Cliente) */
+  origem?: 'OFICINA' | 'CLIENTE';
   totalItens: number;
+  totalObrigatorios?: number;
   categorias: { codigo: string; nome: string; itens: ItemChecklist[] }[];
 }
 
@@ -112,7 +134,7 @@ export interface EnvioInspecao {
   combustivel?: Combustivel | null;
   condicaoGeral?: CondicaoGeral | null;
   declaracaoAceita: true;
-  respostas: { itemId: string; resposta: RespostaValor; observacao?: string | null; respondidoEm?: string | null }[];
+  respostas: { itemId: string; resposta?: RespostaValor | null; valor?: string | null; observacao?: string | null; respondidoEm?: string | null }[];
   /** Opcional: só quando o motorista permite a localização */
   localizacao?: Localizacao | null;
 }
@@ -147,6 +169,7 @@ export interface InspecaoDetalhe extends InspecaoResumo {
   respostas: {
     itemId: string; categoria: string; categoriaNome: string; descricao: string; gravidade: Gravidade; impeditivo: boolean;
     resposta: RespostaValor; observacao: string | null; novaAvaria: boolean; respostaSaida: RespostaValor | null;
+    tipoResposta?: TipoResposta; valor?: string | null; valorRotulo?: string;
   }[];
   /** Só no envio: situação do caminhão logo depois da inspeção */
   veiculoAtual?: Veiculo | null;

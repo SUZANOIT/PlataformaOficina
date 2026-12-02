@@ -61,6 +61,7 @@ import { PortalVeiculos, PortalVeiculoDetalhe } from './pages/portalGestor/Porta
 import { PortalOrdensServico, PortalDocumentos } from './pages/portalGestor/PortalAcompanhamento';
 import { PortalMotoristas } from './pages/portalGestor/PortalMotoristas';
 import { GestaoAbastecimentos, GestaoChecklists, GestaoHistorico, GestaoVeiculoDetalhe, GestaoVeiculosLista } from './pages/portalGestor/gestaoVeiculos/PortalGestaoVeiculos';
+import { PortalChecklist } from './pages/portalGestor/checklist/PortalChecklist';
 import { PortalMeuAcesso } from './pages/portalGestor/PortalMeuAcesso';
 import { PortalFinanceiro } from './pages/portalGestor/PortalFinanceiro';
 import { FinancialParcelamentos } from './pages/financial/FinancialParcelamentos';
@@ -159,6 +160,7 @@ function App() {
               <Route path="gestao-veiculos/checklists" element={<GestaoChecklists />} />
               <Route path="gestao-veiculos/abastecimentos" element={<GestaoAbastecimentos />} />
               <Route path="gestao-veiculos/historico" element={<GestaoHistorico />} />
+              <Route path="gestao-veiculos/gestao-checklist" element={<PortalChecklist />} />
               {/* Orçamentos foi unificada em Ordens de Serviço: links antigos (inclusive ?abrir=) continuam funcionando */}
               <Route path="orcamentos" element={<RedirectKeepingQuery to="/portal/ordens-servico" />} />
               <Route path="ordens-servico" element={<PortalOrdensServico />} />

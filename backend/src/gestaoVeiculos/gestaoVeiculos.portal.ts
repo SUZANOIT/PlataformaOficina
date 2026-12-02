@@ -2,8 +2,8 @@ import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { basePrisma } from '../lib/prisma';
 import { getPortalScope, handlePortalError, PortalScope, vehicleWhere } from '../portalGestor/portalGestor.scope';
-import { CATEGORIAS } from '../checklist/checklist.padrao';
-import { situacaoSelect, situacaoVeiculo, STATUS_DESCRICAO } from '../checklist/checklist.service';
+import { VALOR_ROTULO } from '../checklist/checklist.padrao';
+import { nomeCategoria, ordenarRespostas, situacaoSelect, situacaoVeiculo, STATUS_DESCRICAO } from '../checklist/checklist.service';
 import { normalizeVehicleStatus } from '../services/vehicleStatus.service';
 import { abastecimentoInclude, abastecimentoView, arquivoSelect, arquivoView, COMBUSTIVEL_ROTULO, TIPO_ARQUIVO_ROTULO } from './gestaoVeiculos.common';
 import { lerArquivo } from './gestaoVeiculos.storage';
@@ -238,8 +238,10 @@ export const GestaoVeiculosPortalController = {
       });
       if (!i) throw naoEncontrado('Checklist não encontrado');
       const fotos = i.arquivos.map(arquivoView);
+      i.respostas = ordenarRespostas(i.respostas);
       const resposta = (r: (typeof i.respostas)[number]) => ({
-        itemId: r.itemId, categoria: r.categoria, categoriaNome: CATEGORIAS[r.categoria] || r.categoria, descricao: r.descricao,
+        itemId: r.itemId, categoria: r.categoria, categoriaNome: nomeCategoria(r), descricao: r.descricao,
+        tipoResposta: r.tipoResposta, valor: r.valor, valorRotulo: r.valor ? VALOR_ROTULO[r.valor] || r.valor : VALOR_ROTULO[r.resposta] || r.resposta,
         gravidade: r.gravidade, gravidadeDescricao: GRAVIDADE_ROTULO[r.gravidade] || r.gravidade, impeditivo: r.impeditivo,
         resposta: r.resposta, observacao: r.observacao, respondidoEm: r.respondidoEm, novaAvaria: r.novaAvaria,
         fotos: fotos.filter(fo => fo.itemId === r.itemId).map(fo => fo.id),
@@ -318,7 +320,7 @@ export const GestaoVeiculosPortalController = {
       });
       if (!o) throw naoEncontrado('Ocorrência não encontrada');
       return res.json({
-        id: o.id, categoria: o.categoria, categoriaNome: CATEGORIAS[o.categoria] || o.categoria, item: o.item, observacao: o.observacao,
+        id: o.id, categoria: o.categoria, categoriaNome: nomeCategoria(o), item: o.item, observacao: o.observacao,
         gravidade: o.gravidade, gravidadeDescricao: GRAVIDADE_ROTULO[o.gravidade] || o.gravidade, impeditiva: o.impeditiva, novaAvaria: o.novaAvaria,
         status: o.status, resolucao: o.resolucao, resolvidaEm: o.resolvidaEm, criadaEm: o.createdAt,
         veiculo: o.vehicle,

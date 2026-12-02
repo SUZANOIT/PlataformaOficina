@@ -194,6 +194,7 @@ model Client {
   inspecoes             Inspecao[]
   ocorrencias           Ocorrencia[]
   abastecimentos        Abastecimento[]
+  checklistModelos      ChecklistModelo[]
   gestaoArquivos        GestaoVeiculoArquivo[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
@@ -2429,41 +2430,97 @@ model AppAdminSession {
 // App Motorista — Checklist (Fase 5)
 // ---------------------------------------------------------------------------
 
-// Modelo de checklist da oficina. A gravidade e o "impeditivo" de cada item são
-// definidos pelo administrador; o motorista só responde OK / NÃO OK / N/A.
+// Modelo de checklist. Da oficina (escopo OFICINA, um por tipo: PRE_VIAGEM e RETORNO)
+// ou de um cliente (escopo = clientId, tipo CLIENTE: um só modelo, e cada item diz se
+// vale no check-in, no check-out ou nos dois). O cliente que não personalizou usa o da oficina.
 model ChecklistModelo {
-  id            String                @id @default(uuid())
-  companyId     String                @map("empresa_id")
-  company       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  tipo          String // PRE_VIAGEM, RETORNO
+  id            String                  @id @default(uuid())
+  companyId     String                  @map("empresa_id")
+  company       Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId      String?                 @map("cliente_id")
+  client        Client?                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  // 'OFICINA' ou o próprio clientId (mantém a chave única sem valores nulos)
+  escopo        String                  @default("OFICINA")
+  tipo          String // PRE_VIAGEM, RETORNO (oficina) · CLIENTE
   // Incrementada a cada alteração; a inspeção guarda a versão usada
-  versao        Int                   @default(1)
-  atualizadoPor String?               @map("atualizado_por")
-  createdAt     DateTime              @default(now()) @map("created_at")
-  updatedAt     DateTime              @updatedAt @map("updated_at")
+  versao        Int                     @default(1)
+  atualizadoPor String?                 @map("atualizado_por")
+  createdAt     DateTime                @default(now()) @map("created_at")
+  updatedAt     DateTime                @updatedAt @map("updated_at")
   itens         ChecklistModeloItem[]
+  categorias    ChecklistCategoria[]
+  versoes       ChecklistModeloVersao[]
 
-  @@unique([companyId, tipo])
+  @@unique([companyId, escopo, tipo])
+  @@index([clientId])
   @@map("checklist_modelos")
 }
 
-model ChecklistModeloItem {
-  id              String          @id @default(uuid())
-  modeloId        String          @map("modelo_id")
-  modelo          ChecklistModelo @relation(fields: [modeloId], references: [id], onDelete: Cascade)
-  categoria       String // A..F
-  ordem           Int             @default(0)
-  descricao       String
-  gravidade       String // CRITICA, ALTA, MEDIA, BAIXA
-  // NÃO OK em item impeditivo reprova a inspeção e bloqueia o caminhão
-  impeditivo      Boolean         @default(false)
-  fotoObrigatoria Boolean         @default(true) @map("foto_obrigatoria")
-  // Permite "Não se aplica" (ex.: extintor quando exigido, tacógrafo quando aplicável)
-  permiteNa       Boolean         @default(false) @map("permite_na")
-  // Itens removidos ficam inativos (as inspeções guardam uma cópia do item)
-  ativo           Boolean         @default(true)
+// Categoria do checklist do cliente. Excluída = excluidoEm preenchido (nunca apagada).
+model ChecklistCategoria {
+  id         String                @id @default(uuid())
+  modeloId   String                @map("modelo_id")
+  modelo     ChecklistModelo       @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  nome       String
+  descricao  String?
+  ordem      Int                   @default(0)
+  ativo      Boolean               @default(true)
+  excluidoEm DateTime?             @map("excluido_em")
+  createdAt  DateTime              @default(now()) @map("created_at")
+  updatedAt  DateTime              @updatedAt @map("updated_at")
+  itens      ChecklistModeloItem[]
 
   @@index([modeloId])
+  @@map("checklist_categorias")
+}
+
+// Cópia completa de cada versão do modelo (categorias + itens). A inspeção guarda
+// modeloId + modeloVersao, que apontam para uma destas cópias.
+model ChecklistModeloVersao {
+  id        String          @id @default(uuid())
+  modeloId  String          @map("modelo_id")
+  modelo    ChecklistModelo @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  versao    Int
+  conteudo  Json
+  criadoPor String?         @map("criado_por")
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  @@unique([modeloId, versao])
+  @@map("checklist_modelo_versoes")
+}
+
+model ChecklistModeloItem {
+  id                String              @id @default(uuid())
+  modeloId          String              @map("modelo_id")
+  modelo            ChecklistModelo     @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  // Oficina: código A..F. Cliente: id da categoria (igual a categoriaId)
+  categoria         String
+  categoriaId       String?             @map("categoria_id")
+  categoriaRef      ChecklistCategoria? @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+  ordem             Int                 @default(0)
+  // Nome do item (pergunta) e texto de ajuda opcional
+  descricao         String
+  detalhe           String?
+  // OK_NAO_OK (oficina), SIM_NAO, CONFORME, BOM_REGULAR_RUIM, NUMERICO, TEXTO
+  tipoResposta      String              @default("OK_NAO_OK") @map("tipo_resposta")
+  obrigatorio       Boolean             @default(true)
+  permiteObservacao Boolean             @default(true) @map("permite_observacao")
+  permiteFoto       Boolean             @default(true) @map("permite_foto")
+  // CHECKIN (pré-viagem), CHECKOUT (retorno) ou AMBOS. Só usado no modelo do cliente.
+  aplicacao         String              @default("AMBOS")
+  gravidade         String // CRITICA, ALTA, MEDIA, BAIXA
+  // NÃO OK em item impeditivo reprova a inspeção e bloqueia o caminhão
+  impeditivo        Boolean             @default(false)
+  fotoObrigatoria   Boolean             @default(true) @map("foto_obrigatoria")
+  // Permite "Não se aplica" (ex.: extintor quando exigido, tacógrafo quando aplicável)
+  permiteNa         Boolean             @default(false) @map("permite_na")
+  // Itens removidos ficam inativos (as inspeções guardam uma cópia do item)
+  ativo             Boolean             @default(true)
+  // Exclusão lógica (o item some da configuração; o histórico continua)
+  excluidoEm        DateTime?           @map("excluido_em")
+
+  @@index([modeloId])
+  @@index([categoriaId])
   @@map("checklist_modelo_itens")
 }
 
@@ -2521,24 +2578,30 @@ model Inspecao {
 }
 
 model InspecaoResposta {
-  id            String      @id @default(uuid())
-  inspecaoId    String      @map("inspecao_id")
-  inspecao      Inspecao    @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
-  itemId        String      @map("item_id")
+  id             String      @id @default(uuid())
+  inspecaoId     String      @map("inspecao_id")
+  inspecao       Inspecao    @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  itemId         String      @map("item_id")
   // Cópia do item no momento da inspeção
-  categoria     String
-  ordem         Int         @default(0)
-  descricao     String
-  gravidade     String
-  impeditivo    Boolean
-  resposta      String // OK, NAO_OK, NA
-  observacao    String?     @db.Text
-  respondidoEm  DateTime?   @map("respondido_em")
+  categoria      String
+  ordem          Int         @default(0)
+  descricao      String
+  gravidade      String
+  impeditivo     Boolean
+  categoriaNome  String?     @map("categoria_nome")
+  categoriaOrdem Int?        @map("categoria_ordem")
+  tipoResposta   String      @default("OK_NAO_OK") @map("tipo_resposta")
+  // Resultado: OK, NAO_OK (falha), NA. Nos tipos novos é calculado a partir do valor.
+  resposta       String
+  // Valor informado: SIM/NAO, CONFORME/NAO_CONFORME, BOM/REGULAR/RUIM, número ou texto
+  valor          String?
+  observacao     String?     @db.Text
+  respondidoEm   DateTime?   @map("respondido_em")
   // Retorno: NÃO OK em item que estava OK na saída (ou não foi avaliado nela)
-  novaAvaria    Boolean     @default(false) @map("nova_avaria")
+  novaAvaria     Boolean     @default(false) @map("nova_avaria")
   // Retorno: resposta do mesmo item na inspeção de saída
-  respostaSaida String?     @map("resposta_saida")
-  ocorrencia    Ocorrencia?
+  respostaSaida  String?     @map("resposta_saida")
+  ocorrencia     Ocorrencia?
 
   @@unique([inspecaoId, itemId])
   @@map("inspecao_respostas")
@@ -2546,28 +2609,29 @@ model InspecaoResposta {
 
 // Irregularidade (NÃO OK). Impeditiva aberta = caminhão bloqueado.
 model Ocorrencia {
-  id           String           @id @default(uuid())
-  companyId    String           @map("empresa_id")
-  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId     String           @map("cliente_id")
-  client       Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  vehicleId    String           @map("vehicle_id")
-  vehicle      Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
-  inspecaoId   String           @map("inspecao_id")
-  inspecao     Inspecao         @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
-  respostaId   String           @unique @map("resposta_id")
-  resposta     InspecaoResposta @relation(fields: [respostaId], references: [id], onDelete: Cascade)
-  categoria    String
-  item         String
-  observacao   String?          @db.Text
-  gravidade    String
-  impeditiva   Boolean
-  novaAvaria   Boolean          @default(false) @map("nova_avaria")
-  status       String           @default("ABERTA") // ABERTA, RESOLVIDA
-  resolucao    String?          @db.Text
-  resolvidaEm  DateTime?        @map("resolvida_em")
-  resolvidaPor String?          @map("resolvida_por")
-  createdAt    DateTime         @default(now()) @map("created_at")
+  id            String           @id @default(uuid())
+  companyId     String           @map("empresa_id")
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId      String           @map("cliente_id")
+  client        Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId     String           @map("vehicle_id")
+  vehicle       Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  inspecaoId    String           @map("inspecao_id")
+  inspecao      Inspecao         @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  respostaId    String           @unique @map("resposta_id")
+  resposta      InspecaoResposta @relation(fields: [respostaId], references: [id], onDelete: Cascade)
+  categoria     String
+  categoriaNome String?          @map("categoria_nome")
+  item          String
+  observacao    String?          @db.Text
+  gravidade     String
+  impeditiva    Boolean
+  novaAvaria    Boolean          @default(false) @map("nova_avaria")
+  status        String           @default("ABERTA") // ABERTA, RESOLVIDA
+  resolucao     String?          @db.Text
+  resolvidaEm   DateTime?        @map("resolvida_em")
+  resolvidaPor  String?          @map("resolvida_por")
+  createdAt     DateTime         @default(now()) @map("created_at")
 
   @@index([companyId])
   @@index([clientId])

@@ -33,6 +33,8 @@ export interface ChecklistResumo {
 export interface RespostaChecklist {
   itemId: string; categoria: string; categoriaNome: string; descricao: string; gravidade: string; gravidadeDescricao: string;
   impeditivo: boolean; resposta: string; observacao: string | null; respondidoEm: string | null; novaAvaria: boolean; fotos: string[];
+  /** Checklist do cliente: tipo de resposta e valor informado (Sim/Não, Bom/Regular/Ruim, número, texto) */
+  tipoResposta?: string; valor?: string | null; valorRotulo?: string;
 }
 
 export interface ChecklistCompleto {
