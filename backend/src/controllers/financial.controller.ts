@@ -429,9 +429,11 @@ export const FinancialController = {
   // 2. Contas a Pagar
   async listPayables(req: Request, res: Response) {
     try {
-      const { companyId, status, category, costCenter, search, startDate, endDate, page = 1, limit = 10 } = req.query as any;
+      const { companyId, status, category, costCenter, search, startDate, endDate, clientId, page = 1, limit = 10 } = req.query as any;
 
       const whereClause: any = {};
+      // Cliente: despesas vinculadas a orçamentos desse cliente
+      if (clientId) whereClause.AND = [{ linkedQuotes: { some: { quote: { clientId: String(clientId) } } } }];
 
       if (companyId) whereClause.companyId = companyId as string;
       if (status) {
@@ -893,9 +895,20 @@ export const FinancialController = {
   // 3. Contas a Receber
   async listReceivables(req: Request, res: Response) {
     try {
-      const { companyId, status, category, search, startDate, endDate, origemTipo, origemId, page = 1, limit = 10 } = req.query as any;
+      const { companyId, status, category, search, startDate, endDate, origemTipo, origemId, clientId, page = 1, limit = 10 } = req.query as any;
 
       const whereClause: any = {};
+      const and: any[] = [];
+      if (clientId) {
+        // Cliente: origem Cliente, parcelas dos parcelamentos dele e lançamentos ligados a orçamentos dele
+        const id = String(clientId);
+        and.push({ OR: [
+          { origem_tipo: 'CLIENTE', origem_id: id },
+          { parcelamentoParcela: { parcelamento: { clientId: id } } },
+          { quote: { clientId: id } },
+          { linkedQuotes: { some: { quote: { clientId: id } } } },
+        ] });
+      }
 
       if (companyId) whereClause.companyId = companyId as string;
       if (status) {
@@ -909,14 +922,15 @@ export const FinancialController = {
       if (category) whereClause.categoria = category as string;
       if (origemTipo === 'CLIENTE' && origemId) {
         // Cliente: lançamentos de origem Cliente e parcelas dos parcelamentos desse cliente
-        whereClause.AND = [{ OR: [
+        and.push({ OR: [
           { origem_tipo: 'CLIENTE', origem_id: origemId as string },
           { parcelamentoParcela: { parcelamento: { clientId: origemId as string } } },
-        ] }];
+        ] });
       } else {
         if (origemTipo) whereClause.origem_tipo = origemTipo as string;
         if (origemId) whereClause.origem_id = origemId as string;
       }
+      if (and.length) whereClause.AND = and;
       if (search) {
         whereClause.OR = [
           { cliente: { contains: search as string, mode: 'insensitive' } },

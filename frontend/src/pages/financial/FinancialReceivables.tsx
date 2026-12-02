@@ -121,6 +121,7 @@ export function FinancialReceivables() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [platforms, setPlatforms] = useState<any[]>([]);
+  const [clientFilter, setClientFilter] = useState('');
   const [origemTipoFilter, setOrigemTipoFilter] = useState('');
   const [origemIdFilter, setOrigemIdFilter] = useState('');
   const [origemTipo, setOrigemTipo] = useState<'CLIENTE' | 'PLATAFORMA'>('CLIENTE');
@@ -203,6 +204,7 @@ export function FinancialReceivables() {
       if (categoryFilter) params.append('category', categoryFilter);
       if (startDateFilter) params.append('startDate', startDateFilter);
       if (endDateFilter) params.append('endDate', endDateFilter);
+      if (clientFilter) params.append('clientId', clientFilter);
       if (origemTipoFilter) params.append('origemTipo', origemTipoFilter);
       if (origemIdFilter) params.append('origemId', origemIdFilter);
 
@@ -249,7 +251,7 @@ export function FinancialReceivables() {
 
   useEffect(() => {
     fetchReceivables();
-  }, [page, search, statusFilter, companyFilter, categoryFilter, startDateFilter, endDateFilter, origemTipoFilter, origemIdFilter]);
+  }, [page, search, statusFilter, companyFilter, categoryFilter, startDateFilter, endDateFilter, clientFilter, origemTipoFilter, origemIdFilter]);
 
   // Sincronizar valor alocado de forma automática com o valor do lançamento se houver apenas 1 orçamento vinculado
   useEffect(() => {
@@ -628,7 +630,7 @@ export function FinancialReceivables() {
       </div>
 
       {/* Advanced Filters Panel */}
-      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
           <input 
@@ -648,6 +650,19 @@ export function FinancialReceivables() {
           <option value="">Todas as Empresas</option>
           {companies.map(c => (
             <option key={c.id} value={c.id}>{c.nomeFantasia || c.razaoSocial}</option>
+          ))}
+        </select>
+
+        <select
+          value={clientFilter}
+          onChange={(e) => { setClientFilter(e.target.value); setPage(1); }}
+          className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none w-full"
+          title="Recebimentos do cliente: origem Cliente, parcelamentos e orçamentos vinculados"
+          aria-label="Filtrar por cliente"
+        >
+          <option value="">Todos os Clientes</option>
+          {[...clients].sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR')).map(c => (
+            <option key={c.id} value={c.id}>{c.nome}</option>
           ))}
         </select>
 

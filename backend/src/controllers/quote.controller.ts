@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { computeWarranty } from '../services/warranty.service';
+import { PARCELAMENTO_GARANTIA_SELECT, withWarranty } from '../services/warranty.service';
 import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, effectiveVehicleStatus, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
@@ -243,11 +243,12 @@ export const QuoteController = {
           oficina: true,
           mecanico: true,
           veiculo: QUOTE_VEHICLE_STATUS_SELECT,
+          parcelamentos: PARCELAMENTO_GARANTIA_SELECT,
         },
         orderBy: { createdAt: 'desc' }
       });
       // Status do Veículo: o do cadastro do veículo (mesmo da Frota e do Portal do Cliente)
-      return res.json(quotes.map(q => ({ ...q, ...effectiveVehicleStatus(q), garantiaInfo: computeWarranty(q) })));
+      return res.json(quotes.map(q => { const w = withWarranty(q); return { ...w, ...effectiveVehicleStatus(w) }; }));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.list:', error.code, error.message);
@@ -695,7 +696,8 @@ export const QuoteController = {
           history: {
             orderBy: { createdAt: 'desc' },
             take: 1
-          }
+          },
+          parcelamentos: PARCELAMENTO_GARANTIA_SELECT,
         }
       });
 
@@ -703,7 +705,8 @@ export const QuoteController = {
         return res.status(404).json({ error: 'Quote not found' });
       }
 
-      return res.json({ ...quote, ...effectiveVehicleStatus(quote), garantiaInfo: computeWarranty(quote) });
+      const w = withWarranty(quote);
+      return res.json({ ...w, ...effectiveVehicleStatus(w) });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.show:', error.code, error.message);
