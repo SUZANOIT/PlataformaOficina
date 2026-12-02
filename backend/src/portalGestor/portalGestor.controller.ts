@@ -7,7 +7,7 @@ import { basePrisma } from '../lib/prisma';
 import { AuditLogger } from '../utils/audit.logger';
 import { QuoteHistoryHelper } from '../utils/quoteHistory.helper';
 import { buildApprovalReceivables, isPendingQuoteStatus, resolveQuoteStatus, PENDING_QUOTE_STATUSES } from '../utils/quoteReceivables.helper';
-import { buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/vehicleDetails.service';
+import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/vehicleDetails.service';
 import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_STATUS_TODAS, isCancelledStatus, isReceivedStatus, isServiceOrderStatus, itemCategories, partItemWhere, computeVehicleMonthlySpend, spendMonths, parseMonthRange, type SpendPeriod, type FinPeriod } from './portalGestor.financials';
 import { S3Service } from '../services/s3.service';
 import { summarizeBoleto } from './portalGestor.boletos';
@@ -61,7 +61,7 @@ function portalVehicleStatus<T extends Record<string, any>>(q: T) {
 const quoteSectionInclude = {
   items: true,
   financialReceivables: { include: { attachments: true } },
-  linkedReceivables: { include: { receivable: { include: { attachments: true } } } },
+  linkedReceivables: { include: { receivable: { include: VEHICLE_RECEIVABLE_INCLUDE } } },
   oficina: { select: { id: true, nome: true } },
 } as const;
 

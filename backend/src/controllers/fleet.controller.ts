@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { z } from 'zod';
 import { AuditLogger } from '../utils/audit.logger';
-import { buildVehicleSections } from '../services/vehicleDetails.service';
+import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections } from '../services/vehicleDetails.service';
 import { MAINTENANCE_EVENT_TYPES, parsePeriodDays, summarizeMaintenance } from '../services/vehicleMaintenanceStatus';
 import { isServiceOrderStatus } from '../portalGestor/portalGestor.financials';
 import { costWindowStart, monthlyCostsByVehicle, parseCostMonths } from '../services/vehicleMonthlyCosts';
@@ -526,7 +526,7 @@ export const fleetController = {
           linkedReceivables: {
             include: {
               receivable: {
-                include: { attachments: true }
+                include: VEHICLE_RECEIVABLE_INCLUDE
               }
             }
           }
