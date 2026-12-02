@@ -14,6 +14,7 @@ import { summarizeBoleto } from './portalGestor.boletos';
 import { computeWarranty } from '../services/warranty.service';
 import { VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, effectiveVehicleStatus, isVehicleInShop, isVehicleInactive, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory, vehicleStatusHistoryFromEvents } from '../services/vehicleStatus.service';
 import { onClienteDecidiuOrcamento } from '../manutencao/manutencao.service';
+import { ParcelamentoError, boletoUrlPortal, listParcelamentosPortal } from '../services/parcelamento.service';
 import {
   clientHistoryWhere, findScopedQuote, findScopedVehicle, getClientVehicleIds, getPortalScope,
   handlePortalError, onlyDigits, PortalScope, quoteWhere, vehicleWhere,
@@ -818,6 +819,30 @@ export const PortalGestorController = {
       });
     } catch (error) {
       return handlePortalError(res, error, 'listBoletos');
+    }
+  },
+
+  // ---------------- Parcelamentos (somente leitura) ----------------
+  /** Parcelamentos do próprio cliente (oficina + cliente do escopo), com orçamentos e parcelas. */
+  async listParcelamentos(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      return res.json(await listParcelamentosPortal(scope));
+    } catch (error) {
+      return handlePortalError(res, error, 'listParcelamentos');
+    }
+  },
+
+  /** Boleto de uma parcela: só de parcelamento do próprio cliente (404 fora do escopo). */
+  async downloadParcelamentoBoleto(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const r = await boletoUrlPortal(scope, String(req.params.id), String(req.params.parcelaId));
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_DOWNLOAD', `Download do boleto de parcelamento ${r.anexoId}`, 'SUCCESS');
+      return res.json({ url: r.url, nome: r.nome });
+    } catch (error: any) {
+      if (error instanceof ParcelamentoError) return res.status(error.status).json({ error: error.status === 404 ? 'Boleto não encontrado' : error.message, code: error.code });
+      return handlePortalError(res, error, 'downloadParcelamentoBoleto');
     }
   },
 

@@ -68,7 +68,9 @@ export class S3Service {
     mimeType: string,
     quoteNumber: string | number,
     /** Pasta de destino (ex.: clientes/<cliente>/notas-fiscais/). Sem ela, usa nf/ como antes. */
-    folderPrefix?: string
+    folderPrefix?: string,
+    /** Subpasta do documento (padrão: OS-<número>; parcelamentos usam PARC-<código>). */
+    pathSegment?: string
   ): Promise<{ bucket: string; key: string; contentType: string; size: number; etag?: string }> {
     const uuid = uuidv4();
     const safeOriginalName = originalName.replace(/[^a-zA-Z0-9.\-_]/g, '_'); // Previne path traversal e caracteres inválidos
@@ -77,7 +79,8 @@ export class S3Service {
     const mes = String(date.getMonth() + 1).padStart(2, '0');
     
     const base = folderPrefix ? (folderPrefix.endsWith('/') ? folderPrefix : `${folderPrefix}/`) : 'nf/';
-    const key = `${base}${ano}/${mes}/OS-${quoteNumber}/${uuid}-${safeOriginalName}`;
+    const segment = (pathSegment || `OS-${quoteNumber}`).replace(/[^a-zA-Z0-9.\-_]/g, '_');
+    const key = `${base}${ano}/${mes}/${segment}/${uuid}-${safeOriginalName}`;
     const size = fileBuffer.length;
 
     const command = new PutObjectCommand({

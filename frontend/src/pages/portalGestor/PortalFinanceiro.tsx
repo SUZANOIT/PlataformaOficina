@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage, portalGestorApi } from '../../services/portalGestor';
+import { PortalParcelamentos } from './PortalParcelamentos';
 import { Card, EmptyState, Loadable, PageHeader, Stat, StatusBadge, Table, formatCurrency, formatDate, useLoad } from './ui';
 
 const SITUACAO: Record<string, { label: string; className: string }> = {
@@ -35,7 +36,7 @@ export function PortalFinanceiro() {
 
   return (
     <>
-      <PageHeader title="Financeiro" description="Boletos emitidos pela oficina para as ordens de serviço da sua empresa." />
+      <PageHeader title="Financeiro" description="Boletos e parcelamentos emitidos pela oficina para a sua empresa." />
       <Loadable state={state}>
         {(data) => (
           <div className="space-y-4">
@@ -92,6 +93,7 @@ export function PortalFinanceiro() {
           </div>
         )}
       </Loadable>
+      <PortalParcelamentos />
     </>
   );
 }

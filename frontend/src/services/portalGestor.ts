@@ -1,5 +1,6 @@
 import { api } from './api';
 import { authStorage } from '../utils/auth';
+import type { EmpresaPdf, ParcelamentoDetalhe } from './parcelamento';
 
 /** Cliente HTTP do Portal do Gestor de Frota (todas as rotas são filtradas pela empresa no backend). */
 const get = async <T = any>(path: string, params?: Record<string, any>) => (await api.get<T>(`/portal-gestor${path}`, { params })).data;
@@ -27,6 +28,8 @@ export const portalGestorApi = {
   documentos: () => get<any[]>('/documentos'),
   /** Boletos anexados pela oficina às OS da empresa. */
   boletos: () => get<{ boletos: any[]; quantidade: number; valorTotal: number; valorEmAberto: number; valorVencido: number }>('/boletos'),
+  /** Parcelamentos do cliente (orçamentos vinculados, parcelas e boletos). */
+  parcelamentos: () => get<{ parcelamentos: ParcelamentoDetalhe[]; empresa: EmpresaPdf | null; resumo: { quantidade: number; ativos: number; valorTotal: number; valorPago: number; valorEmAberto: number; valorVencido: number } }>('/parcelamentos'),
   download: (downloadPath: string) => api.get(downloadPath).then(r => r.data as { url: string; nome: string }),
 
   /** statusOs: status da OS somado nos indicadores (padrão no backend: Pago; 'todas' = toda OS aprovada). */

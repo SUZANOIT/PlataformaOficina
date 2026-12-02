@@ -1,0 +1,174 @@
+/**
+ * Regras puras do Parcelamento Financeiro (sem banco): cronograma, centavos,
+ * vencimentos mensais, situação das parcelas e rótulos. Usadas pelo serviço
+ * (services/parcelamento.service.ts) e pelos testes.
+ */
+import { buildBoletoInstallments, parseDueDate } from '../controllers/attachment.controller';
+
+export const MODALIDADES = {
+  BOLETO: 'Boleto bancário',
+  PIX: 'PIX',
+  TRANSFERENCIA: 'Transferência bancária',
+  OUTRO: 'Outro',
+} as const;
+export type Modalidade = keyof typeof MODALIDADES;
+export const isModalidade = (v: unknown): v is Modalidade => typeof v === 'string' && v in MODALIDADES;
+
+/** Forma de recebimento gravada em Contas a Receber para cada modalidade. */
+export const FORMA_RECEBIMENTO: Record<Modalidade, string> = {
+  BOLETO: 'Boleto',
+  PIX: 'PIX',
+  TRANSFERENCIA: 'Transferência',
+  OUTRO: 'Outro',
+};
+
+export const MAX_PARCELAS = 48;
+
+export const PARCELAMENTO_STATUS = ['ATIVO', 'CONCLUIDO', 'CANCELADO'] as const;
+export type ParcelamentoStatus = typeof PARCELAMENTO_STATUS[number];
+
+/** Status de orçamento que não podem ser parcelados. */
+export const QUOTE_STATUS_NAO_PARCELAVEIS = ['Pago', 'PAGO', 'Cancelado', 'CANCELADO'];
+
+/** Origem gravada nas contas a receber das parcelas. */
+export const ORIGEM_PARCELAMENTO = 'PARCELAMENTO';
+
+export const codigoParcelamento = (numero: number) => `PARC-${String(numero).padStart(5, '0')}`;
+
+export const toCents = (v: number) => Math.round(Number(v) * 100);
+export const fromCents = (c: number) => c / 100;
+export const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Data de hoje (AAAA-MM-DD) no fuso de São Paulo. */
+export function todaySaoPaulo(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+/** Vencimentos são gravados ao meio-dia UTC: a data (AAAA-MM-DD) é a parte UTC. */
+export const dateOnly = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
+
+export { parseDueDate };
+
+export interface QuoteParaParcelar { id: string; numeroOrcamento: number | null; total: number }
+export interface AlocacaoParcela { quoteId: string; numeroOrcamento: number | null; valor: number }
+export interface ParcelaPlanejada { numero: number; valor: number; vencimento: Date; alocacao: AlocacaoParcela[] }
+
+/**
+ * Cronograma do parcelamento:
+ *  - total = soma exata dos orçamentos (em centavos);
+ *  - parcelas iguais, a diferença de centavos fica na última;
+ *  - vencimentos mensais a partir da 1ª parcela, mantendo o dia ou usando o
+ *    último dia do mês (31/01 -> 28/02 -> 31/03);
+ *  - cada parcela cobra uma parte proporcional de TODOS os orçamentos
+ *    (alocarProporcional): soma por orçamento = valor do orçamento e soma por
+ *    parcela = valor da parcela, em centavos exatos.
+ */
+export function buildCronograma(quotes: QuoteParaParcelar[], quantidade: number, primeiraParcela: Date): { total: number; parcelas: ParcelaPlanejada[] } {
+  if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > MAX_PARCELAS) {
+    throw new Error(`Quantidade de parcelas deve ser de 1 a ${MAX_PARCELAS}.`);
+  }
+  const ordenados = [...quotes].sort((a, b) => (a.numeroOrcamento ?? 0) - (b.numeroOrcamento ?? 0));
+  const totalCents = ordenados.reduce((s, q) => s + toCents(q.total), 0);
+  if (totalCents <= 0) throw new Error('O valor total dos orçamentos deve ser maior que zero.');
+  if (totalCents < quantidade) throw new Error('O valor total não permite essa quantidade de parcelas.');
+
+  const parcelas = buildBoletoInstallments(fromCents(totalCents), quantidade, primeiraParcela);
+  const matriz = alocarProporcional(parcelas.map(p => toCents(p.valor)), ordenados.map(q => toCents(q.total)));
+  return {
+    total: fromCents(totalCents),
+    parcelas: parcelas.map((p, i) => ({
+      numero: p.numero,
+      valor: p.valor,
+      vencimento: p.vencimento,
+      alocacao: ordenados
+        .map((q, j) => ({ quoteId: q.id, numeroOrcamento: q.numeroOrcamento, valor: fromCents(matriz[i][j]) }))
+        .filter(a => a.valor > 0),
+    })),
+  };
+}
+
+/**
+ * Divide cada parcela entre os orçamentos na proporção do valor de cada um, em
+ * centavos: linhas somam as parcelas e colunas somam os orçamentos (arredondamento
+ * acumulado em duas dimensões, com inteiros exatos).
+ */
+export function alocarProporcional(parcelasCents: number[], orcamentosCents: number[]): number[][] {
+  const T = BigInt(orcamentosCents.reduce((s, c) => s + c, 0));
+  const somaP = parcelasCents.reduce((s, c) => s + c, 0);
+  if (T <= 0n || BigInt(somaP) !== T) throw new Error('Parcelas e orçamentos com totais diferentes.');
+  const acc = (l: number[]) => l.reduce<bigint[]>((a, c) => [...a, a[a.length - 1] + BigInt(c)], [0n]);
+  const P = acc(parcelasCents);
+  const Q = acc(orcamentosCents);
+  // round(x / T) com meio para cima, para x >= 0
+  const F = (i: number, j: number) => (2n * P[i] * Q[j] + T) / (2n * T);
+  const m = parcelasCents.map((_, i) => orcamentosCents.map((__, j) =>
+    Number(F(i + 1, j + 1) - F(i, j + 1) - F(i + 1, j) + F(i, j))));
+  // Valores muito pequenos podem gerar -1 centavo: troca 2x2 que mantém as somas
+  for (let i = 0; i < m.length; i++) {
+    for (let j = 0; j < m[i].length; j++) {
+      while (m[i][j] < 0) {
+        const j2 = m[i].findIndex((v, k) => k !== j && v > 0);
+        const i2 = m.findIndex((row, k) => k !== i && row[j] > 0 && j2 >= 0);
+        if (j2 < 0 || i2 < 0) throw new Error('Não foi possível dividir as parcelas entre os orçamentos.');
+        m[i][j]++; m[i][j2]--; m[i2][j]--; m[i2][j2]++;
+      }
+    }
+  }
+  return m;
+}
+
+export type SituacaoParcela = 'AGUARDANDO' | 'VENCIDO' | 'PAGO' | 'CANCELADO';
+
+export const SITUACAO_PARCELA_LABEL: Record<SituacaoParcela, string> = {
+  AGUARDANDO: 'Aguardando pagamento',
+  VENCIDO: 'Vencido',
+  PAGO: 'Pago',
+  CANCELADO: 'Cancelado',
+};
+
+/** Vencido = aguardando pagamento com vencimento anterior a hoje (São Paulo). */
+export function situacaoParcela(p: { status: string; vencimento: Date | string }, today = todaySaoPaulo()): SituacaoParcela {
+  if (p.status === 'PAGO') return 'PAGO';
+  if (p.status === 'CANCELADO') return 'CANCELADO';
+  return dateOnly(p.vencimento) < today ? 'VENCIDO' : 'AGUARDANDO';
+}
+
+const RECEBIDOS = ['RECEBIDA', 'LIQUIDADO', 'PAGO', 'PAGA'];
+const CANCELADOS = ['CANCELADA', 'CANCELADO', 'REPROVADA'];
+
+/** Status da parcela a partir da conta a receber (a baixa é feita no financeiro). */
+export function parcelaStatusFromReceivable(status: string | null | undefined): 'AGUARDANDO' | 'PAGO' | 'CANCELADO' {
+  const s = (status || '').toUpperCase();
+  if (RECEBIDOS.includes(s)) return 'PAGO';
+  if (CANCELADOS.includes(s)) return 'CANCELADO';
+  return 'AGUARDANDO';
+}
+
+/** Status do parcelamento: concluído quando todas as parcelas estão pagas. */
+export function statusParcelamento(atual: string, parcelas: { status: string }[]): ParcelamentoStatus {
+  if (atual === 'CANCELADO') return 'CANCELADO';
+  return parcelas.length > 0 && parcelas.every(p => p.status === 'PAGO') ? 'CONCLUIDO' : 'ATIVO';
+}
+
+/** Resumo de valores de um conjunto de parcelas. */
+export function resumoParcelas(parcelas: { valor: number; status: string; vencimento: Date | string }[], today = todaySaoPaulo()) {
+  let pago = 0, aberto = 0, vencido = 0, qtdPagas = 0, qtdVencidas = 0;
+  for (const p of parcelas) {
+    const s = situacaoParcela(p, today);
+    const c = toCents(p.valor);
+    if (s === 'PAGO') { pago += c; qtdPagas++; }
+    else if (s === 'VENCIDO') { vencido += c; aberto += c; qtdVencidas++; }
+    else if (s === 'AGUARDANDO') aberto += c;
+  }
+  const proxima = parcelas
+    .filter(p => { const s = situacaoParcela(p, today); return s === 'AGUARDANDO' || s === 'VENCIDO'; })
+    .sort((a, b) => dateOnly(a.vencimento).localeCompare(dateOnly(b.vencimento)))[0];
+  return {
+    valorPago: fromCents(pago),
+    valorEmAberto: fromCents(aberto),
+    valorVencido: fromCents(vencido),
+    parcelasPagas: qtdPagas,
+    parcelasVencidas: qtdVencidas,
+    proximoVencimento: proxima ? proxima.vencimento : null,
+  };
+}
