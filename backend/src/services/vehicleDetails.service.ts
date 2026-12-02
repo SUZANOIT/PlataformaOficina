@@ -8,7 +8,17 @@
  *    da oficina (contas a pagar, anexos de fornecedores e custo de compra de peças).
  */
 
+import { codigoParcelamento, rotuloParcela } from './parcelamento.rules';
+
 export type VehicleDetailsAudience = 'admin' | 'portal';
+
+/** Include da conta a receber no cockpit: anexos + parcela do Pagamento (Financeiro > Pagamento) de origem. */
+export const VEHICLE_RECEIVABLE_INCLUDE = {
+  attachments: true,
+  parcelamentoParcela: { select: { numero: true, parcelamento: { select: { numero: true, quantidadeParcelas: true } } } },
+} as const;
+
+const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 // Status que caracterizam uma Ordem de Serviço (mesma regra do cockpit da frota)
 export const OS_STATUSES = ['Aprovado', 'Emitir Nota Fiscal', 'Cobertura', 'Pago'];
@@ -151,6 +161,7 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
 
   // Histórico financeiro: Payables and Receivables
   const financeiro: any[] = [];
+  const parcelasPagamento = new Map<string, any>();
 
   quotes.forEach(q => {
     (q.financialReceivables || []).forEach((r: any) => {
@@ -167,15 +178,44 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
     });
 
     (q.linkedReceivables || []).forEach((link: any) => {
+      const r = link.receivable;
+      const parcela = r.parcelamentoParcela;
+      if (parcela?.parcelamento) {
+        // Parcela de um Pagamento com vários orçamentos: o veículo mostra só a parte dos seus
+        // orçamentos (a soma das partes de todos os veículos é a parcela completa).
+        const existente = parcelasPagamento.get(r.id);
+        if (existente) {
+          existente.valor = Math.round((existente.valor + link.valorVinculado) * 100) / 100;
+          existente.orcamentos.push(q.numeroOrcamento);
+          return;
+        }
+        const item = {
+          id: r.id,
+          tipo: 'RECEITA',
+          numero: r.numeroRecebimento,
+          orcamentos: [q.numeroOrcamento],
+          parcela: rotuloParcela(parcela.numero, parcela.parcelamento.quantidadeParcelas),
+          pagamento: codigoParcelamento(parcela.parcelamento.numero),
+          valorParcela: r.valor,
+          descricao: r.descricao,
+          valor: link.valorVinculado,
+          vencimento: r.vencimento,
+          dataLiquidacao: r.dataRecebimento,
+          status: r.status,
+        };
+        parcelasPagamento.set(r.id, item);
+        financeiro.push(item);
+        return;
+      }
       financeiro.push({
-        id: link.receivable.id,
+        id: r.id,
         tipo: 'RECEITA',
-        numero: link.receivable.numeroRecebimento,
-        descricao: link.receivable.descricao,
+        numero: r.numeroRecebimento,
+        descricao: r.descricao,
         valor: link.valorVinculado,
-        vencimento: link.receivable.vencimento,
-        dataLiquidacao: link.receivable.dataRecebimento,
-        status: link.receivable.status
+        vencimento: r.vencimento,
+        dataLiquidacao: r.dataRecebimento,
+        status: r.status
       });
     });
 
@@ -226,6 +266,15 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
         status: 'PAGO'
       });
     }
+  });
+
+  // Parcela de Pagamento: título com orçamento(s), parcela e pagamento; a descrição diz que o valor é a parte do veículo
+  parcelasPagamento.forEach(item => {
+    const orcs = [...item.orcamentos].sort((a: number, b: number) => a - b).map((n: number) => `#${n}`).join(', ');
+    item.titulo = `Orçamento ${orcs} · Parcela ${item.parcela} do pagamento ${item.pagamento}`;
+    item.descricao = Math.abs(item.valor - item.valorParcela) < 0.005
+      ? `Parcela completa do pagamento ${item.pagamento}`
+      : `Parte deste veículo na parcela. Parcela completa: ${brl(item.valorParcela)}`;
   });
 
   financeiro.sort((a, b) => new Date(b.vencimento).getTime() - new Date(a.vencimento).getTime());

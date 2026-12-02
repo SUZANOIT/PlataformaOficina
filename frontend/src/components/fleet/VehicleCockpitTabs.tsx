@@ -73,7 +73,7 @@ function PortalVehicleFinance({ financeiro, resumo }: { financeiro: any[]; resum
                 <tr key={`${f.id}-${i}`}>
                   <td className="p-3 whitespace-nowrap">{new Date(f.vencimento).toLocaleDateString('pt-BR')}</td>
                   <td className="p-3">
-                    <span className="font-medium text-foreground">{f.tipo === 'RECEITA' ? 'Serviço na oficina' : 'Manutenção registrada'}{f.numero ? ` #${f.numero}` : ''}</span>
+                    <span className="font-medium text-foreground">{f.titulo || <>{f.tipo === 'RECEITA' ? 'Serviço na oficina' : 'Manutenção registrada'}{f.numero ? ` #${f.numero}` : ''}</>}</span>
                     <span className="block text-xs text-muted-foreground">{f.descricao}</span>
                   </td>
                   <td className="p-3 text-right font-medium tabular-nums">{formatCurrency(f.valor)}</td>
