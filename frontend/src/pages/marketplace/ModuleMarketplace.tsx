@@ -84,7 +84,6 @@ const MODULE_DEFS: ModuleDef[] = [
     recursos: [
       'Contas a pagar e receber',
       'Fluxo de caixa',
-      'Aprovações por alçada',
       'Relatórios financeiros',
       'Categorias personalizadas',
     ],

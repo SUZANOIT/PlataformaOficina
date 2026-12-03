@@ -15,7 +15,6 @@ import { ChecklistApp } from './pages/ChecklistApp';
 import { FinancialDashboard } from './pages/financial/FinancialDashboard';
 import { FinancialPayables } from './pages/financial/FinancialPayables';
 import { FinancialReceivables } from './pages/financial/FinancialReceivables';
-import { FinancialApprovals } from './pages/financial/FinancialApprovals';
 import { FinancialReports } from './pages/financial/FinancialReports';
 import { FinancialCategories } from './pages/financial/FinancialCategories';
 import { FiscalDocuments } from './pages/financial/FiscalDocuments';
@@ -61,8 +60,15 @@ import { PortalEmpresa } from './pages/portalGestor/PortalEmpresa';
 import { PortalVeiculos, PortalVeiculoDetalhe } from './pages/portalGestor/PortalVeiculos';
 import { PortalOrdensServico, PortalDocumentos } from './pages/portalGestor/PortalAcompanhamento';
 import { PortalMotoristas } from './pages/portalGestor/PortalMotoristas';
+import { DashboardCombustivel } from './pages/portalGestor/gestaoVeiculos/DashboardCombustivel';
+import { GestaoAbastecimentos, GestaoChecklists, GestaoHistorico, GestaoVeiculoDetalhe, GestaoVeiculosLista } from './pages/portalGestor/gestaoVeiculos/PortalGestaoVeiculos';
+import { PortalChecklist } from './pages/portalGestor/checklist/PortalChecklist';
 import { PortalMeuAcesso } from './pages/portalGestor/PortalMeuAcesso';
 import { PortalFinanceiro } from './pages/portalGestor/PortalFinanceiro';
+import { FinancialParcelamentos } from './pages/financial/FinancialParcelamentos';
+import { ParcelamentoForm } from './pages/financial/ParcelamentoForm';
+import { ParcelamentoDetail } from './pages/financial/ParcelamentoDetail';
+import { ParcelamentoPdfViewer } from './pages/financial/ParcelamentoPdfViewer';
 import { SaaSAuthGuard } from './components/SaaSAuthGuard';
 import { SaaSLayout } from './components/SaaSLayout';
 
@@ -138,6 +144,8 @@ function App() {
             
             {/* Visualização de PDF com URL legível (número do documento em vez de blob:<uuid>) */}
             <Route path="/orcamentos/:numero/pdf" element={<ProtectedRoute><QuotePdfViewer source="oficina" /></ProtectedRoute>} />
+            <Route path="/financial/parcelamentos/:id/pdf" element={<ProtectedRoute><ParcelamentoPdfViewer source="oficina" /></ProtectedRoute>} />
+            <Route path="/portal/parcelamentos/:id/pdf" element={<PortalGestorRoute><ParcelamentoPdfViewer source="portal" /></PortalGestorRoute>} />
             <Route path="/portal/orcamentos/:numero/pdf" element={<PortalGestorRoute><QuotePdfViewer source="portal" /></PortalGestorRoute>} />
             <Route path="/documento/:nome" element={<ProtectedRoute><GenericDocumentViewer /></ProtectedRoute>} />
 
@@ -147,6 +155,14 @@ function App() {
               <Route path="empresa" element={<PortalEmpresa />} />
               <Route path="veiculos" element={<PortalVeiculos />} />
               <Route path="veiculos/:id" element={<PortalVeiculoDetalhe />} />
+              {/* Gestão de Veículos: registros do App Motorista */}
+              <Route path="gestao-veiculos" element={<GestaoVeiculosLista />} />
+              <Route path="gestao-veiculos/veiculos/:id" element={<GestaoVeiculoDetalhe />} />
+              <Route path="gestao-veiculos/checklists" element={<GestaoChecklists />} />
+              <Route path="gestao-veiculos/abastecimentos" element={<GestaoAbastecimentos />} />
+              <Route path="gestao-veiculos/dashboard-combustivel" element={<DashboardCombustivel />} />
+              <Route path="gestao-veiculos/historico" element={<GestaoHistorico />} />
+              <Route path="gestao-veiculos/gestao-checklist" element={<PortalChecklist />} />
               {/* Orçamentos foi unificada em Ordens de Serviço: links antigos (inclusive ?abrir=) continuam funcionando */}
               <Route path="orcamentos" element={<RedirectKeepingQuery to="/portal/ordens-servico" />} />
               <Route path="ordens-servico" element={<PortalOrdensServico />} />
@@ -184,7 +200,9 @@ function App() {
               <Route path="financial/dashboard" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialDashboard /></ModuleGuard>} />
               <Route path="financial/payables" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialPayables /></ModuleGuard>} />
               <Route path="financial/receivables" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialReceivables /></ModuleGuard>} />
-              <Route path="financial/approvals" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialApprovals /></ModuleGuard>} />
+              <Route path="financial/parcelamentos" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialParcelamentos /></ModuleGuard>} />
+              <Route path="financial/parcelamentos/novo" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><ParcelamentoForm /></ModuleGuard>} />
+              <Route path="financial/parcelamentos/:id" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><ParcelamentoDetail /></ModuleGuard>} />
               <Route path="financial/reports" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialReports /></ModuleGuard>} />
               <Route path="financial/categories" element={<ModuleGuard moduleKey="financeiro" moduleName="Gestão Financeira"><FinancialCategories /></ModuleGuard>} />
               <Route path="financial/fiscal-documents" element={<ModuleGuard moduleKey="fiscal" moduleName="Contabilidade e Fiscal"><FiscalDocuments /></ModuleGuard>} />

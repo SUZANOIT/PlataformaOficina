@@ -8,6 +8,16 @@ function parseLocalDate(val: string): Date {
 }
 import { prisma } from '../lib/prisma';
 import { z } from 'zod';
+import { receivableBloqueadoParaExclusao, syncFromReceivable } from '../services/parcelamento.service';
+
+/** Parcela de parcelamento acompanha a conta a receber (falha aqui não desfaz a baixa). */
+async function syncParcelamento(receivableId: string, userName: string) {
+  try {
+    await syncFromReceivable(receivableId, { userName });
+  } catch (e) {
+    console.error(`[Pagamento] Falha ao sincronizar a parcela da conta ${receivableId}:`, e);
+  }
+}
 
 const attachmentSchema = z.object({
   fileName: z.string(),
@@ -419,9 +429,11 @@ export const FinancialController = {
   // 2. Contas a Pagar
   async listPayables(req: Request, res: Response) {
     try {
-      const { companyId, status, category, costCenter, search, startDate, endDate, page = 1, limit = 10 } = req.query as any;
+      const { companyId, status, category, costCenter, search, startDate, endDate, clientId, page = 1, limit = 10 } = req.query as any;
 
       const whereClause: any = {};
+      // Cliente: despesas vinculadas a orçamentos desse cliente
+      if (clientId) whereClause.AND = [{ linkedQuotes: { some: { quote: { clientId: String(clientId) } } } }];
 
       if (companyId) whereClause.companyId = companyId as string;
       if (status) {
@@ -883,9 +895,20 @@ export const FinancialController = {
   // 3. Contas a Receber
   async listReceivables(req: Request, res: Response) {
     try {
-      const { companyId, status, category, search, startDate, endDate, origemTipo, origemId, page = 1, limit = 10 } = req.query as any;
+      const { companyId, status, category, search, startDate, endDate, origemTipo, origemId, clientId, page = 1, limit = 10 } = req.query as any;
 
       const whereClause: any = {};
+      const and: any[] = [];
+      if (clientId) {
+        // Cliente: origem Cliente, parcelas dos parcelamentos dele e lançamentos ligados a orçamentos dele
+        const id = String(clientId);
+        and.push({ OR: [
+          { origem_tipo: 'CLIENTE', origem_id: id },
+          { parcelamentoParcela: { parcelamento: { clientId: id } } },
+          { quote: { clientId: id } },
+          { linkedQuotes: { some: { quote: { clientId: id } } } },
+        ] });
+      }
 
       if (companyId) whereClause.companyId = companyId as string;
       if (status) {
@@ -897,8 +920,17 @@ export const FinancialController = {
         }
       }
       if (category) whereClause.categoria = category as string;
-      if (origemTipo) whereClause.origem_tipo = origemTipo as string;
-      if (origemId) whereClause.origem_id = origemId as string;
+      if (origemTipo === 'CLIENTE' && origemId) {
+        // Cliente: lançamentos de origem Cliente e parcelas dos parcelamentos desse cliente
+        and.push({ OR: [
+          { origem_tipo: 'CLIENTE', origem_id: origemId as string },
+          { parcelamentoParcela: { parcelamento: { clientId: origemId as string } } },
+        ] });
+      } else {
+        if (origemTipo) whereClause.origem_tipo = origemTipo as string;
+        if (origemId) whereClause.origem_id = origemId as string;
+      }
+      if (and.length) whereClause.AND = and;
       if (search) {
         whereClause.OR = [
           { cliente: { contains: search as string, mode: 'insensitive' } },
@@ -936,7 +968,14 @@ export const FinancialController = {
                   }
                 }
               }
-            }
+            },
+            // Parcela de parcelamento: número da parcela, parcelamento e cliente de origem
+            parcelamentoParcela: {
+              select: {
+                numero: true,
+                parcelamento: { select: { id: true, numero: true, quantidadeParcelas: true, clientId: true } },
+              },
+            },
           },
           orderBy: { vencimento: 'asc' },
           skip,
@@ -1117,6 +1156,18 @@ export const FinancialController = {
         return res.status(404).json({ error: 'Lançamento não encontrado' });
       }
 
+      // Parcela de parcelamento: valor, origem e vínculos com os orçamentos são do parcelamento
+      if (original.origem_tipo === 'PARCELAMENTO') {
+        if (updateFields.valor !== undefined && updateFields.valor !== null && updateFields.valor !== '' &&
+          Math.round(Number(updateFields.valor) * 100) !== Math.round(original.valor * 100)) {
+          return res.status(409).json({ error: 'O valor desta parcela é definido pelo pagamento e não pode ser alterado aqui.', code: 'PARCELAMENTO_VALOR' });
+        }
+        delete updateFields.linkedQuotes;
+        updateFields.origem_tipo = original.origem_tipo;
+        updateFields.origem_id = original.origem_id;
+        updateFields.quoteId = original.quoteId;
+      }
+
       // Validar saldos dos orçamentos se houver vinculação no update
       if (updateFields.linkedQuotes !== undefined) {
         if (updateFields.linkedQuotes && updateFields.linkedQuotes.length > 0) {
@@ -1245,7 +1296,8 @@ export const FinancialController = {
       // ----------------------------------------------------
       const qId = updated.quoteId || (updated.linkedQuotes && updated.linkedQuotes.length > 0 ? updated.linkedQuotes[0].quoteId : null);
       
-      if (qId && (updated.status === 'RECEBIDA' || updated.status === 'LIQUIDADO' || updated.status === 'PAGA')) {
+      // Parcela de parcelamento não quita o orçamento inteiro (o parcelamento controla os recebíveis)
+      if (qId && updated.origem_tipo !== 'PARCELAMENTO' && (updated.status === 'RECEBIDA' || updated.status === 'LIQUIDADO' || updated.status === 'PAGA')) {
         const allReceivables = await prisma.financialReceivable.findMany({
           where: {
             OR: [
@@ -1275,6 +1327,8 @@ export const FinancialController = {
       }
       // ----------------------------------------------------
 
+      if (updated.origem_tipo === 'PARCELAMENTO') await syncParcelamento(id, executor);
+
       return res.json(updated);
     } catch (error) {
       console.error('Error updating receivable:', error);
@@ -1290,6 +1344,11 @@ export const FinancialController = {
         return res.status(404).json({ error: 'Lançamento não encontrado' });
       }
 
+      const parcelamento = await receivableBloqueadoParaExclusao(id);
+      if (parcelamento) {
+        return res.status(409).json({ error: `Esta conta é uma parcela do pagamento ${parcelamento}. Para removê-la, cancele o pagamento em Gestão Financeira > Pagamento.`, code: 'PARCELAMENTO_ATIVO' });
+      }
+
       await prisma.financialReceivable.delete({ where: { id } });
       return res.status(204).send();
     } catch (error) {
@@ -1298,75 +1357,6 @@ export const FinancialController = {
     }
   },
 
-  // 4. Workflow de Aprovação Financeira
-  async approveTransaction(req: Request, res: Response) {
-    try {
-      const id = req.params.id as string;
-      const { type, action, comments } = req.body; // type: 'PAGAR' | 'RECEBER', action: 'APPROVE' | 'REJECT'
-      const executor = req.headers['x-user-email'] as string || 'Usuário';
-
-      let newStatus = action === 'APPROVE' ? 'APROVADA' : 'REPROVADA';
-
-      if (type === 'PAGAR') {
-        const original = await prisma.financialPayable.findUnique({ where: { id } });
-        if (!original) return res.status(404).json({ error: 'Lançamento não encontrado' });
-
-        // Se foi aprovado e tem pagamento automático
-        if (original.pagamentoAutomatico && newStatus === 'APROVADA') {
-          newStatus = 'PAGA';
-        }
-
-        const updated = await prisma.financialPayable.update({
-          where: { id },
-          data: {
-            status: newStatus,
-            dataPagamento: newStatus === 'PAGA' ? new Date() : null,
-          },
-          include: { company: true, attachments: true }
-        });
-
-        await prisma.financialAudit.create({
-          data: {
-            payableId: id,
-            action: action === 'APPROVE' ? 'APPROVAL' : 'REJECTION',
-            previousStatus: original.status,
-            newStatus,
-            user: executor,
-            changes: `Fluxo de Aprovação: ${action === 'APPROVE' ? 'Aprovado' : 'Reprovado'}`,
-            comments: comments || '',
-          }
-        });
-
-        return res.json(updated);
-      } else {
-        const original = await prisma.financialReceivable.findUnique({ where: { id } });
-        if (!original) return res.status(404).json({ error: 'Lançamento não encontrado' });
-
-        const updated = await prisma.financialReceivable.update({
-          where: { id },
-          data: { status: newStatus },
-          include: { company: true, attachments: true }
-        });
-
-        await prisma.financialAudit.create({
-          data: {
-            receivableId: id,
-            action: action === 'APPROVE' ? 'APPROVAL' : 'REJECTION',
-            previousStatus: original.status,
-            newStatus,
-            user: executor,
-            changes: `Fluxo de Aprovação: ${action === 'APPROVE' ? 'Aprovado' : 'Reprovado'}`,
-            comments: comments || '',
-          }
-        });
-
-        return res.json(updated);
-      }
-    } catch (error) {
-      console.error('Error in approveTransaction:', error);
-      return res.status(500).json({ error: 'Erro ao processar aprovação' });
-    }
-  },
 
   // 5. Histórico de Auditoria & Recorrência
   async getAuditHistory(req: Request, res: Response) {

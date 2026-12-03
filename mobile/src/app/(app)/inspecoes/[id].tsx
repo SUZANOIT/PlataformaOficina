@@ -47,7 +47,7 @@ export default function InspecaoTela() {
   const listaProblemas = (lista: typeof naoOk) => lista.map(r => (
     <View key={r.itemId} style={{ borderTopWidth: 1, borderColor: cores.bordaSuave, paddingTop: espaco.sm, gap: 2 }}>
       <Text style={{ fontSize: fonte.normal, fontWeight: '800', color: r.impeditivo ? cores.erro : cores.texto }}>
-        {r.descricao} · {GRAVIDADE_ROTULO[r.gravidade]}{r.impeditivo ? ' · IMPEDITIVO' : ''}
+        {r.descricao}{r.valor && r.valorRotulo ? ` (${r.valorRotulo})` : ''} · {GRAVIDADE_ROTULO[r.gravidade]}{r.impeditivo ? ' · IMPEDITIVO' : ''}
       </Text>
       <Text style={{ fontSize: fonte.pequena, color: cores.textoSuave }}>
         {r.categoriaNome}{retorno ? (r.respostaSaida === 'NAO_OK' ? ' · já estava NÃO OK na saída' : r.respostaSaida ? ' · estava OK na saída' : ' · não avaliado na saída') : ''}
@@ -70,7 +70,7 @@ export default function InspecaoTela() {
         <Text style={{ fontSize: fonte.normal, color: cores.texto }}>{dados.veiculo.marca} {dados.veiculo.modelo} · {formatarKm(dados.km)}</Text>
         <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>Feito por {dados.autor.nome} ({dados.autor.cpf})</Text>
         <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>Finalizado em {dataHora(dados.finalizadaEm)} · recebido em {dataHora(dados.recebidaEm)}</Text>
-        <Text style={{ fontSize: fonte.normal, color: cores.texto, fontWeight: '700' }}>{ok} OK · {naoOk.length} NÃO OK · {na} N/A</Text>
+        <Text style={{ fontSize: fonte.normal, color: cores.texto, fontWeight: '700' }}>{ok} sem problema · {naoOk.length} com problema · {na} N/A</Text>
       </Cartao>
 
       {retorno ? (

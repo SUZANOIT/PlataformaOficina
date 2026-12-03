@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { computeWarranty, GARANTIA_DIAS } from './warranty.service';
+import { computeWarranty, GARANTIA_DIAS, withWarranty } from './warranty.service';
 
 /** Garantia da OS: cenários do sistema da oficina e do Portal do Cliente (mesma função). */
 let n = 0;
@@ -53,4 +53,28 @@ t('OS cancelada: sem garantia', () => {
   assert.strictEqual(computeWarranty({ status: 'Cancelado', dataPagamento: null }, now).status, 'SEM_GARANTIA');
 });
 
-console.log(`${n}/8 testes de garantia passaram`);
+t('Parcelamento: garantia começa na geração das parcelas, sem a OS estar Paga', () => {
+  const g = computeWarranty({ status: 'Aprovado', dataPagamento: null, parcelamentoInicio: new Date('2027-01-10T15:00:00Z') }, now);
+  assert.deepStrictEqual([g.status, g.origem, g.inicio, g.termino, g.diasRestantes], ['ATIVA', 'PARCELAMENTO', '2027-01-10', '2027-04-10', 80]);
+});
+
+t('Parcelada e depois Paga: vale a data do parcelamento (não reinicia)', () => {
+  const g = computeWarranty({ status: 'Pago', dataPagamento: new Date('2027-01-18T15:00:00Z'), parcelamentoInicio: new Date('2027-01-10T15:00:00Z') }, now);
+  assert.deepStrictEqual([g.origem, g.inicio], ['PARCELAMENTO', '2027-01-10']);
+  const antes = computeWarranty({ status: 'Pago', dataPagamento: new Date('2027-01-05T15:00:00Z'), parcelamentoInicio: new Date('2027-01-10T15:00:00Z') }, now);
+  assert.deepStrictEqual([antes.origem, antes.inicio], ['PAGAMENTO', '2027-01-05']);
+});
+
+t('OS cancelada não tem garantia mesmo parcelada; sem parcelamento ativo aguarda pagamento', () => {
+  assert.strictEqual(computeWarranty({ status: 'Cancelado', parcelamentoInicio: new Date('2027-01-10T15:00:00Z') }, now).status, 'SEM_GARANTIA');
+  assert.strictEqual(computeWarranty({ status: 'Aprovado', parcelamentoInicio: null }, now).status, 'AGUARDANDO_PAGAMENTO');
+});
+
+t('withWarranty usa o parcelamento lido do banco e não devolve o campo', () => {
+  const r: any = withWarranty({ id: 'x', status: 'Aprovado', dataPagamento: null, parcelamentos: [{ createdAt: new Date('2027-01-10T15:00:00Z') }] }, now);
+  assert.strictEqual(r.garantiaInfo.origem, 'PARCELAMENTO');
+  assert.ok(!('parcelamentos' in r));
+  assert.strictEqual(withWarranty({ status: 'Aprovado', parcelamentos: [] }, now).garantiaInfo.status, 'AGUARDANDO_PAGAMENTO');
+});
+
+console.log(`${n} testes de garantia passaram`);

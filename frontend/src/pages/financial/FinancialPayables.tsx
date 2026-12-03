@@ -8,7 +8,6 @@ import {
   Paperclip, 
   Calendar, 
   FileText, 
-  Check, 
   X, 
   AlertTriangle,
   History,
@@ -87,6 +86,8 @@ export function FinancialPayables() {
   const [companyFilter, setCompanyFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [costCenterFilter, setCostCenterFilter] = useState('');
+  const [clientFilter, setClientFilter] = useState('');
+  const [clients, setClients] = useState<{ id: string; nome: string }[]>([]);
   const [quoteSearch, setQuoteSearch] = useState('');
   const [startDateFilter, setStartDateFilter] = useState(() => {
     const now = new Date();
@@ -220,6 +221,10 @@ export function FinancialPayables() {
     fetchSuppliers();
     fetchApprovedQuotes();
     fetchCategories();
+    fetch('/registry/clients', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+      .then(r => (r.ok ? r.json() : []))
+      .then(data => setClients(Array.isArray(data) ? data : []))
+      .catch(err => console.error(err));
   }, []);
 
   // Sincronizar valor alocado de forma automática com o valor do lançamento se houver apenas 1 orçamento vinculado
@@ -247,6 +252,7 @@ export function FinancialPayables() {
       if (companyFilter) params.append('companyId', companyFilter);
       if (categoryFilter) params.append('category', categoryFilter);
       if (costCenterFilter) params.append('costCenter', costCenterFilter);
+      if (clientFilter) params.append('clientId', clientFilter);
       if (startDateFilter) params.append('startDate', startDateFilter);
       if (endDateFilter) params.append('endDate', endDateFilter);
 
@@ -271,7 +277,7 @@ export function FinancialPayables() {
 
   useEffect(() => {
     fetchPayables();
-  }, [page, search, statusFilter, companyFilter, categoryFilter, costCenterFilter, startDateFilter, endDateFilter]);
+  }, [page, search, statusFilter, companyFilter, categoryFilter, costCenterFilter, clientFilter, startDateFilter, endDateFilter]);
 
   // Handle File Upload (Convert to Base64)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -537,54 +543,6 @@ export function FinancialPayables() {
     }
   };
 
-  // Workflow Approval Handler
-  const handleApprovalWorkflow = async (action: 'APPROVE' | 'REJECT') => {
-    if (!selectedPayable) return;
-    const token = localStorage.getItem('token');
-
-    const comment = window.prompt(`Digite uma observação/comentário para esta ação (${action === 'APPROVE' ? 'Aprovar' : 'Reprovar'}):`);
-    if (comment === null) return; // cancel
-
-    // Obter email do executor
-    let userEmail = 'Aprovador';
-    try {
-      const meRes = await fetch('/auth/me', { headers: { 'Authorization': `Bearer ${token}` } });
-      if (meRes.ok) {
-        const me = await meRes.json();
-        userEmail = me.email;
-      }
-    } catch (err) {
-      console.error(err);
-    }
-
-    try {
-      const res = await fetch(`/financial/approve/${selectedPayable.id}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-          'x-user-email': userEmail
-        },
-        body: JSON.stringify({
-          type: 'PAGAR',
-          action,
-          comments: comment
-        })
-      });
-
-      if (res.ok) {
-        toast.success(action === 'APPROVE' ? 'Despesa aprovada!' : 'Despesa reprovada.');
-        setIsDetailOpen(false);
-        fetchPayables();
-      } else {
-        toast.error('Falha no fluxo de aprovação.');
-      }
-    } catch (err) {
-      console.error(err);
-      toast.error('Erro de conexão ao processar aprovação.');
-    }
-  };
-
   // Status Badge Colors Helper
   const getStatusBadge = (statusStr: string) => {
     switch (statusStr) {
@@ -652,7 +610,7 @@ export function FinancialPayables() {
       />
 
       {/* Advanced Filters Panel */}
-      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
           <input 
@@ -675,6 +633,19 @@ export function FinancialPayables() {
           ))}
         </select>
 
+        <select
+          value={clientFilter}
+          onChange={(e) => { setClientFilter(e.target.value); setPage(1); }}
+          className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none w-full"
+          title="Despesas vinculadas a orçamentos do cliente"
+          aria-label="Filtrar por cliente"
+        >
+          <option value="">Todos os Clientes</option>
+          {[...clients].sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR')).map(c => (
+            <option key={c.id} value={c.id}>{c.nome}</option>
+          ))}
+        </select>
+
         <select 
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
@@ -682,9 +653,6 @@ export function FinancialPayables() {
         >
           <option value="">Todos os Status</option>
           <option value="PENDENTE">Pendente</option>
-          <option value="EM ANÁLISE">Em Análise</option>
-          <option value="APROVADA">Aprovada</option>
-          <option value="REPROVADA">Reprovada</option>
           <option value="PAGA">Paga</option>
           <option value="CANCELADA">Cancelada</option>
         </select>
@@ -803,7 +771,7 @@ export function FinancialPayables() {
                         <button 
                           onClick={() => handleViewDetails(p)}
                           className="p-1.5 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors shrink-0"
-                          title="Ver detalhes / Aprovar"
+                          title="Ver detalhes"
                         >
                           <Eye size={15} />
                         </button>
@@ -1108,9 +1076,10 @@ export function FinancialPayables() {
                     className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                   >
                     <option value="PENDENTE">Pendente</option>
-                    <option value="EM ANÁLISE">Em Análise</option>
-                    <option value="APROVADA">Aprovada</option>
-                    <option value="REPROVADA">Reprovada</option>
+                    {/* Aprovações foram retiradas: estes status só aparecem em lançamentos antigos */}
+                    {status === 'EM ANÁLISE' && <option value="EM ANÁLISE">Em Análise</option>}
+                    {status === 'APROVADA' && <option value="APROVADA">Aprovada</option>}
+                    {status === 'REPROVADA' && <option value="REPROVADA">Reprovada</option>}
                     <option value="PAGA">Paga (Liquidada)</option>
                     <option value="CANCELADA">Cancelada</option>
                   </select>
@@ -1306,16 +1275,6 @@ export function FinancialPayables() {
                       />
                       Despesa Recorrente?
                     </label>
-
-                    <label className="flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer">
-                      <input 
-                        type="checkbox" 
-                        checked={pagamentoAutomatico}
-                        onChange={(e) => setPagamentoAutomatico(e.target.checked)}
-                        className="rounded border-border text-primary focus:ring-primary"
-                      />
-                      Dar Baixa Automática ao Aprovar?
-                    </label>
                   </div>
 
                   {recorrente && (
@@ -1491,10 +1450,6 @@ export function FinancialPayables() {
                     <span className="font-bold text-emerald-500">{formatDate(selectedPayable.dataPagamento)}</span>
                   </div>
                 )}
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Baixa Automática ao Aprovar?</span>
-                  <span className="font-semibold text-foreground">{selectedPayable.pagamentoAutomatico ? 'Sim' : 'Não'}</span>
-                </div>
               </div>
 
               {/* Observações */}
@@ -1555,30 +1510,6 @@ export function FinancialPayables() {
                   <p className="text-xs text-muted-foreground italic">Nenhum anexo disponível para esta despesa.</p>
                 )}
               </div>
-
-              {/* Workflow de Aprovação */}
-              {selectedPayable.status === 'EM ANÁLISE' && (
-                <div className="p-4 bg-primary/10 border border-primary/20 rounded-xl space-y-3">
-                  <div>
-                    <h4 className="font-bold text-sm text-foreground">Workflow de Aprovação Financeira</h4>
-                    <p className="text-xs text-muted-foreground">Esta despesa requer aprovação ou reprovação oficial.</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button 
-                      onClick={() => handleApprovalWorkflow('APPROVE')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 text-white font-semibold text-xs rounded-lg hover:bg-emerald-600 transition-colors"
-                    >
-                      <Check size={14} /> Aprovar Lançamento
-                    </button>
-                    <button 
-                      onClick={() => handleApprovalWorkflow('REJECT')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500 text-white font-semibold text-xs rounded-lg hover:bg-red-600 transition-colors"
-                    >
-                      <X size={14} /> Reprovar
-                    </button>
-                  </div>
-                </div>
-              )}
 
               {/* Histórico da Sequência Recorrente */}
               {selectedPayable.recorrente && selectedPayable.parentRecurrenceId && (

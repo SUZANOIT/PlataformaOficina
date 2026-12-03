@@ -7,13 +7,14 @@ import { basePrisma } from '../lib/prisma';
 import { AuditLogger } from '../utils/audit.logger';
 import { QuoteHistoryHelper } from '../utils/quoteHistory.helper';
 import { buildApprovalReceivables, isPendingQuoteStatus, resolveQuoteStatus, PENDING_QUOTE_STATUSES } from '../utils/quoteReceivables.helper';
-import { buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/vehicleDetails.service';
+import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/vehicleDetails.service';
 import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_STATUS_TODAS, isCancelledStatus, isReceivedStatus, isServiceOrderStatus, itemCategories, partItemWhere, computeVehicleMonthlySpend, spendMonths, parseMonthRange, type SpendPeriod, type FinPeriod } from './portalGestor.financials';
 import { S3Service } from '../services/s3.service';
 import { summarizeBoleto } from './portalGestor.boletos';
-import { computeWarranty } from '../services/warranty.service';
+import { PARCELAMENTO_GARANTIA_SELECT, withWarranty } from '../services/warranty.service';
 import { VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, effectiveVehicleStatus, isVehicleInShop, isVehicleInactive, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory, vehicleStatusHistoryFromEvents } from '../services/vehicleStatus.service';
 import { onClienteDecidiuOrcamento } from '../manutencao/manutencao.service';
+import { ParcelamentoError, boletoUrlPortal, listParcelamentosPortal } from '../services/parcelamento.service';
 import {
   clientHistoryWhere, findScopedQuote, findScopedVehicle, getClientVehicleIds, getPortalScope,
   handlePortalError, onlyDigits, PortalScope, quoteWhere, vehicleWhere,
@@ -65,7 +66,7 @@ function portalVehicleStatusFields(q: { veiculo?: { status: string | null; statu
 const quoteSectionInclude = {
   items: true,
   financialReceivables: { include: { attachments: true } },
-  linkedReceivables: { include: { receivable: { include: { attachments: true } } } },
+  linkedReceivables: { include: { receivable: { include: VEHICLE_RECEIVABLE_INCLUDE } } },
   oficina: { select: { id: true, nome: true } },
   // Status do Veículo: o do cadastro do veículo
   veiculo: QUOTE_VEHICLE_STATUS_SELECT,
@@ -485,10 +486,10 @@ export const PortalGestorController = {
 
       const quotes = await basePrisma.quote.findMany({
         where: quoteWhere(scope, vehicleIds, extra),
-        select: { ...quoteListSelect, items: { select: { descricao: true, tipo: true } } },
+        select: { ...quoteListSelect, items: { select: { descricao: true, tipo: true } }, parcelamentos: PARCELAMENTO_GARANTIA_SELECT },
         orderBy: { createdAt: 'desc' },
       });
-      return res.json(quotes.map(q => ({ ...portalVehicleStatus(q), aguardandoAprovacao: isPendingQuoteStatus(q.status), garantiaInfo: computeWarranty(q) })));
+      return res.json(quotes.map(q => { const w = withWarranty(q); return { ...portalVehicleStatus(w), aguardandoAprovacao: isPendingQuoteStatus(q.status), garantiaInfo: w.garantiaInfo }; }));
     } catch (error) {
       return handlePortalError(res, error, 'listQuotes');
     }
@@ -506,10 +507,11 @@ export const PortalGestorController = {
         // Somente os registros feitos pelo próprio cliente (filtro no banco)
         history: { where: clientHistoryWhere(scope), orderBy: { createdAt: 'desc' }, select: { id: true, action: true, description: true, details: true, userName: true, createdAt: true } },
         veiculo: QUOTE_VEHICLE_STATUS_SELECT,
+        parcelamentos: PARCELAMENTO_GARANTIA_SELECT,
       });
       if (!quote) return res.status(404).json({ error: 'Orçamento não encontrado' });
 
-      const { client, company, history, mecanicoId, isCloned, clonedFromId, plataformaGestaoId, ...comStatus } = quote as any;
+      const { client, company, history, mecanicoId, parcelamentos, isCloned, clonedFromId, plataformaGestaoId, ...comStatus } = quote as any;
       const rest = portalVehicleStatus(comStatus);
       const { companyId, ...clientData } = client || {};
       // OS antiga sem marca/modelo gravados: completa pelo cadastro do veículo da própria empresa
@@ -528,7 +530,7 @@ export const PortalGestorController = {
         history,
         aguardandoAprovacao: isPendingQuoteStatus(quote.status),
         // Mesmo cálculo do sistema da oficina (services/warranty.service.ts)
-        garantiaInfo: computeWarranty(quote),
+        garantiaInfo: withWarranty(quote).garantiaInfo,
         // Movimentações do Status do Veículo (data e status; sem o nome do usuário da oficina):
         // com veículo, as do cadastro do veículo (oficina, orçamentos e portal); sem, as do orçamento
         statusVeiculoHistorico: quote.veiculoId
@@ -712,6 +714,7 @@ export const PortalGestorController = {
           ...quoteListSelect,
           plataformaGestao: { select: { nomeFantasia: true, razaoSocial: true } },
           items: { select: { tipo: true } },
+          parcelamentos: PARCELAMENTO_GARANTIA_SELECT,
         },
         orderBy: [{ updatedAt: 'desc' }, { numeroOrcamento: 'desc' }],
         skip: (page - 1) * pageSize,
@@ -720,12 +723,12 @@ export const PortalGestorController = {
 
       // "Última atualização" = data da última alteração (sem expor logs internos da oficina)
       return res.json({
-        items: quotes.map(({ items, plataformaGestao, ...rest }) => ({
+        items: quotes.map(({ items, plataformaGestao, parcelamentos, ...rest }) => ({
           ...portalVehicleStatus(rest),
           plataforma: plataformaGestao ? (plataformaGestao.nomeFantasia || plataformaGestao.razaoSocial) : null,
           servicos: itemCategories(items),
           aguardandoAprovacao: isPendingQuoteStatus(rest.status),
-          garantiaInfo: computeWarranty(rest),
+          garantiaInfo: withWarranty({ ...rest, parcelamentos }).garantiaInfo,
         })),
         total,
         // Soma do valor de todas as OS do filtro (todas as páginas)
@@ -825,6 +828,30 @@ export const PortalGestorController = {
       });
     } catch (error) {
       return handlePortalError(res, error, 'listBoletos');
+    }
+  },
+
+  // ---------------- Parcelamentos (somente leitura) ----------------
+  /** Parcelamentos do próprio cliente (oficina + cliente do escopo), com orçamentos e parcelas. */
+  async listParcelamentos(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      return res.json(await listParcelamentosPortal(scope));
+    } catch (error) {
+      return handlePortalError(res, error, 'listParcelamentos');
+    }
+  },
+
+  /** Boleto de uma parcela: só de parcelamento do próprio cliente (404 fora do escopo). */
+  async downloadParcelamentoBoleto(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const r = await boletoUrlPortal(scope, String(req.params.id), String(req.params.parcelaId));
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_DOWNLOAD', `Download do boleto de pagamento ${r.anexoId}`, 'SUCCESS');
+      return res.json({ url: r.url, nome: r.nome });
+    } catch (error: any) {
+      if (error instanceof ParcelamentoError) return res.status(error.status).json({ error: error.status === 404 ? 'Boleto não encontrado' : error.message, code: error.code });
+      return handlePortalError(res, error, 'downloadParcelamentoBoleto');
     }
   },
 

@@ -27,6 +27,7 @@ export function QuickVehicleModal({
     anoFabricacao: String(anoAtual),
     anoModelo: String(anoAtual),
     frota: '',
+    prefixo: '',
     chassi: '',
     kmAtual: '',
   });
@@ -41,8 +42,8 @@ export function QuickVehicleModal({
     setError('');
     const anoFabricacao = Number(form.anoFabricacao);
     const anoModelo = Number(form.anoModelo);
-    if (!form.placa.trim() || !form.marca.trim() || !form.modelo.trim()) {
-      setError('Informe placa, marca e modelo.');
+    if (!form.placa.trim() || !form.prefixo.trim() || !form.marca.trim() || !form.modelo.trim()) {
+      setError('Informe placa, prefixo, marca e modelo.');
       return;
     }
     if (!Number.isInteger(anoFabricacao) || !Number.isInteger(anoModelo) || anoFabricacao < 1950 || anoModelo < 1950 || anoFabricacao > anoAtual + 1 || anoModelo > anoAtual + 2) {
@@ -58,6 +59,7 @@ export function QuickVehicleModal({
         modelo: form.modelo.trim(),
         anoFabricacao,
         anoModelo,
+        prefixo: form.prefixo.trim(),
         frota: form.frota.trim() || null,
         chassi: form.chassi.trim() || null,
         vin: form.chassi.trim() || null,
@@ -93,6 +95,10 @@ export function QuickVehicleModal({
           <div className="space-y-1.5">
             <label htmlFor="qv-placa" className={label}>Placa *</label>
             <input id="qv-placa" value={form.placa} onChange={set('placa')} maxLength={8} placeholder="ABC1D23" className={input} autoFocus />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="qv-prefixo" className={label}>Prefixo *</label>
+            <input id="qv-prefixo" value={form.prefixo} onChange={set('prefixo')} placeholder="Ex: PFX-102" className={input} />
           </div>
           <div className="space-y-1.5">
             <label htmlFor="qv-frota" className={label}>Nº da frota</label>

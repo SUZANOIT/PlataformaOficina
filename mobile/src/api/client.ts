@@ -1,4 +1,4 @@
-import type { ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ModeloChecklist, Motorista, TipoChecklist, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
+import type { AbastecimentoResposta, CombustivelOpcao, EnvioAbastecimento, EnvioArquivo, ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ManutencaoVeiculo, ModeloChecklist, Motorista, TipoChecklist, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
 import { sessaoDeTokens, type TokenStore } from '../auth/tokenStore';
 
 /** Erro padronizado da API (status 0 = sem conexão / tempo esgotado). */
@@ -13,6 +13,12 @@ export class ApiError extends Error {
 }
 
 /** Códigos em que a sessão acabou de vez: o app volta para o login. */
+/**
+ * Formato do checklist que este app entende. 2 = tipos de resposta do checklist do cliente
+ * (Sim/Não, Conforme, Bom/Regular/Ruim, numérico, texto) e itens opcionais.
+ */
+export const FORMATO_CHECKLIST = 2;
+
 const FIM_DE_SESSAO = new Set([
   'TOKEN_REVOKED', 'REFRESH_INVALID', 'INVALID_TOKEN', 'NO_SESSION',
   'APP_ACCESS_BLOCKED', 'APP_ACCESS_MISSING', 'DRIVER_INACTIVE', 'CLIENT_BLOCKED', 'ADMIN_REVOKED',
@@ -44,17 +50,20 @@ export class ApiClient {
   // ------------------------------------------------------------ transporte
   private async http<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs ?? 20_000);
+    const multipart = typeof FormData !== 'undefined' && body instanceof FormData;
+    // Fotos em rede móvel fraca precisam de mais tempo
+    const timer = setTimeout(() => controller.abort(), multipart ? 120_000 : this.opts.timeoutMs ?? 20_000);
     let resp: Response;
     try {
       resp = await this.fetchImpl(`${this.opts.baseUrl}${path}`, {
         method,
         headers: {
           Accept: 'application/json',
-          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          // FormData (envio de foto): o fetch define o Content-Type multipart com o boundary
+          ...(body !== undefined && !multipart ? { 'Content-Type': 'application/json' } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body === undefined ? undefined : multipart ? (body as FormData) : JSON.stringify(body),
         signal: controller.signal,
       });
     } catch {
@@ -178,12 +187,12 @@ export class ApiClient {
 
   // ------------------------------------------------------------ checklist
   modeloChecklist(tipo: TipoChecklist = 'PRE_VIAGEM') {
-    return this.autenticado<ModeloChecklist>('GET', `/app-motorista/checklist/modelo?tipo=${tipo}`);
+    return this.autenticado<ModeloChecklist>('GET', `/app-motorista/checklist/modelo?tipo=${tipo}&formato=${FORMATO_CHECKLIST}`);
   }
 
   /** Envia a inspeção finalizada. É idempotente pelo id: reenviar devolve o mesmo resultado. */
   enviarInspecao(inspecao: EnvioInspecao) {
-    return this.autenticado<InspecaoDetalhe>('POST', '/app-motorista/inspecoes', inspecao);
+    return this.autenticado<InspecaoDetalhe>('POST', `/app-motorista/inspecoes?formato=${FORMATO_CHECKLIST}`, inspecao);
   }
 
   inspecoes(vehicleId?: string) {
@@ -193,6 +202,36 @@ export class ApiClient {
 
   inspecao(id: string) {
     return this.autenticado<InspecaoDetalhe>('GET', `/app-motorista/inspecoes/${encodeURIComponent(id)}`);
+  }
+
+  // ------------------------------------------------------------ gestão de veículos
+  /** Registra o abastecimento. Idempotente pelo id: reenviar devolve o mesmo registro. */
+  enviarAbastecimento(a: EnvioAbastecimento) {
+    return this.autenticado<AbastecimentoResposta>('POST', '/app-motorista/abastecimentos', a);
+  }
+
+  /** Combustíveis ativos (a lista é mantida no servidor). */
+  combustiveis() {
+    return this.autenticado<{ combustiveis: CombustivelOpcao[] }>('GET', '/app-motorista/combustiveis');
+  }
+
+  abastecimentos(vehicleId?: string) {
+    const q = vehicleId ? `?vehicleId=${encodeURIComponent(vehicleId)}` : '';
+    return this.autenticado<{ abastecimentos: AbastecimentoResposta[] }>('GET', `/app-motorista/abastecimentos${q}`);
+  }
+
+  /** Envia uma foto/comprovante do registro (multipart). Idempotente pelo id do arquivo. */
+  enviarArquivo(a: EnvioArquivo) {
+    const form = new FormData();
+    form.append('registroTipo', a.registroTipo);
+    form.append('registroId', a.registroId);
+    form.append('tipo', a.tipo);
+    if (a.itemId) form.append('itemId', a.itemId);
+    if (a.capturadoEm) form.append('capturadoEm', a.capturadoEm);
+    const ext = a.mimeType === 'application/pdf' ? 'pdf' : a.mimeType === 'image/png' ? 'png' : 'jpg';
+    // Arquivo local do React Native: { uri, name, type }
+    form.append('arquivo', { uri: a.uri, name: `${a.id}.${ext}`, type: a.mimeType } as unknown as Blob);
+    return this.autenticado<{ id: string; duplicado: boolean }>('PUT', `/app-motorista/arquivos/${encodeURIComponent(a.id)}`, form);
   }
 
   // ------------------------------------------------------------ administrador da oficina
@@ -208,5 +247,10 @@ export class ApiClient {
 
   veiculo(id: string) {
     return this.autenticado<Veiculo>('GET', `/app-motorista/veiculos/${encodeURIComponent(id)}`);
+  }
+
+  /** Status do caminhão e OS na oficina (os mesmos dados que o gestor vê no portal). */
+  manutencao(vehicleId: string) {
+    return this.autenticado<ManutencaoVeiculo>('GET', `/app-motorista/veiculos/${encodeURIComponent(vehicleId)}/manutencao`);
   }
 }

@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { SelecaoProvider } from '../selecao/SelecaoProvider';
+import { FilaProvider } from '../sync/FilaProvider';
 import { Carregando } from '../ui/componentes';
 import { cores } from '../ui/theme';
 
@@ -46,7 +47,9 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <AuthProvider>
         <SelecaoProvider>
-          <Navegacao />
+          <FilaProvider>
+            <Navegacao />
+          </FilaProvider>
         </SelecaoProvider>
       </AuthProvider>
     </SafeAreaProvider>

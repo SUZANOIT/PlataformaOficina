@@ -54,12 +54,12 @@ model User {
   portalNotificacoesCri PortalNotificacao[]  @relation("NotificacoesCriadas")
   portalAuditorias      PortalAuditoria[]
 
-  solicitacoesCriadas  SolicitacaoOrcamento[] @relation("SolicitacaoSolicitante")
+  solicitacoesCriadas SolicitacaoOrcamento[] @relation("SolicitacaoSolicitante")
 
   // App Motorista: administrador da oficina entra pelo CPF e vê as frotas dos clientes
-  appAdminCredencial AppAdminCredential?
-  appAdminSessoes    AppAdminSession[]
-  ordensServicoGeradas OrdemServico[]         @relation("OrdemServicoGeradaPor")
+  appAdminCredencial   AppAdminCredential?
+  appAdminSessoes      AppAdminSession[]
+  ordensServicoGeradas OrdemServico[]      @relation("OrdemServicoGeradaPor")
 
   @@index([email])
   @@index([companyId])
@@ -110,6 +110,7 @@ model Company {
   quotes               Quote[]
   financialPayables    FinancialPayable[]
   financialReceivables FinancialReceivable[]
+  parcelamentos        Parcelamento[]
   plataformasGestao    PlataformaGestao[]
   financialCategories  FinancialCategory[]
   fiscalDocuments      FiscalDocument[]
@@ -128,10 +129,12 @@ model Company {
   quoteHistories              QuoteHistory[]
   plataformaContratoHistories PlataformaContratoHistory[]
 
-  fleetDrivers       FleetDriver[]
-  checklistModelos   ChecklistModelo[]
-  inspecoes          Inspecao[]
-  ocorrencias        Ocorrencia[]
+  fleetDrivers          FleetDriver[]
+  checklistModelos      ChecklistModelo[]
+  inspecoes             Inspecao[]
+  ocorrencias           Ocorrencia[]
+  abastecimentos        Abastecimento[]
+  gestaoArquivos        GestaoVeiculoArquivo[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -174,24 +177,28 @@ model Client {
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
 
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  quotes          Quote[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  quotes               Quote[]
   // Plataformas de gestão que têm este cliente como cliente vinculado
-  plataformasGestao PlataformaGestao[] @relation("PlataformaCliente")
-  towingQuotes    TowingQuote[]
-  guiaTransportes GuiaTransporte[]
+  plataformasGestao    PlataformaGestao[] @relation("PlataformaCliente")
+  towingQuotes         TowingQuote[]
+  guiaTransportes      GuiaTransporte[]
   // Pasta do cliente no armazenamento (ex.: clientes/12345678000195-transportes-x-1a2b3c4d/)
   pastaStorage         String?
   pastaStorageCriadaEm DateTime?
 
-  portalUsers     User[]           @relation("ClientPortalUsers")
-  fleetDrivers    FleetDriver[]
-  appAdminSessoes AppAdminSession[]
-  inspecoes       Inspecao[]
-  ocorrencias     Ocorrencia[]
+  portalUsers           User[]                 @relation("ClientPortalUsers")
+  fleetDrivers          FleetDriver[]
+  appAdminSessoes       AppAdminSession[]
+  inspecoes             Inspecao[]
+  ocorrencias           Ocorrencia[]
+  abastecimentos        Abastecimento[]
+  checklistModelos      ChecklistModelo[]
+  gestaoArquivos        GestaoVeiculoArquivo[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
+  parcelamentos         Parcelamento[]
 
   @@index([email])
   @@index([cnpj])
@@ -243,7 +250,7 @@ model Quote {
 
   // LEGADO (sem uso): o Status do Veículo fica só no cadastro do veículo (Vehicle.status).
   // Estas colunas guardavam uma cópia por orçamento; não são mais lidas nem gravadas pelo sistema
-  // e ficam só para conferência/rollback até a remoção (migração 20261211120000_vehicle_status_unico).
+  // e ficam só para conferência/rollback até a remoção (migração 20261216120000_vehicle_status_unico).
   // As alterações feitas pelo orçamento seguem no QuoteHistory (ação STATUS_VEICULO_ALTERADO).
   statusVeiculo              String?   @db.VarChar(30)
   statusVeiculoAtualizadoEm  DateTime?
@@ -253,6 +260,7 @@ model Quote {
   financialReceivables FinancialReceivable[]
   linkedPayables       PayableQuoteLink[]
   linkedReceivables    ReceivableQuoteLink[]
+  parcelamentos        ParcelamentoOrcamento[]
 
   plataformaGestaoId String?
   plataformaGestao   PlataformaGestao? @relation(fields: [plataformaGestaoId], references: [id], onDelete: SetNull)
@@ -309,27 +317,27 @@ model QuoteHistory {
 }
 
 model AnexoNF {
-  id            String   @id @default(uuid())
-  quoteId       String   @map("ordem_servico_id")
-  quote         Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
-  tipo          String // NF_PDF, NF_XML, COMPROVANTE_CIELO
-  nomeOriginal  String   @map("nome_original")
-  arquivo       String // Caminho/Key no bucket (ex: nf/2026/07/OS-1542/UUID-nota_fiscal.pdf)
-  bucket        String
-  contentType   String   @map("content_type")
-  tamanho       Int
-  valor         Float?
-  comentario    String?  @db.Text
+  id              String                @id @default(uuid())
+  quoteId         String                @map("ordem_servico_id")
+  quote           Quote                 @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  tipo            String // NF_PDF, NF_XML, COMPROVANTE_CIELO
+  nomeOriginal    String                @map("nome_original")
+  arquivo         String // Caminho/Key no bucket (ex: nf/2026/07/OS-1542/UUID-nota_fiscal.pdf)
+  bucket          String
+  contentType     String                @map("content_type")
+  tamanho         Int
+  valor           Float?
+  comentario      String?               @db.Text
   // Boleto: data de vencimento e conta a receber lançada junto com o anexo
-  vencimento    DateTime?
-  receivableId  String?              @map("receivable_id")
-  receivable    FinancialReceivable? @relation("BoletoReceivable", fields: [receivableId], references: [id], onDelete: SetNull)
+  vencimento      DateTime?
+  receivableId    String?               @map("receivable_id")
+  receivable      FinancialReceivable?  @relation("BoletoReceivable", fields: [receivableId], references: [id], onDelete: SetNull)
   // Parcelas em Contas a Receber geradas a partir deste boleto
   parcelasReceber FinancialReceivable[] @relation("BoletoParcelas")
-  etag          String?
-  usuarioUpload String   @map("usuario_upload")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  etag            String?
+  usuarioUpload   String                @map("usuario_upload")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
 
   @@index([quoteId])
   @@index([receivableId])
@@ -350,9 +358,9 @@ model QuoteItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  codigoPeca String? @map("codigo_peca") @db.VarChar(100)
-  tipoPeca   String? @map("tipo_peca") @db.VarChar(30)
-  valorCompraFornecedor Float? @map("valor_compra_fornecedor")
+  codigoPeca            String? @map("codigo_peca") @db.VarChar(100)
+  tipoPeca              String? @map("tipo_peca") @db.VarChar(30)
+  valorCompraFornecedor Float?  @map("valor_compra_fornecedor")
 
   @@index([quoteId])
 }
@@ -440,10 +448,12 @@ model FinancialReceivable {
 
   numeroEmpenho String?
 
-  attachments  FinancialAttachment[]
-  audits       FinancialAudit[]
-  linkedQuotes ReceivableQuoteLink[]
-  anexosBoleto AnexoNF[] @relation("BoletoReceivable")
+  attachments         FinancialAttachment[]
+  audits              FinancialAudit[]
+  linkedQuotes        ReceivableQuoteLink[]
+  anexosBoleto        AnexoNF[]             @relation("BoletoReceivable")
+  // Parcela de um Parcelamento Financeiro (origem_tipo = 'PARCELAMENTO')
+  parcelamentoParcela ParcelamentoParcela?
 
   // Parcela gerada ao anexar um boleto na OS (anexos_nf)
   boletoAnexoId String?
@@ -539,36 +549,38 @@ model Vehicle {
   subfrota String?
   prefixo  String?
 
-  marca         String
-  modelo        String
-  versao        String?
-  anoFabricacao Int
-  anoModelo     Int
-  cor           String?
-  combustivel   String?
-  tipoVeiculo   String?
-  kmAtual       Int     @default(0)
+  marca               String
+  modelo              String
+  versao              String?
+  anoFabricacao       Int
+  anoModelo           Int
+  cor                 String?
+  combustivel         String?
+  tipoVeiculo         String?
+  kmAtual             Int       @default(0)
   // Status do Veículo — status OFICIAL e único do veículo, usado por Gestão de Frota, Portal do Cliente,
   // orçamentos/OS e App Motorista (checklist). Disponível, Em Uso, Reservado, Em Manutenção, Aguardando
   // Peça, Em Diagnóstico, Indisponível, Baixado. Só é gravado por applyVehicleStatus
   // (services/vehicleStatus.service.ts), que registra cada alteração em VehicleEvent (ALTERACAO).
-  status        String  @default("Disponível")
+  status              String    @default("Disponível")
   // Quando e por quem o status foi alterado por último (orçamento, Frota ou Portal do Cliente)
   statusAtualizadoEm  DateTime?
   statusAtualizadoPor String?   @db.VarChar(255)
-  observacoes   String?
+  observacoes         String?
 
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
 
-  trocasOleoMotor  TrocaOleoMotor[]
-  trocasOleoCambio TrocaOleoCambio[]
-  events           VehicleEvent[]
-  quotes           Quote[]
-  fleetDrivers     FleetDriver[]
-  motoristasVinculados FleetDriverVehicle[]
-  inspecoes            Inspecao[]
-  ocorrencias          Ocorrencia[]
+  trocasOleoMotor       TrocaOleoMotor[]
+  trocasOleoCambio      TrocaOleoCambio[]
+  events                VehicleEvent[]
+  quotes                Quote[]
+  fleetDrivers          FleetDriver[]
+  motoristasVinculados  FleetDriverVehicle[]
+  inspecoes             Inspecao[]
+  ocorrencias           Ocorrencia[]
+  abastecimentos        Abastecimento[]
+  gestaoArquivos        GestaoVeiculoArquivo[]
   solicitacoesOrcamento SolicitacaoOrcamento[]
   ordensServico         OrdemServico[]
 
@@ -680,33 +692,51 @@ model VehicleEvent {
   oficinaId String?
   createdAt DateTime @default(now())
 
+  // Evento gerado por um abastecimento do App Motorista (sem valor: não entra nos custos)
+  abastecimentoId String?        @unique @map("abastecimento_id")
+  abastecimento   Abastecimento? @relation(fields: [abastecimentoId], references: [id], onDelete: Cascade)
+
   @@index([veiculoId])
+}
+
+/// Combustíveis do abastecimento. A lista é mantida no banco (nome, ordem, ativo);
+/// a família agrupa combustíveis equivalentes no cálculo de consumo (Diesel S10 e S500 = DIESEL).
+model Combustivel {
+  codigo         String          @id
+  nome           String
+  familia        String
+  ordem          Int             @default(0)
+  ativo          Boolean         @default(true)
+  createdAt      DateTime        @default(now()) @map("created_at")
+  abastecimentos Abastecimento[]
+
+  @@map("combustiveis")
 }
 
 // Motoristas da frota do cliente PJ (Portal do Gestor de Frota)
 model FleetDriver {
-  id          String    @id @default(uuid())
-  companyId   String
-  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId    String
-  client      Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  vehicleId   String?
-  vehicle     Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
-  nome        String
-  cpf         String
-  cnh         String?
+  id           String    @id @default(uuid())
+  companyId    String
+  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId    String?
+  vehicle      Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  nome         String
+  cpf          String
+  cnh          String?
   categoriaCnh String?
-  validadeCnh DateTime?
-  telefone    String?
-  email       String?
-  status      String    @default("ATIVO") // ATIVO, INATIVO
-  observacoes String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  validadeCnh  DateTime?
+  telefone     String?
+  email        String?
+  status       String    @default("ATIVO") // ATIVO, INATIVO
+  observacoes  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   // App Motorista (acesso por CPF)
-  credencial  FleetDriverCredential?
-  sessoes     FleetDriverSession[]
+  credencial         FleetDriverCredential?
+  sessoes            FleetDriverSession[]
   // Caminhões autorizados (N:N). O campo vehicleId acima é legado: guarda o
   // primeiro vínculo para as telas antigas e não deve ser usado em código novo.
   veiculosVinculados FleetDriverVehicle[]
@@ -2420,84 +2450,145 @@ model AppAdminSession {
 // App Motorista — Checklist (Fase 5)
 // ---------------------------------------------------------------------------
 
-// Modelo de checklist da oficina. A gravidade e o "impeditivo" de cada item são
-// definidos pelo administrador; o motorista só responde OK / NÃO OK / N/A.
+// Modelo de checklist. Da oficina (escopo OFICINA, um por tipo: PRE_VIAGEM e RETORNO)
+// ou de um cliente (escopo = clientId, tipo CLIENTE: um só modelo, e cada item diz se
+// vale no check-in, no check-out ou nos dois). O cliente que não personalizou usa o da oficina.
 model ChecklistModelo {
-  id          String                @id @default(uuid())
-  companyId   String                @map("empresa_id")
-  company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  tipo        String // PRE_VIAGEM, RETORNO
+  id            String                  @id @default(uuid())
+  companyId     String                  @map("empresa_id")
+  company       Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId      String?                 @map("cliente_id")
+  client        Client?                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  // 'OFICINA' ou o próprio clientId (mantém a chave única sem valores nulos)
+  escopo        String                  @default("OFICINA")
+  tipo          String // PRE_VIAGEM, RETORNO (oficina) · CLIENTE
   // Incrementada a cada alteração; a inspeção guarda a versão usada
-  versao      Int                   @default(1)
-  atualizadoPor String?             @map("atualizado_por")
-  createdAt   DateTime              @default(now()) @map("created_at")
-  updatedAt   DateTime              @updatedAt @map("updated_at")
-  itens       ChecklistModeloItem[]
+  versao        Int                     @default(1)
+  atualizadoPor String?                 @map("atualizado_por")
+  createdAt     DateTime                @default(now()) @map("created_at")
+  updatedAt     DateTime                @updatedAt @map("updated_at")
+  itens         ChecklistModeloItem[]
+  categorias    ChecklistCategoria[]
+  versoes       ChecklistModeloVersao[]
 
-  @@unique([companyId, tipo])
+  @@unique([companyId, escopo, tipo])
+  @@index([clientId])
   @@map("checklist_modelos")
 }
 
-model ChecklistModeloItem {
-  id              String          @id @default(uuid())
-  modeloId        String          @map("modelo_id")
-  modelo          ChecklistModelo @relation(fields: [modeloId], references: [id], onDelete: Cascade)
-  categoria       String // A..F
-  ordem           Int             @default(0)
-  descricao       String
-  gravidade       String // CRITICA, ALTA, MEDIA, BAIXA
-  // NÃO OK em item impeditivo reprova a inspeção e bloqueia o caminhão
-  impeditivo      Boolean         @default(false)
-  fotoObrigatoria Boolean         @default(true) @map("foto_obrigatoria")
-  // Permite "Não se aplica" (ex.: extintor quando exigido, tacógrafo quando aplicável)
-  permiteNa       Boolean         @default(false) @map("permite_na")
-  // Itens removidos ficam inativos (as inspeções guardam uma cópia do item)
-  ativo           Boolean         @default(true)
+// Categoria do checklist do cliente. Excluída = excluidoEm preenchido (nunca apagada).
+model ChecklistCategoria {
+  id         String                @id @default(uuid())
+  modeloId   String                @map("modelo_id")
+  modelo     ChecklistModelo       @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  nome       String
+  descricao  String?
+  ordem      Int                   @default(0)
+  ativo      Boolean               @default(true)
+  excluidoEm DateTime?             @map("excluido_em")
+  createdAt  DateTime              @default(now()) @map("created_at")
+  updatedAt  DateTime              @updatedAt @map("updated_at")
+  itens      ChecklistModeloItem[]
 
   @@index([modeloId])
+  @@map("checklist_categorias")
+}
+
+// Cópia completa de cada versão do modelo (categorias + itens). A inspeção guarda
+// modeloId + modeloVersao, que apontam para uma destas cópias.
+model ChecklistModeloVersao {
+  id        String          @id @default(uuid())
+  modeloId  String          @map("modelo_id")
+  modelo    ChecklistModelo @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  versao    Int
+  conteudo  Json
+  criadoPor String?         @map("criado_por")
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  @@unique([modeloId, versao])
+  @@map("checklist_modelo_versoes")
+}
+
+model ChecklistModeloItem {
+  id                String              @id @default(uuid())
+  modeloId          String              @map("modelo_id")
+  modelo            ChecklistModelo     @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  // Oficina: código A..F. Cliente: id da categoria (igual a categoriaId)
+  categoria         String
+  categoriaId       String?             @map("categoria_id")
+  categoriaRef      ChecklistCategoria? @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+  ordem             Int                 @default(0)
+  // Nome do item (pergunta) e texto de ajuda opcional
+  descricao         String
+  detalhe           String?
+  // OK_NAO_OK (oficina), SIM_NAO, CONFORME, BOM_REGULAR_RUIM, NUMERICO, TEXTO
+  tipoResposta      String              @default("OK_NAO_OK") @map("tipo_resposta")
+  obrigatorio       Boolean             @default(true)
+  permiteObservacao Boolean             @default(true) @map("permite_observacao")
+  permiteFoto       Boolean             @default(true) @map("permite_foto")
+  // CHECKIN (pré-viagem), CHECKOUT (retorno) ou AMBOS. Só usado no modelo do cliente.
+  aplicacao         String              @default("AMBOS")
+  gravidade         String // CRITICA, ALTA, MEDIA, BAIXA
+  // NÃO OK em item impeditivo reprova a inspeção e bloqueia o caminhão
+  impeditivo        Boolean             @default(false)
+  fotoObrigatoria   Boolean             @default(true) @map("foto_obrigatoria")
+  // Permite "Não se aplica" (ex.: extintor quando exigido, tacógrafo quando aplicável)
+  permiteNa         Boolean             @default(false) @map("permite_na")
+  // Itens removidos ficam inativos (as inspeções guardam uma cópia do item)
+  ativo             Boolean             @default(true)
+  // Exclusão lógica (o item some da configuração; o histórico continua)
+  excluidoEm        DateTime?           @map("excluido_em")
+
+  @@index([modeloId])
+  @@index([categoriaId])
   @@map("checklist_modelo_itens")
 }
 
 // Inspeção enviada pelo app. Finalizada = imutável.
 model Inspecao {
-  id               String             @id // UUID gerado no aparelho (idempotência)
-  companyId        String             @map("empresa_id")
-  company          Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId         String             @map("cliente_id")
-  client           Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  vehicleId        String             @map("vehicle_id")
-  vehicle          Vehicle            @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  id                String                 @id // UUID gerado no aparelho (idempotência)
+  companyId         String                 @map("empresa_id")
+  company           Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId          String                 @map("cliente_id")
+  client            Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId         String                 @map("vehicle_id")
+  vehicle           Vehicle                @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
   // Autor: motorista ou administrador da oficina
-  driverId         String?            @map("driver_id")
-  userId           String?            @map("usuario_id")
-  autorNome        String             @map("autor_nome")
-  autorCpf         String             @map("autor_cpf") // mascarado
-  tipo             String // PRE_VIAGEM, RETORNO
+  driverId          String?                @map("driver_id")
+  userId            String?                @map("usuario_id")
+  autorNome         String                 @map("autor_nome")
+  autorCpf          String                 @map("autor_cpf") // mascarado
+  tipo              String // PRE_VIAGEM, RETORNO
   // APROVADO, AGUARDANDO_AVALIACAO, REPROVADO, AGUARDANDO_MANUTENCAO
-  status           String
-  motivo           String?
-  modeloId         String             @map("modelo_id")
-  modeloVersao     Int                @map("modelo_versao")
-  km               Int
-  observacoes      String?            @db.Text
-  iniciadaEm       DateTime           @map("iniciada_em") // relógio do aparelho
-  finalizadaEm     DateTime           @map("finalizada_em") // relógio do aparelho
-  recebidaEm       DateTime           @default(now()) @map("recebida_em") // relógio do servidor
-  declaracaoAceita Boolean            @map("declaracao_aceita")
+  status            String
+  motivo            String?
+  modeloId          String                 @map("modelo_id")
+  modeloVersao      Int                    @map("modelo_versao")
+  km                Int
+  observacoes       String?                @db.Text
+  iniciadaEm        DateTime               @map("iniciada_em") // relógio do aparelho
+  finalizadaEm      DateTime               @map("finalizada_em") // relógio do aparelho
+  recebidaEm        DateTime               @default(now()) @map("recebida_em") // relógio do servidor
+  declaracaoAceita  Boolean                @map("declaracao_aceita")
   // SHA-256 do conteúdo da inspeção (confirmação eletrônica)
-  conteudoHash     String             @map("conteudo_hash")
-  dispositivo      String?
-  totalNaoOk       Int                @default(0) @map("total_nao_ok")
-  totalImpeditivos Int                @default(0) @map("total_impeditivos")
+  conteudoHash      String                 @map("conteudo_hash")
+  dispositivo       String?
+  totalNaoOk        Int                    @default(0) @map("total_nao_ok")
+  totalImpeditivos  Int                    @default(0) @map("total_impeditivos")
   // Checklist de retorno: inspeção de saída que ele encerra (uma volta por saída)
-  inspecaoSaidaId  String?            @unique @map("inspecao_saida_id")
-  inspecaoSaida    Inspecao?          @relation("SaidaRetorno", fields: [inspecaoSaidaId], references: [id], onDelete: SetNull)
-  retorno          Inspecao?          @relation("SaidaRetorno")
-  combustivel      String? // RESERVA, UM_QUARTO, METADE, TRES_QUARTOS, CHEIO
-  condicaoGeral    String?            @map("condicao_geral") // BOA, REGULAR, RUIM
-  totalNovasAvarias Int               @default(0) @map("total_novas_avarias")
-  respostas        InspecaoResposta[]
-  ocorrencias      Ocorrencia[]
+  inspecaoSaidaId   String?                @unique @map("inspecao_saida_id")
+  inspecaoSaida     Inspecao?              @relation("SaidaRetorno", fields: [inspecaoSaidaId], references: [id], onDelete: SetNull)
+  retorno           Inspecao?              @relation("SaidaRetorno")
+  combustivel       String? // RESERVA, UM_QUARTO, METADE, TRES_QUARTOS, CHEIO
+  condicaoGeral     String?                @map("condicao_geral") // BOA, REGULAR, RUIM
+  totalNovasAvarias Int                    @default(0) @map("total_novas_avarias")
+  // Localização do aparelho ao finalizar (opcional: só quando o motorista permite)
+  latitude          Float?
+  longitude         Float?
+  precisaoMetros    Float?                 @map("precisao_metros")
+  respostas         InspecaoResposta[]
+  ocorrencias       Ocorrencia[]
+  arquivos          GestaoVeiculoArquivo[]
 
   @@index([companyId])
   @@index([clientId])
@@ -2507,24 +2598,30 @@ model Inspecao {
 }
 
 model InspecaoResposta {
-  id          String      @id @default(uuid())
-  inspecaoId  String      @map("inspecao_id")
-  inspecao    Inspecao    @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
-  itemId      String      @map("item_id")
+  id             String      @id @default(uuid())
+  inspecaoId     String      @map("inspecao_id")
+  inspecao       Inspecao    @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  itemId         String      @map("item_id")
   // Cópia do item no momento da inspeção
-  categoria   String
-  ordem       Int         @default(0)
-  descricao   String
-  gravidade   String
-  impeditivo  Boolean
-  resposta    String // OK, NAO_OK, NA
-  observacao  String?     @db.Text
-  respondidoEm DateTime?  @map("respondido_em")
+  categoria      String
+  ordem          Int         @default(0)
+  descricao      String
+  gravidade      String
+  impeditivo     Boolean
+  categoriaNome  String?     @map("categoria_nome")
+  categoriaOrdem Int?        @map("categoria_ordem")
+  tipoResposta   String      @default("OK_NAO_OK") @map("tipo_resposta")
+  // Resultado: OK, NAO_OK (falha), NA. Nos tipos novos é calculado a partir do valor.
+  resposta       String
+  // Valor informado: SIM/NAO, CONFORME/NAO_CONFORME, BOM/REGULAR/RUIM, número ou texto
+  valor          String?
+  observacao     String?     @db.Text
+  respondidoEm   DateTime?   @map("respondido_em")
   // Retorno: NÃO OK em item que estava OK na saída (ou não foi avaliado nela)
-  novaAvaria  Boolean     @default(false) @map("nova_avaria")
+  novaAvaria     Boolean     @default(false) @map("nova_avaria")
   // Retorno: resposta do mesmo item na inspeção de saída
-  respostaSaida String?   @map("resposta_saida")
-  ocorrencia  Ocorrencia?
+  respostaSaida  String?     @map("resposta_saida")
+  ocorrencia     Ocorrencia?
 
   @@unique([inspecaoId, itemId])
   @@map("inspecao_respostas")
@@ -2532,31 +2629,245 @@ model InspecaoResposta {
 
 // Irregularidade (NÃO OK). Impeditiva aberta = caminhão bloqueado.
 model Ocorrencia {
-  id           String           @id @default(uuid())
-  companyId    String           @map("empresa_id")
-  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId     String           @map("cliente_id")
-  client       Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  vehicleId    String           @map("vehicle_id")
-  vehicle      Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
-  inspecaoId   String           @map("inspecao_id")
-  inspecao     Inspecao         @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
-  respostaId   String           @unique @map("resposta_id")
-  resposta     InspecaoResposta @relation(fields: [respostaId], references: [id], onDelete: Cascade)
-  categoria    String
-  item         String
-  observacao   String?          @db.Text
-  gravidade    String
-  impeditiva   Boolean
-  novaAvaria   Boolean          @default(false) @map("nova_avaria")
-  status       String           @default("ABERTA") // ABERTA, RESOLVIDA
-  resolucao    String?          @db.Text
-  resolvidaEm  DateTime?        @map("resolvida_em")
-  resolvidaPor String?          @map("resolvida_por")
-  createdAt    DateTime         @default(now()) @map("created_at")
+  id            String           @id @default(uuid())
+  companyId     String           @map("empresa_id")
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId      String           @map("cliente_id")
+  client        Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId     String           @map("vehicle_id")
+  vehicle       Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  inspecaoId    String           @map("inspecao_id")
+  inspecao      Inspecao         @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  respostaId    String           @unique @map("resposta_id")
+  resposta      InspecaoResposta @relation(fields: [respostaId], references: [id], onDelete: Cascade)
+  categoria     String
+  categoriaNome String?          @map("categoria_nome")
+  item          String
+  observacao    String?          @db.Text
+  gravidade     String
+  impeditiva    Boolean
+  novaAvaria    Boolean          @default(false) @map("nova_avaria")
+  status        String           @default("ABERTA") // ABERTA, RESOLVIDA
+  resolucao     String?          @db.Text
+  resolvidaEm   DateTime?        @map("resolvida_em")
+  resolvidaPor  String?          @map("resolvida_por")
+  createdAt     DateTime         @default(now()) @map("created_at")
 
   @@index([companyId])
   @@index([clientId])
   @@index([vehicleId, status])
   @@map("ocorrencias")
+}
+
+// ==========================================================================
+// Gestão de Veículos (Portal do Cliente): abastecimentos e arquivos (fotos do
+// checklist, comprovantes) enviados pelo App Motorista. Registros vindos do app
+// são imutáveis (trigger no banco) e o id é gerado no aparelho (idempotência).
+// ==========================================================================
+
+model Abastecimento {
+  id             String                 @id // UUID gerado no aparelho (chave de idempotência)
+  companyId      String                 @map("empresa_id")
+  company        Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId       String                 @map("cliente_id")
+  client         Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId      String                 @map("vehicle_id")
+  vehicle        Vehicle                @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  // Subfrota/contrato do veículo no momento do registro (cópia)
+  subfrota       String?
+  // Autor: motorista (CPF do login) ou administrador da oficina
+  driverId       String?                @map("driver_id")
+  userId         String?                @map("usuario_id")
+  autorNome      String                 @map("autor_nome")
+  autorCpf       String                 @map("autor_cpf") // mascarado
+  km             Int
+  combustivel    String // código em "combustiveis" (DIESEL_S10, DIESEL_S500, GASOLINA, ...)
+  combustivelRef Combustivel            @relation(fields: [combustivel], references: [codigo], onDelete: Restrict, onUpdate: Restrict)
+  // Tanque após o abastecimento: true = cheio, false = parcial, null = registro antigo (parcial)
+  tanqueCheio    Boolean?               @map("tanque_cheio")
+  // Data informada pelo motorista diferente do momento do registro (até 7 dias antes)
+  dataAjustada   Boolean                @default(false) @map("data_ajustada")
+  litros         Decimal                @db.Decimal(10, 3)
+  valorLitro     Decimal                @map("valor_litro") @db.Decimal(10, 3)
+  valorTotal     Decimal                @map("valor_total") @db.Decimal(12, 2)
+  postoNome      String?                @map("posto_nome")
+  postoCnpj      String?                @map("posto_cnpj") // só dígitos
+  observacoes    String?                @db.Text
+  latitude       Float?
+  longitude      Float?
+  precisaoMetros Float?                 @map("precisao_metros")
+  abastecidoEm   DateTime               @map("abastecido_em") // data e hora do abastecimento (aparelho)
+  criadoEm       DateTime               @map("criado_em") // registro criado no aparelho
+  recebidoEm     DateTime               @default(now()) @map("recebido_em") // sincronizado (servidor)
+  dispositivo    String?
+  conteudoHash   String                 @map("conteudo_hash")
+  arquivos       GestaoVeiculoArquivo[]
+  evento         VehicleEvent?
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([vehicleId, abastecidoEm])
+  @@index([vehicleId, combustivel])
+  @@index([driverId])
+  @@map("abastecimentos")
+}
+
+model GestaoVeiculoArquivo {
+  id              String         @id // UUID gerado no aparelho (chave de idempotência)
+  companyId       String         @map("empresa_id")
+  company         Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId        String         @map("cliente_id")
+  client          Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId       String         @map("vehicle_id")
+  vehicle         Vehicle        @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  driverId        String?        @map("driver_id")
+  userId          String?        @map("usuario_id")
+  // Exatamente um registro dono (checklist ou abastecimento)
+  inspecaoId      String?        @map("inspecao_id")
+  inspecao        Inspecao?      @relation(fields: [inspecaoId], references: [id], onDelete: Cascade)
+  abastecimentoId String?        @map("abastecimento_id")
+  abastecimento   Abastecimento? @relation(fields: [abastecimentoId], references: [id], onDelete: Cascade)
+  // FOTO_CHECKLIST (geral), FOTO_ITEM (item do checklist), COMPROVANTE (nota fiscal / cupom)
+  tipo            String
+  itemId          String?        @map("item_id")
+  bucket          String
+  storageKey      String         @map("storage_key")
+  contentType     String         @map("content_type")
+  tamanho         Int
+  sha256          String
+  capturadoEm     DateTime?      @map("capturado_em") // aparelho
+  recebidoEm      DateTime       @default(now()) @map("recebido_em") // servidor
+
+  @@index([clientId])
+  @@index([vehicleId, recebidoEm])
+  @@index([inspecaoId])
+  @@index([abastecimentoId])
+  @@map("gestao_veiculo_arquivos")
+}
+
+// ==========================================================================
+// Parcelamento Financeiro: junta orçamentos de um cliente e divide o total em
+// parcelas. Cada parcela é uma conta em Contas a Receber (origem_tipo
+// 'PARCELAMENTO'), vinculada aos orçamentos; a baixa é feita no financeiro.
+// Ver services/parcelamento.service.ts.
+// ==========================================================================
+model Parcelamento {
+  id                  String    @id @default(uuid())
+  // Código exibido: PARC-00001 (ver codigoParcelamento)
+  numero              Int       @unique @default(autoincrement())
+  companyId           String    @map("company_id")
+  company             Company   @relation(fields: [companyId], references: [id])
+  clientId            String    @map("client_id")
+  client              Client    @relation(fields: [clientId], references: [id])
+  // BOLETO, PIX, TRANSFERENCIA, OUTRO
+  modalidade          String    @db.VarChar(20)
+  modalidadeDescricao String?   @map("modalidade_descricao") @db.VarChar(120)
+  valorTotal          Float     @map("valor_total")
+  quantidadeParcelas  Int       @map("quantidade_parcelas")
+  dataPrimeiraParcela DateTime  @map("data_primeira_parcela")
+  observacoes         String?   @db.Text
+  // ATIVO, CONCLUIDO, CANCELADO
+  status              String    @default("ATIVO") @db.VarChar(20)
+  criadoPorId         String?   @map("criado_por_id")
+  criadoPorNome       String    @map("criado_por_nome") @db.VarChar(255)
+  concluidoEm         DateTime? @map("concluido_em")
+  canceladoEm         DateTime? @map("cancelado_em")
+  canceladoPorNome    String?   @map("cancelado_por_nome") @db.VarChar(255)
+  motivoCancelamento  String?   @map("motivo_cancelamento") @db.Text
+  // Chave enviada pela tela de confirmação: a mesma confirmação repetida devolve
+  // o parcelamento já gerado, sem lançar as parcelas de novo
+  chaveConfirmacao    String?   @unique @map("chave_confirmacao") @db.VarChar(64)
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  orcamentos ParcelamentoOrcamento[]
+  parcelas   ParcelamentoParcela[]
+  anexos     ParcelamentoAnexo[]
+  historico  ParcelamentoHistorico[]
+
+  @@index([companyId, status])
+  @@index([clientId])
+  @@index([createdAt])
+  @@map("parcelamentos")
+}
+
+model ParcelamentoOrcamento {
+  id             String       @id @default(uuid())
+  parcelamentoId String       @map("parcelamento_id")
+  parcelamento   Parcelamento @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
+  quoteId        String       @map("quote_id")
+  quote          Quote        @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  // Valor do orçamento no momento do parcelamento (o orçamento não é alterado)
+  valor          Float
+  // = quoteId enquanto o parcelamento está ativo/concluído; nulo depois do cancelamento.
+  // O índice único garante, no banco, um orçamento em no máximo um parcelamento ativo.
+  quoteAtivoId   String?      @unique @map("quote_ativo_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@unique([parcelamentoId, quoteId])
+  @@index([quoteId])
+  @@map("parcelamento_orcamentos")
+}
+
+model ParcelamentoParcela {
+  id             String               @id @default(uuid())
+  parcelamentoId String               @map("parcelamento_id")
+  parcelamento   Parcelamento         @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
+  numero         Int
+  valor          Float
+  vencimento     DateTime
+  // AGUARDANDO, PAGO, CANCELADO (Vencido é calculado: AGUARDANDO com vencimento passado)
+  status         String               @default("AGUARDANDO") @db.VarChar(20)
+  dataPagamento  DateTime?            @map("data_pagamento")
+  // Parte da parcela atribuída a cada orçamento: [{ quoteId, numeroOrcamento, valor }]
+  alocacao       Json                 @default("[]")
+  receivableId   String?              @unique @map("receivable_id")
+  receivable     FinancialReceivable? @relation(fields: [receivableId], references: [id], onDelete: SetNull)
+  createdAt      DateTime             @default(now()) @map("created_at")
+  updatedAt      DateTime             @updatedAt @map("updated_at")
+
+  anexos ParcelamentoAnexo[]
+
+  @@unique([parcelamentoId, numero])
+  @@index([vencimento])
+  @@map("parcelamento_parcelas")
+}
+
+/// Boleto (PDF) de uma parcela. O arquivo fica no armazenamento (S3), nunca no banco.
+model ParcelamentoAnexo {
+  id             String              @id @default(uuid())
+  parcelamentoId String              @map("parcelamento_id")
+  parcelamento   Parcelamento        @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
+  parcelaId      String              @map("parcela_id")
+  parcela        ParcelamentoParcela @relation(fields: [parcelaId], references: [id], onDelete: Cascade)
+  nomeOriginal   String              @map("nome_original")
+  arquivo        String // Key no bucket
+  bucket         String
+  contentType    String              @map("content_type")
+  tamanho        Int
+  etag           String?
+  usuarioUpload  String              @map("usuario_upload")
+  // = parcelaId enquanto é o boleto atual da parcela; nulo depois de substituído/excluído
+  parcelaAtivaId String?             @unique @map("parcela_ativa_id")
+  removidoEm     DateTime?           @map("removido_em")
+  removidoPor    String?             @map("removido_por")
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  @@index([parcelamentoId])
+  @@index([parcelaId])
+  @@map("parcelamento_anexos")
+}
+
+model ParcelamentoHistorico {
+  id             String       @id @default(uuid())
+  parcelamentoId String       @map("parcelamento_id")
+  parcelamento   Parcelamento @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
+  acao           String       @db.VarChar(50)
+  descricao      String       @db.Text
+  usuarioId      String?      @map("usuario_id")
+  usuarioNome    String       @map("usuario_nome") @db.VarChar(255)
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@index([parcelamentoId])
+  @@map("parcelamento_historico")
 }

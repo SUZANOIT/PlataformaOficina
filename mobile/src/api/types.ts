@@ -82,6 +82,12 @@ export type TipoChecklist = 'PRE_VIAGEM' | 'RETORNO';
 export type Combustivel = 'RESERVA' | 'UM_QUARTO' | 'METADE' | 'TRES_QUARTOS' | 'CHEIO';
 export type CondicaoGeral = 'BOA' | 'REGULAR' | 'RUIM';
 
+/**
+ * Tipo de resposta do item. OK_NAO_OK é o checklist da oficina; os demais vêm do
+ * checklist configurado pelo cliente no Portal. Servidor antigo não envia o campo (= OK_NAO_OK).
+ */
+export type TipoResposta = 'OK_NAO_OK' | 'SIM_NAO' | 'CONFORME' | 'BOM_REGULAR_RUIM' | 'NUMERICO' | 'TEXTO';
+
 export interface ItemChecklist {
   id: string;
   descricao: string;
@@ -89,13 +95,29 @@ export interface ItemChecklist {
   impeditivo: boolean;
   fotoObrigatoria: boolean;
   permiteNa: boolean;
+  /** Texto de ajuda do item */
+  detalhe?: string | null;
+  tipoResposta?: TipoResposta;
+  /** Valores possíveis (SIM/NAO, CONFORME/NAO_CONFORME, BOM/REGULAR/RUIM) */
+  opcoes?: string[];
+  /** Valor que conta como problema (equivale ao NÃO OK); null = nunca é problema */
+  valorFalha?: string | null;
+  /** false = pode ficar sem resposta (padrão: obrigatório) */
+  obrigatorio?: boolean;
+  /** false = o item não aceita observação (padrão: aceita) */
+  permiteObservacao?: boolean;
+  /** false = o item não aceita foto (padrão: aceita) */
+  permiteFoto?: boolean;
 }
 
 export interface ModeloChecklist {
   modeloId: string;
   versao: number;
   tipo: TipoChecklist;
+  /** OFICINA ou CLIENTE (checklist personalizado no Portal do Cliente) */
+  origem?: 'OFICINA' | 'CLIENTE';
   totalItens: number;
+  totalObrigatorios?: number;
   categorias: { codigo: string; nome: string; itens: ItemChecklist[] }[];
 }
 
@@ -112,7 +134,9 @@ export interface EnvioInspecao {
   combustivel?: Combustivel | null;
   condicaoGeral?: CondicaoGeral | null;
   declaracaoAceita: true;
-  respostas: { itemId: string; resposta: RespostaValor; observacao?: string | null; respondidoEm?: string | null }[];
+  respostas: { itemId: string; resposta?: RespostaValor | null; valor?: string | null; observacao?: string | null; respondidoEm?: string | null }[];
+  /** Opcional: só quando o motorista permite a localização */
+  localizacao?: Localizacao | null;
 }
 
 export interface InspecaoResumo {
@@ -145,6 +169,7 @@ export interface InspecaoDetalhe extends InspecaoResumo {
   respostas: {
     itemId: string; categoria: string; categoriaNome: string; descricao: string; gravidade: Gravidade; impeditivo: boolean;
     resposta: RespostaValor; observacao: string | null; novaAvaria: boolean; respostaSaida: RespostaValor | null;
+    tipoResposta?: TipoResposta; valor?: string | null; valorRotulo?: string;
   }[];
   /** Só no envio: situação do caminhão logo depois da inspeção */
   veiculoAtual?: Veiculo | null;
@@ -156,4 +181,96 @@ export interface VeiculosResposta {
   podeIniciarChecklist: boolean;
   codigo?: string;
   mensagem?: string;
+}
+
+// ------------------------------------------------------------ Gestão de Veículos
+export interface Localizacao {
+  latitude: number;
+  longitude: number;
+  precisaoMetros?: number | null;
+}
+
+/** Código do combustível (lista mantida no servidor: GET /app-motorista/combustiveis). */
+export type CombustivelAbastecimento = string;
+
+export interface CombustivelOpcao { codigo: string; nome: string; familia: string }
+
+export interface EnvioAbastecimento {
+  id: string; // UUID gerado no aparelho (chave de idempotência)
+  vehicleId: string;
+  km: number;
+  combustivel: CombustivelAbastecimento;
+  /** Como ficou o tanque: true = cheio, false = parcial (usado no cálculo de consumo) */
+  tanqueCheio: boolean;
+  litros: number;
+  valorLitro: number;
+  valorTotal: number;
+  postoNome?: string | null;
+  postoCnpj?: string | null;
+  observacoes?: string | null;
+  abastecidoEm: string;
+  criadoEm: string;
+  localizacao?: Localizacao | null;
+}
+
+export interface AbastecimentoResposta {
+  id: string;
+  veiculo: { id: string; placa: string; marca: string; modelo: string };
+  km: number;
+  combustivel: CombustivelAbastecimento;
+  combustivelDescricao: string;
+  tanqueCheio: boolean | null;
+  tanqueDescricao: string;
+  dataAjustada: boolean;
+  litros: number;
+  valorLitro: number;
+  valorTotal: number;
+  posto: { nome: string | null; cnpj: string | null };
+  abastecidoEm: string;
+  sincronizadoEm: string;
+  duplicado?: boolean;
+}
+
+export type TipoArquivo = 'FOTO_CHECKLIST' | 'FOTO_ITEM' | 'COMPROVANTE';
+
+/** Foto/comprovante guardado no aparelho até o envio. */
+export interface EnvioArquivo {
+  id: string; // UUID gerado no aparelho (chave de idempotência)
+  registroTipo: 'INSPECAO' | 'ABASTECIMENTO';
+  registroId: string;
+  tipo: TipoArquivo;
+  itemId?: string | null;
+  capturadoEm?: string | null;
+  uri: string; // arquivo local (pasta do app)
+  mimeType: string;
+}
+
+/** Etapa do caminhão na oficina, calculada pelo servidor a partir do sistema da oficina. */
+export type EtapaManutencao =
+  | 'SOLICITADA' | 'ORCAMENTO' | 'OS_ABERTA' | 'DIAGNOSTICO' | 'AGUARDANDO_PECA' | 'MANUTENCAO' | 'PRONTO' | 'RECUSADA' | 'SEM_MANUTENCAO';
+
+export interface AtendimentoManutencao {
+  id: string;
+  tipo: 'SOLICITACAO' | 'ORCAMENTO' | 'OS';
+  numero: number;
+  rotulo: string;
+  etapa: { codigo: EtapaManutencao; descricao: string };
+  concluido: boolean;
+  abertoEm: string;
+  atualizadoEm: string;
+  problema: string | null;
+  servicos: string[];
+  oficina: string | null;
+  prazoExecucao: string | null;
+  andamento: { data: string; descricao: string }[];
+}
+
+/** GET /app-motorista/veiculos/:id/manutencao — sem valores. */
+export interface ManutencaoVeiculo {
+  veiculo: { id: string; placa: string; marca: string; modelo: string; numeroFrota: string | null; status: string; statusAtualizadoEm: string | null; naOficina: boolean };
+  situacao: { codigo: EtapaManutencao; descricao: string };
+  atendimentos: AtendimentoManutencao[];
+  ocorrenciasAbertas: { id: string; item: string; categoria: string; gravidade: Gravidade; impeditiva: boolean; observacao: string | null; criadaEm: string }[];
+  historicoStatus: { data: string; statusAnterior: string | null; status: string }[];
+  atualizadoEm: string;
 }

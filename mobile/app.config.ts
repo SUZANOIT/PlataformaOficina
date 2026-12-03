@@ -53,7 +53,8 @@ const config: ExpoConfig = {
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
-    // Nenhuma permissão além de internet nesta fase (câmera entra na Fase 7)
+    // Câmera (fotos do checklist e comprovante) e localização aproximada/precisa em uso (opcional).
+    // Microfone, janelas sobrepostas e armazenamento externo continuam bloqueados.
     blockedPermissions: [
       'android.permission.RECORD_AUDIO',
       'android.permission.SYSTEM_ALERT_WINDOW',
@@ -66,6 +67,17 @@ const config: ExpoConfig = {
   plugins: [
     'expo-router',
     'expo-secure-store',
+    [
+      'expo-image-picker',
+      {
+        cameraPermission: 'O app usa a câmera para fotografar problemas do caminhão no checklist e o comprovante de abastecimento.',
+        microphonePermission: false,
+      },
+    ],
+    [
+      'expo-location',
+      { locationWhenInUsePermission: 'O app registra onde o checklist e o abastecimento foram feitos, se você permitir.' },
+    ],
     [
       'expo-splash-screen',
       { backgroundColor: BRAND_DARK, image: './assets/splash-icon.png', imageWidth: 160 },

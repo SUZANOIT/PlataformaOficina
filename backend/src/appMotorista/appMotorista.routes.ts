@@ -4,6 +4,7 @@ import { driverAuthMiddleware } from './appMotorista.scope';
 import { AppMotoristaVeiculosController as V } from './appMotorista.veiculos';
 import { AppMotoristaAdminController as ADM } from './appMotorista.admin';
 import { AppMotoristaInspecoesController as I } from './appMotorista.inspecoes';
+import { GestaoVeiculosAppController as GV, receberArquivo } from '../gestaoVeiculos/gestaoVeiculos.app';
 import { limitarPorCpf, limitarPorIp, normalizarCpfNoCorpo } from './appMotorista.rateLimit';
 
 /**
@@ -25,12 +26,20 @@ appMotoristaRoutes.post('/conta/senha', A.alterarSenha);
 // Caminhões vinculados ao motorista pelo gestor
 appMotoristaRoutes.get('/veiculos', V.listar);
 appMotoristaRoutes.get('/veiculos/:id', V.detalhe);
+appMotoristaRoutes.get('/veiculos/:id/manutencao', V.manutencao);
 
 // Checklist pré-viagem (Fase 5)
 appMotoristaRoutes.get('/checklist/modelo', I.modelo);
 appMotoristaRoutes.post('/inspecoes', I.enviar);
 appMotoristaRoutes.get('/inspecoes', I.listar);
 appMotoristaRoutes.get('/inspecoes/:id', I.detalhe);
+
+// Gestão de Veículos: abastecimentos e arquivos (fotos do checklist, comprovantes)
+appMotoristaRoutes.get('/combustiveis', GV.combustiveis);
+appMotoristaRoutes.post('/abastecimentos', GV.enviarAbastecimento);
+appMotoristaRoutes.get('/abastecimentos', GV.listarAbastecimentos);
+appMotoristaRoutes.get('/abastecimentos/:id', GV.detalheAbastecimento);
+appMotoristaRoutes.put('/arquivos/:id', receberArquivo, GV.enviarArquivo);
 
 // Administrador da oficina: escolhe o cliente cujas frotas vai ver
 appMotoristaRoutes.get('/admin/clientes', ADM.clientes);

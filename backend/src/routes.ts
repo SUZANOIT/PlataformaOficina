@@ -50,6 +50,7 @@ import { ManutencaoOficinaController } from './manutencao/manutencao.controller'
 import { appMotoristaRoutes } from './appMotorista/appMotorista.routes';
 import { AppAdminOficinaController } from './appMotorista/appMotorista.admin';
 import { ChecklistOficinaController } from './checklist/checklist.oficina.controller';
+import { parcelamentoRoutes } from './controllers/parcelamento.controller';
 const onboardingController = new OnboardingController();
 const webhookController = new WebhookController();
 
@@ -435,7 +436,9 @@ routes.post('/financial/receivables', FinancialController.createReceivable);
 routes.put('/financial/receivables/:id', FinancialController.updateReceivable);
 routes.delete('/financial/receivables/:id', FinancialController.deleteReceivable);
 
-routes.post('/financial/approve/:id', FinancialController.approveTransaction);
+
+// Parcelamento Financeiro (orçamentos do cliente divididos em parcelas de Contas a Receber)
+routes.use('/financial/parcelamentos', parcelamentoRoutes);
 routes.get('/financial/audits', FinancialController.getAuditHistory);
 routes.get('/financial/recurrences', FinancialController.getRecurrentHistory);
 

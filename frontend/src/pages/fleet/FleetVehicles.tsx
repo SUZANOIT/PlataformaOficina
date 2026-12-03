@@ -391,6 +391,10 @@ export default function FleetVehicles() {
       toast.warning('Insira a placa do veículo.');
       return;
     }
+    if (!form.prefixo.trim()) {
+      toast.warning('Informe o prefixo do veículo.');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -1249,9 +1253,10 @@ export default function FleetVehicles() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-sm font-semibold text-gray-600 dark:text-gray-400">Prefixo</label>
+                      <label className="text-sm font-semibold text-gray-600 dark:text-gray-400">Prefixo *</label>
                       <input
                         type="text"
+                        required
                         value={form.prefixo}
                         onChange={(e) => setForm({ ...form, prefixo: e.target.value })}
                         placeholder="Ex: P-01"

@@ -8,7 +8,6 @@ import {
   Paperclip, 
   Calendar, 
   FileText, 
-  Check, 
   X, 
   History,
   RefreshCw
@@ -16,6 +15,8 @@ import {
 import { toast } from 'sonner';
 import { ModalFooterActions } from '../../components/ui/ModalFooterActions';
 import { useAuth } from '../../hooks/useAuth';
+import { Link } from 'react-router-dom';
+import { codigoParcelamento, rotuloParcela } from '../../utils/parcelamento';
 
 interface Attachment {
   id?: string;
@@ -58,6 +59,7 @@ interface Receivable {
   status: string;
   quoteId?: string | null;
   quote?: { id: string; numeroOrcamento: number } | null;
+  parcelamentoParcela?: { numero: number; parcelamento: { id: string; numero: number; quantidadeParcelas: number; clientId: string } } | null;
   attachments: Attachment[];
   createdAt?: string;
   updatedAt?: string;
@@ -118,6 +120,7 @@ export function FinancialReceivables() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [platforms, setPlatforms] = useState<any[]>([]);
+  const [clientFilter, setClientFilter] = useState('');
   const [origemTipoFilter, setOrigemTipoFilter] = useState('');
   const [origemIdFilter, setOrigemIdFilter] = useState('');
   const [origemTipo, setOrigemTipo] = useState<'CLIENTE' | 'PLATAFORMA'>('CLIENTE');
@@ -200,6 +203,7 @@ export function FinancialReceivables() {
       if (categoryFilter) params.append('category', categoryFilter);
       if (startDateFilter) params.append('startDate', startDateFilter);
       if (endDateFilter) params.append('endDate', endDateFilter);
+      if (clientFilter) params.append('clientId', clientFilter);
       if (origemTipoFilter) params.append('origemTipo', origemTipoFilter);
       if (origemIdFilter) params.append('origemId', origemIdFilter);
 
@@ -246,7 +250,7 @@ export function FinancialReceivables() {
 
   useEffect(() => {
     fetchReceivables();
-  }, [page, search, statusFilter, companyFilter, categoryFilter, startDateFilter, endDateFilter, origemTipoFilter, origemIdFilter]);
+  }, [page, search, statusFilter, companyFilter, categoryFilter, startDateFilter, endDateFilter, clientFilter, origemTipoFilter, origemIdFilter]);
 
   // Sincronizar valor alocado de forma automática com o valor do lançamento se houver apenas 1 orçamento vinculado
   useEffect(() => {
@@ -507,53 +511,6 @@ export function FinancialReceivables() {
     }
   };
 
-  // Workflow Approval Handler
-  const handleApprovalWorkflow = async (action: 'APPROVE' | 'REJECT') => {
-    if (!selectedReceivable) return;
-    const token = localStorage.getItem('token');
-
-    const comment = window.prompt(`Digite uma observação para esta aprovação/reprovação:`);
-    if (comment === null) return;
-
-    let userEmail = 'Aprovador';
-    try {
-      const meRes = await fetch('/auth/me', { headers: { 'Authorization': `Bearer ${token}` } });
-      if (meRes.ok) {
-        const me = await meRes.json();
-        userEmail = me.email;
-      }
-    } catch (err) {
-      console.error(err);
-    }
-
-    try {
-      const res = await fetch(`/financial/approve/${selectedReceivable.id}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-          'x-user-email': userEmail
-        },
-        body: JSON.stringify({
-          type: 'RECEBER',
-          action,
-          comments: comment
-        })
-      });
-
-      if (res.ok) {
-        toast.success(action === 'APPROVE' ? 'Receita aprovada!' : 'Receita reprovada.');
-        setIsDetailOpen(false);
-        fetchReceivables();
-      } else {
-        toast.error('Falha no fluxo de aprovação.');
-      }
-    } catch (err) {
-      console.error(err);
-      toast.error('Erro de conexão ao processar.');
-    }
-  };
-
   // Status Badge Colors Helper
   const getStatusBadge = (statusStr: string) => {
     switch (statusStr) {
@@ -625,7 +582,7 @@ export function FinancialReceivables() {
       </div>
 
       {/* Advanced Filters Panel */}
-      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+      <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
           <input 
@@ -648,6 +605,19 @@ export function FinancialReceivables() {
           ))}
         </select>
 
+        <select
+          value={clientFilter}
+          onChange={(e) => { setClientFilter(e.target.value); setPage(1); }}
+          className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none w-full"
+          title="Recebimentos do cliente: origem Cliente, pagamentos e orçamentos vinculados"
+          aria-label="Filtrar por cliente"
+        >
+          <option value="">Todos os Clientes</option>
+          {[...clients].sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR')).map(c => (
+            <option key={c.id} value={c.id}>{c.nome}</option>
+          ))}
+        </select>
+
         <select 
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
@@ -655,9 +625,6 @@ export function FinancialReceivables() {
         >
           <option value="">Todos os Status</option>
           <option value="PENDENTE">Pendente</option>
-          <option value="EM ANÁLISE">Em Análise</option>
-          <option value="APROVADA">Aprovada</option>
-          <option value="REPROVADA">Reprovada</option>
           <option value="RECEBIDA">Recebida</option>
           <option value="CANCELADA">Cancelada</option>
         </select>
@@ -687,6 +654,7 @@ export function FinancialReceivables() {
           <option value="">Todos os Tipos de Origem</option>
           <option value="CLIENTE">Cliente</option>
           <option value="PLATAFORMA">Plataforma</option>
+          <option value="PARCELAMENTO">Pagamento</option>
         </select>
 
         <select 
@@ -759,13 +727,20 @@ export function FinancialReceivables() {
                           <span className={`px-1.5 py-0.5 rounded-md text-[8px] font-bold uppercase shrink-0 ${
                             (r as any).origem_tipo === 'CLIENTE'
                               ? 'bg-blue-500/10 text-blue-500'
-                              : 'bg-purple-500/10 text-purple-500'
+                              : (r as any).origem_tipo === 'PARCELAMENTO'
+                                ? 'bg-sky-500/10 text-sky-600'
+                                : 'bg-purple-500/10 text-purple-500'
                           }`}>
-                            {(r as any).origem_tipo === 'CLIENTE' ? 'Cliente' : 'Plataforma'}
+                            {(r as any).origem_tipo === 'CLIENTE' ? 'Cliente' : (r as any).origem_tipo === 'PARCELAMENTO' ? 'Pagamento' : 'Plataforma'}
                           </span>
                         )}
                         <span className="truncate">{r.cliente}</span>
                       </div>
+                      {r.parcelamentoParcela && (
+                        <Link to={`/financial/parcelamentos/${r.parcelamentoParcela.parcelamento.id}`} className="text-[10px] text-primary font-bold flex items-center gap-1 mt-0.5 truncate hover:underline" title="Pagamento de origem">
+                          <span className="truncate">📋 {codigoParcelamento(r.parcelamentoParcela.parcelamento.numero)} · Parcela {rotuloParcela(r.parcelamentoParcela.numero, r.parcelamentoParcela.parcelamento.quantidadeParcelas)}</span>
+                        </Link>
+                      )}
                       {r.quote && (
                         <div className="text-[10px] text-primary font-bold flex items-center gap-1 mt-0.5 truncate" title="Orçamento vinculado">
                           <span className="truncate">📋 Ref. Orçamento #{r.quote.numeroOrcamento}</span>
@@ -1073,9 +1048,10 @@ export function FinancialReceivables() {
                     className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                   >
                     <option value="PENDENTE">Pendente</option>
-                    <option value="EM ANÁLISE">Em Análise</option>
-                    <option value="APROVADA">Aprovada</option>
-                    <option value="REPROVADA">Reprovada</option>
+                    {/* Aprovações foram retiradas: estes status só aparecem em lançamentos antigos */}
+                    {status === 'EM ANÁLISE' && <option value="EM ANÁLISE">Em Análise</option>}
+                    {status === 'APROVADA' && <option value="APROVADA">Aprovada</option>}
+                    {status === 'REPROVADA' && <option value="REPROVADA">Reprovada</option>}
                     <option value="RECEBIDA">Recebida (Conciliada)</option>
                     <option value="CANCELADA">Cancelada</option>
                   </select>
@@ -1363,14 +1339,24 @@ export function FinancialReceivables() {
                       <span className={`px-1.5 py-0.5 rounded-md text-[8px] font-bold uppercase ${
                         selectedReceivable.origem_tipo === 'CLIENTE'
                           ? 'bg-blue-500/10 text-blue-500'
-                          : 'bg-purple-500/10 text-purple-500'
+                          : selectedReceivable.origem_tipo === 'PARCELAMENTO'
+                            ? 'bg-sky-500/10 text-sky-600'
+                            : 'bg-purple-500/10 text-purple-500'
                       }`}>
-                        {selectedReceivable.origem_tipo === 'CLIENTE' ? 'Cliente' : 'Plataforma'}
+                        {selectedReceivable.origem_tipo === 'CLIENTE' ? 'Cliente' : selectedReceivable.origem_tipo === 'PARCELAMENTO' ? 'Pagamento' : 'Plataforma'}
                       </span>
                     )}
                     <span className="font-bold text-foreground">{selectedReceivable.cliente}</span>
                   </div>
                 </div>
+                {selectedReceivable.parcelamentoParcela && (
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Pagamento de origem</span>
+                    <Link to={`/financial/parcelamentos/${selectedReceivable.parcelamentoParcela.parcelamento.id}`} className="font-extrabold text-primary hover:underline">
+                      {codigoParcelamento(selectedReceivable.parcelamentoParcela.parcelamento.numero)} · Parcela {rotuloParcela(selectedReceivable.parcelamentoParcela.numero, selectedReceivable.parcelamentoParcela.parcelamento.quantidadeParcelas)}
+                    </Link>
+                  </div>
+                )}
                 {(selectedReceivable as any).linkedQuotes && (selectedReceivable as any).linkedQuotes.length > 0 ? (
                   <div>
                     <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block">Orçamentos Vinculados</span>
@@ -1484,30 +1470,6 @@ export function FinancialReceivables() {
                   <p className="text-xs text-muted-foreground italic">Nenhum anexo disponível para esta receita.</p>
                 )}
               </div>
-
-              {/* Workflow de Aprovação */}
-              {selectedReceivable.status === 'EM ANÁLISE' && (
-                <div className="p-4 bg-primary/10 border border-primary/20 rounded-xl space-y-3">
-                  <div>
-                    <h4 className="font-bold text-sm text-foreground">Workflow de Aprovação Financeira</h4>
-                    <p className="text-xs text-muted-foreground">Esta receita requer aprovação de lançamento.</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button 
-                      onClick={() => handleApprovalWorkflow('APPROVE')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 text-white font-semibold text-xs rounded-lg hover:bg-emerald-600 transition-colors"
-                    >
-                      <Check size={14} /> Confirmar Recebimento
-                    </button>
-                    <button 
-                      onClick={() => handleApprovalWorkflow('REJECT')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500 text-white font-semibold text-xs rounded-lg hover:bg-red-600 transition-colors"
-                    >
-                      <X size={14} /> Reprovar
-                    </button>
-                  </div>
-                </div>
-              )}
 
               {/* Logs de Auditoria */}
               <div className="border-t border-border/60 pt-4">

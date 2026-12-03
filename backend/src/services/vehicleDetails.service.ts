@@ -8,7 +8,18 @@
  *    da oficina (contas a pagar, anexos de fornecedores e custo de compra de peças).
  */
 
+import { codigoParcelamento } from './parcelamento.rules';
+
 export type VehicleDetailsAudience = 'admin' | 'portal';
+
+/** Include da conta a receber no cockpit: anexos + parcela do Pagamento (Financeiro > Pagamento) de origem. */
+export const VEHICLE_RECEIVABLE_INCLUDE = {
+  attachments: true,
+  parcelamentoParcela: { select: { numero: true, parcelamento: { select: { numero: true, quantidadeParcelas: true } } } },
+} as const;
+
+const RECEBIDO = ['RECEBIDA', 'LIQUIDADO', 'PAGO', 'PAGA'];
+const SEM_EFEITO = ['CANCELADA', 'REPROVADA'];
 
 // Status que caracterizam uma Ordem de Serviço (mesma regra do cockpit da frota)
 export const OS_STATUSES = ['Aprovado', 'Emitir Nota Fiscal', 'Cobertura', 'Pago'];
@@ -151,6 +162,8 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
 
   // Histórico financeiro: Payables and Receivables
   const financeiro: any[] = [];
+  // OS em um Pagamento (Financeiro > Pagamento): uma linha por OS com o valor da OS (não as parcelas)
+  const osEmPagamento = new Map<string, any>();
 
   quotes.forEach(q => {
     (q.financialReceivables || []).forEach((r: any) => {
@@ -167,15 +180,38 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
     });
 
     (q.linkedReceivables || []).forEach((link: any) => {
+      const r = link.receivable;
+      const parcela = r.parcelamentoParcela;
+      if (parcela?.parcelamento) {
+        if (SEM_EFEITO.includes(String(r.status).toUpperCase())) return;
+        const key = `${q.id}:${parcela.parcelamento.numero}`;
+        let os = osEmPagamento.get(key);
+        if (!os) {
+          os = {
+            id: `os-${key}`,
+            tipo: 'RECEITA',
+            numero: q.numeroOrcamento,
+            titulo: `OS #${q.numeroOrcamento}`,
+            pagamento: codigoParcelamento(parcela.parcelamento.numero),
+            valor: 0,
+            parcelas: [] as { vencimento: Date; pago: boolean; dataLiquidacao: Date | null }[],
+          };
+          osEmPagamento.set(key, os);
+          financeiro.push(os);
+        }
+        os.valor = Math.round((os.valor + link.valorVinculado) * 100) / 100;
+        os.parcelas.push({ vencimento: r.vencimento, pago: RECEBIDO.includes(String(r.status).toUpperCase()), dataLiquidacao: r.dataRecebimento });
+        return;
+      }
       financeiro.push({
-        id: link.receivable.id,
+        id: r.id,
         tipo: 'RECEITA',
-        numero: link.receivable.numeroRecebimento,
-        descricao: link.receivable.descricao,
+        numero: r.numeroRecebimento,
+        descricao: r.descricao,
         valor: link.valorVinculado,
-        vencimento: link.receivable.vencimento,
-        dataLiquidacao: link.receivable.dataRecebimento,
-        status: link.receivable.status
+        vencimento: r.vencimento,
+        dataLiquidacao: r.dataRecebimento,
+        status: r.status
       });
     });
 
@@ -226,6 +262,20 @@ export function buildVehicleSections(vehicle: any, quotes: any[], audience: Vehi
         status: 'PAGO'
       });
     }
+  });
+
+  // OS em Pagamento: valor da OS; data = próximo vencimento em aberto (ou o último, se tudo pago)
+  osEmPagamento.forEach(os => {
+    const ordenadas = [...os.parcelas].sort((a: any, b: any) => new Date(a.vencimento).getTime() - new Date(b.vencimento).getTime());
+    const pagas = ordenadas.filter((p: any) => p.pago).length;
+    const aberta = ordenadas.find((p: any) => !p.pago);
+    const total = ordenadas.length;
+    os.vencimento = (aberta || ordenadas[total - 1]).vencimento;
+    os.dataLiquidacao = aberta ? null : ordenadas[total - 1].dataLiquidacao;
+    os.status = aberta ? 'PENDENTE' : 'RECEBIDA';
+    os.descricao = `Pagamento ${os.pagamento} em ${total} parcela${total > 1 ? 's' : ''} · ${pagas} de ${total} paga${pagas === 1 ? '' : 's'}`;
+    delete os.parcelas;
+    delete os.pagamento;
   });
 
   financeiro.sort((a, b) => new Date(b.vencimento).getTime() - new Date(a.vencimento).getTime());

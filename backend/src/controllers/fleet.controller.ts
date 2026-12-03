@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { z } from 'zod';
 import { AuditLogger } from '../utils/audit.logger';
-import { buildVehicleSections } from '../services/vehicleDetails.service';
+import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections } from '../services/vehicleDetails.service';
 import { MAINTENANCE_EVENT_TYPES, parsePeriodDays, summarizeMaintenance } from '../services/vehicleMaintenanceStatus';
 import { isServiceOrderStatus } from '../portalGestor/portalGestor.financials';
 import { costWindowStart, monthlyCostsByVehicle, parseCostMonths } from '../services/vehicleMonthlyCosts';
@@ -27,7 +27,10 @@ const createVehicleSchema = z.object({
   vin: z.string().optional().nullable(),
   frota: z.string().optional().nullable(),
   subfrota: z.string().optional().nullable(),
-  prefixo: z.string().optional().nullable(),
+  // Prefixo é obrigatório no cadastro do veículo
+  prefixo: z.string({ error: 'Informe o prefixo do veículo.' })
+    .trim()
+    .min(1, 'Informe o prefixo do veículo.'),
   marca: z.string(),
   modelo: z.string(),
   versao: z.string().optional().nullable(),
@@ -523,7 +526,7 @@ export const fleetController = {
           linkedReceivables: {
             include: {
               receivable: {
-                include: { attachments: true }
+                include: VEHICLE_RECEIVABLE_INCLUDE
               }
             }
           }
@@ -726,7 +729,7 @@ export const fleetController = {
       return res.status(201).json(vehicle);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: (error as any).errors });
+        return res.status(400).json({ error: error.issues[0]?.message || 'Dados inválidos.', details: error.issues });
       }
       console.error('[Fleet] Erro createVehicle:', error);
       return res.status(500).json({ error: 'Erro ao criar veículo' });
@@ -795,7 +798,7 @@ export const fleetController = {
       return res.json(vehicle);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: (error as any).errors });
+        return res.status(400).json({ error: error.issues[0]?.message || 'Dados inválidos.', details: error.issues });
       }
       console.error('[Fleet] Erro updateVehicle:', error);
       return res.status(500).json({ error: 'Erro ao atualizar veículo' });

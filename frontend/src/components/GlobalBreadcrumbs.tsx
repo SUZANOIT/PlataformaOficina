@@ -70,8 +70,6 @@ export function GlobalBreadcrumbs() {
       baseItems.push({ label: 'Contas a Pagar', path: '/financial/payables', icon: 'TrendingDown' });
     } else if (pathname === '/financial/receivables') {
       baseItems.push({ label: 'Contas a Receber', path: '/financial/receivables', icon: 'TrendingUp' });
-    } else if (pathname === '/financial/approvals') {
-      baseItems.push({ label: 'Aprovações', path: '/financial/approvals', icon: 'CheckSquare' });
     } else if (pathname === '/financial/reports') {
       baseItems.push({ label: 'Relatórios', path: '/financial/reports', icon: 'BarChart3' });
     } else if (pathname === '/financial/accountant') {

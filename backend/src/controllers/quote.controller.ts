@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { computeWarranty } from '../services/warranty.service';
+import { PARCELAMENTO_GARANTIA_SELECT, withWarranty } from '../services/warranty.service';
 import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, VEHICLE_STATUS_SEM_VEICULO, VehicleStatusConflictError, applyVehicleStatus, effectiveVehicleStatus, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
@@ -213,9 +213,17 @@ async function resolveCadastro(data: QuoteInput, existing?: { plataformaGestaoId
   // Com plataforma e sem veículo: orçamento sem veículo vinculado
   if (!vehicle) return { client: updatedClient, vehicle: null } as const;
 
+  // Prefixo é obrigatório e pertence ao veículo: o informado no orçamento vai para o cadastro
+  const prefixo = (data.veiculoPrefixo || '').trim() || (vehicle.prefixo || '').trim();
+  if (!prefixo) return { error: 'Informe o prefixo do veículo.' } as const;
+  data.veiculoPrefixo = prefixo;
+
   const hodometro = data.veiculoHodometro ? (parseInt(data.veiculoHodometro.replace(/\D/g, '')) || 0) : 0;
-  if (hodometro > vehicle.kmAtual) {
-    await prisma.vehicle.update({ where: { id: vehicle.id }, data: { kmAtual: hodometro } });
+  const vehicleChanges: { kmAtual?: number; prefixo?: string } = {};
+  if (hodometro > vehicle.kmAtual) vehicleChanges.kmAtual = hodometro;
+  if (prefixo !== vehicle.prefixo) vehicleChanges.prefixo = prefixo;
+  if (Object.keys(vehicleChanges).length > 0) {
+    await prisma.vehicle.update({ where: { id: vehicle.id }, data: vehicleChanges });
   }
 
   // A OS guarda a placa do cadastro (não a digitada)
@@ -235,11 +243,12 @@ export const QuoteController = {
           oficina: true,
           mecanico: true,
           veiculo: QUOTE_VEHICLE_STATUS_SELECT,
+          parcelamentos: PARCELAMENTO_GARANTIA_SELECT,
         },
         orderBy: { createdAt: 'desc' }
       });
       // Status do Veículo: o do cadastro do veículo (mesmo da Frota e do Portal do Cliente)
-      return res.json(quotes.map(q => ({ ...q, ...effectiveVehicleStatus(q), garantiaInfo: computeWarranty(q) })));
+      return res.json(quotes.map(q => { const w = withWarranty(q); return { ...w, ...effectiveVehicleStatus(w) }; }));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.list:', error.code, error.message);
@@ -687,7 +696,8 @@ export const QuoteController = {
           history: {
             orderBy: { createdAt: 'desc' },
             take: 1
-          }
+          },
+          parcelamentos: PARCELAMENTO_GARANTIA_SELECT,
         }
       });
 
@@ -695,7 +705,8 @@ export const QuoteController = {
         return res.status(404).json({ error: 'Quote not found' });
       }
 
-      return res.json({ ...quote, ...effectiveVehicleStatus(quote), garantiaInfo: computeWarranty(quote) });
+      const w = withWarranty(quote);
+      return res.json({ ...w, ...effectiveVehicleStatus(w) });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         console.error('Prisma error in quote.show:', error.code, error.message);
@@ -1065,6 +1076,12 @@ export const QuoteController = {
 
       if (!existingQuote) {
         return res.status(404).json({ error: 'Quote not found' });
+      }
+
+      // Orçamento que já entrou em parcelamento fica preservado (histórico financeiro)
+      const parcelamento = await prisma.parcelamentoOrcamento.findFirst({ where: { quoteId: id }, select: { parcelamento: { select: { numero: true } } } });
+      if (parcelamento) {
+        return res.status(409).json({ error: `Este orçamento faz parte do pagamento PARC-${String(parcelamento.parcelamento.numero).padStart(5, '0')} e não pode ser excluído.`, code: 'ORCAMENTO_PARCELADO' });
       }
 
       await prisma.quote.delete({

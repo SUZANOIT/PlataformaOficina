@@ -175,7 +175,8 @@ export function FinancialReports() {
       });
       if (res.ok) {
         const data = await res.json();
-        setApprovedQuotes(data);
+        // Relatório por Orçamento: somente orçamentos com status Pago
+        setApprovedQuotes((Array.isArray(data) ? data : []).filter((q: any) => String(q.status || '').trim().toUpperCase() === 'PAGO'));
       }
     } catch (err) {
       console.error(err);
@@ -533,13 +534,13 @@ export function FinancialReports() {
         <div className="space-y-3">
           <div className="bg-card border border-border rounded-xl p-4 shadow-xs grid grid-cols-1 md:grid-cols-2 gap-3 no-print">
             <div className="flex flex-col gap-1">
-              <label className="text-[10px] font-bold text-muted-foreground uppercase">Selecione o Orçamento Aprovado</label>
+              <label className="text-[10px] font-bold text-muted-foreground uppercase">Selecione o Orçamento Pago</label>
               <select
                 value={selectedQuoteId}
                 onChange={(e) => setSelectedQuoteId(e.target.value)}
                 className="bg-background border border-border rounded-lg text-sm px-3 py-2 text-foreground focus:ring-1 focus:ring-primary focus:outline-none w-full"
               >
-                <option value="">Selecione um orçamento...</option>
+                <option value="">{approvedQuotes.length ? 'Selecione um orçamento pago...' : 'Nenhum orçamento pago'}</option>
                 {approvedQuotes.map(q => (
                   <option key={q.id} value={q.id}>
                     Orçamento #{q.numeroOrcamento} - Cliente: {q.client?.nome || q.client || 'Sem Cliente'} (Saldo: {formatCurrency(q.saldoDisponivel)})
