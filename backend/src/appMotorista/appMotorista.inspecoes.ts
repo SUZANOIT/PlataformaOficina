@@ -8,6 +8,7 @@ import { AppError, DriverScope, getDriverScope, handleAppError } from './appMoto
 import { buscarVeiculoAutorizado, veiculoView } from './appMotorista.veiculos';
 import { avaliarInspecao, chaveItem, hashConteudo, modeloParaApp, obterModelo, STATUS_DESCRICAO } from '../checklist/checklist.service';
 import { CATEGORIAS, COMBUSTIVEIS, CONDICOES_GERAIS, TIPOS_CHECKLIST } from '../checklist/checklist.padrao';
+import { VehicleStatusConflictError, applyVehicleStatus, vehicleStatusAfterChecklist } from '../services/vehicleStatus.service';
 
 /**
  * Inspeções do App Motorista (Fase 5: pré-viagem; Fase 6: retorno).
@@ -257,6 +258,19 @@ export const AppMotoristaInspecoesController = {
               await tx.vehicleEvent.create({
                 data: { veiculoId: veiculo.id, tipo: 'KM', data: new Date(), km: body.km, descricao: `KM informado no checklist ${body.tipo === 'RETORNO' ? 'de retorno' : 'pré-viagem'} por ${autor.nome}` },
               });
+            }
+          }
+          // Check-out (pré-viagem não reprovada) põe o caminhão Em Uso; check-in (retorno) o devolve
+          // para Disponível. Mesmo status oficial da Frota e do Portal; status definidos pela oficina
+          // ou pelo gestor (Em Manutenção, Indisponível...) não são sobrescritos.
+          const atual = await tx.vehicle.findFirst({ where: { id: veiculo.id }, select: { status: true } });
+          const novoStatus = vehicleStatusAfterChecklist(body.tipo, resultado.status, atual?.status);
+          if (novoStatus) {
+            try {
+              await applyVehicleStatus(tx, veiculo.id, novoStatus, `checklist ${body.tipo === 'RETORNO' ? 'de retorno (check-in)' : 'pré-viagem (check-out)'} no App Motorista — ${autor.nome}`, `${autor.nome} (App Motorista)`, atual?.status);
+            } catch (e) {
+              // Outro processo mudou o status ao mesmo tempo: prevalece o dele, a inspeção segue gravada
+              if (!(e instanceof VehicleStatusConflictError)) throw e;
             }
           }
           return insp;

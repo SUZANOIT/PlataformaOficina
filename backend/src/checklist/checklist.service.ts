@@ -155,7 +155,11 @@ export function situacaoVeiculo(v: VeiculoSituacao, agora = new Date(), politica
   else if (isVehicleInShop(v.status)) situacao = { codigo: 'EM_MANUTENCAO', descricao: normalizeVehicleStatus(v.status) || 'Em Manutenção' };
   else if (aberta?.status === 'AGUARDANDO_AVALIACAO') situacao = { codigo: 'AGUARDANDO_AVALIACAO', descricao: 'Aguardando avaliação' };
   else if (aberta?.status === 'APROVADO' && validoAte! > agora) situacao = { codigo: 'LIBERADO', descricao: 'Liberado' };
-  else situacao = { codigo: 'DISPONIVEL', descricao: 'Disponível' };
+  // Sem viagem aberta: mostra o Status do Veículo oficial quando for Em Uso ou Reservado (o mesmo da Frota)
+  else {
+    const oficial = normalizeVehicleStatus(v.status);
+    situacao = { codigo: 'DISPONIVEL', descricao: oficial === 'Em Uso' || oficial === 'Reservado' ? oficial : 'Disponível' };
+  }
 
   return {
     situacao,

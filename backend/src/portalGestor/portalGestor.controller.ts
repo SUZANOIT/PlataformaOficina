@@ -39,8 +39,7 @@ const quoteListSelect = {
   id: true, numeroOrcamento: true, status: true, createdAt: true, updatedAt: true,
   subtotal: true, total: true, condicaoPagamento: true, parcelas: true, valorParcela: true, valorEntrada: true,
   validade: true, garantia: true, dataPagamento: true, prazoExecucao: true, observacao: true, osExterna: true,
-  // Status do Veículo (o efetivo vem do cadastro do veículo: ver portalVehicleStatus)
-  statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true,
+  // Status do Veículo: vem só do cadastro do veículo (ver portalVehicleStatus)
   veiculo: QUOTE_VEHICLE_STATUS_SELECT,
   veiculoId: true, veiculoPlaca: true, veiculoMarca: true, veiculoModelo: true, veiculoPrefixo: true, veiculoFrota: true, veiculoSubfrota: true,
   oficina: { select: { id: true, nome: true } },
@@ -56,12 +55,20 @@ function portalVehicleStatus<T extends Record<string, any>>(q: T) {
   return { ...rest, statusVeiculo: e.statusVeiculo, statusVeiculoAtualizadoEm: e.statusVeiculoAtualizadoEm };
 }
 
+/** Só o Status do Veículo (o do cadastro do veículo) e a data, para listas do portal. */
+function portalVehicleStatusFields(q: { veiculo?: { status: string | null; statusAtualizadoEm: Date | null; statusAtualizadoPor: string | null } | null }) {
+  const e = effectiveVehicleStatus(q);
+  return { statusVeiculo: e.statusVeiculo, statusVeiculoAtualizadoEm: e.statusVeiculoAtualizadoEm };
+}
+
 /** Inclusões usadas para montar o cockpit do veículo no modo portal (sem contas a pagar). */
 const quoteSectionInclude = {
   items: true,
   financialReceivables: { include: { attachments: true } },
   linkedReceivables: { include: { receivable: { include: { attachments: true } } } },
   oficina: { select: { id: true, nome: true } },
+  // Status do Veículo: o do cadastro do veículo
+  veiculo: QUOTE_VEHICLE_STATUS_SELECT,
 } as const;
 
 async function loadClientQuotes(scope: PortalScope, extra: any = {}) {
@@ -748,7 +755,7 @@ export const PortalGestorController = {
       // Andamento: OS ainda não concluídas (pagas) dos veículos da empresa
       const andamento = quotes.filter(q => isServiceOrder(q) && q.status !== 'Pago')
         .filter(q => !req.query.veiculoId || q.veiculoId === req.query.veiculoId)
-        .map(q => ({ id: q.id, numeroOrcamento: q.numeroOrcamento, status: q.status, veiculoPlaca: q.veiculoPlaca, prazoExecucao: q.prazoExecucao, updatedAt: q.updatedAt, oficina: q.oficina?.nome, statusVeiculo: q.statusVeiculo, statusVeiculoAtualizadoEm: q.statusVeiculoAtualizadoEm }));
+        .map(q => ({ id: q.id, numeroOrcamento: q.numeroOrcamento, status: q.status, veiculoPlaca: q.veiculoPlaca, prazoExecucao: q.prazoExecucao, updatedAt: q.updatedAt, oficina: q.oficina?.nome, ...portalVehicleStatusFields(q) }));
       historico.sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
       return res.json({ andamento, historico });
     } catch (error) {

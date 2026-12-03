@@ -1,12 +1,16 @@
 /**
- * Status do Veículo no orçamento: situação do atendimento do veículo na oficina.
+ * Status do Veículo: um único status oficial por veículo, gravado no cadastro (Vehicle.status) e
+ * compartilhado por Gestão de Frota, Portal do Cliente, orçamentos/OS e App Motorista (checklist).
  * É independente do status do orçamento (aprovação) e do financeiro: alterá-lo não aprova,
- * não fatura e não muda nenhum outro status. O histórico fica em QuoteHistory.
+ * não fatura e não muda nenhum outro status. Histórico oficial: VehicleEvent (tipo ALTERACAO);
+ * alterações feitas pelo orçamento também ficam no QuoteHistory do orçamento.
  */
 export const VEHICLE_STATUSES = ['Disponível', 'Em Uso', 'Reservado', 'Em Manutenção', 'Aguardando Peça', 'Em Diagnóstico', 'Indisponível', 'Baixado'] as const;
 export type VehicleStatus = (typeof VEHICLE_STATUSES)[number];
 
 export const VEHICLE_STATUS_HISTORY_ACTION = 'STATUS_VEICULO_ALTERADO';
+
+export const VEHICLE_STATUS_SEM_VEICULO = 'Informe a placa do veículo no orçamento para definir o Status do Veículo (o status é do cadastro do veículo).';
 
 /**
  * O mesmo Status do Veículo é o status do cadastro do veículo (Vehicle.status).
@@ -69,10 +73,21 @@ export function toVehicleStatusHistory(
   return entries;
 }
 
+/** O status do veículo mudou depois da leitura (outro usuário ou processo gravou antes). */
+export class VehicleStatusConflictError extends Error {
+  constructor() {
+    super('O status do veículo foi alterado por outro usuário. Recarregue a página.');
+    this.name = 'VehicleStatusConflictError';
+  }
+}
+
 /**
- * Grava o Status do Veículo no cadastro do veículo (fonte única do status), com data e autor,
- * e registra a alteração nos eventos do veículo. `db` é o cliente Prisma (ou a transação) no
- * escopo da oficina; sem mudança, não grava nada.
+ * Único ponto que grava o Status do Veículo: o cadastro do veículo (Vehicle.status), com data e
+ * autor, e o registro da alteração nos eventos do veículo (histórico oficial). Orçamento, Gestão de
+ * Frota, Portal do Cliente e checklist do App Motorista passam todos por aqui.
+ * `db` é o cliente Prisma (ou a transação) no escopo da oficina. Sem mudança, não grava nada (false).
+ * A gravação só acontece se o status ainda for o lido (`esperado`, ou o atual do banco): se outro
+ * processo alterou antes, lança VehicleStatusConflictError, sem sobrescrever.
  */
 export async function applyVehicleStatus(
   db: { vehicle: any; vehicleEvent: any },
@@ -80,14 +95,23 @@ export async function applyVehicleStatus(
   status: VehicleStatus,
   origem: string,
   por?: string | null,
+  esperado?: string | null,
 ) {
   const current = await db.vehicle.findFirst({ where: { id: vehicleId }, select: { id: true, status: true } });
   if (!current || normalizeVehicleStatus(current.status) === status) return false;
+  if (esperado !== undefined && normalizeVehicleStatus(current.status) !== normalizeVehicleStatus(esperado)) {
+    throw new VehicleStatusConflictError();
+  }
   const now = new Date();
-  await db.vehicle.update({
-    where: { id: vehicleId },
+  const updated = await db.vehicle.updateMany({
+    where: { id: vehicleId, status: current.status },
     data: { status, statusAtualizadoEm: now, statusAtualizadoPor: por || null },
   });
+  if (updated.count === 0) {
+    const agora = await db.vehicle.findFirst({ where: { id: vehicleId }, select: { status: true } });
+    if (agora && normalizeVehicleStatus(agora.status) === status) return false;
+    throw new VehicleStatusConflictError();
+  }
   await db.vehicleEvent.create({
     data: {
       veiculoId: vehicleId,
@@ -99,35 +123,46 @@ export async function applyVehicleStatus(
   return true;
 }
 
+/**
+ * Status automático pelo checklist do App Motorista (check-out = pré-viagem; check-in = retorno).
+ * Só muda status de uso: nunca tira o veículo de um status da oficina (Em Manutenção, Aguardando
+ * Peça, Em Diagnóstico) nem de Indisponível/Baixado, definidos por outro processo.
+ * - Saída não reprovada (viagem aberta): Disponível/Reservado → Em Uso.
+ * - Retorno: Em Uso → Disponível.
+ * Retorna o novo status ou null quando não deve mudar.
+ */
+export function vehicleStatusAfterChecklist(
+  tipo: string,
+  resultado: string,
+  atual: string | null | undefined,
+): VehicleStatus | null {
+  const s = normalizeVehicleStatus(atual);
+  if (tipo === 'PRE_VIAGEM') {
+    return resultado !== 'REPROVADO' && (s === 'Disponível' || s === 'Reservado') ? 'Em Uso' : null;
+  }
+  if (tipo === 'RETORNO') return s === 'Em Uso' ? 'Disponível' : null;
+  return null;
+}
+
 type QuoteVehicleStatusFields = {
-  veiculoId?: string | null;
-  statusVeiculo?: string | null;
-  statusVeiculoAtualizadoEm?: Date | null;
-  statusVeiculoAtualizadoPor?: string | null;
   veiculo?: { status: string | null; statusAtualizadoEm: Date | null; statusAtualizadoPor: string | null } | null;
 };
 
-/** Campos do veículo usados para o status efetivo (incluir em `select`/`include` do orçamento). */
+/** Campos do veículo usados para o status do orçamento (incluir em `select`/`include` do orçamento). */
 export const QUOTE_VEHICLE_STATUS_SELECT = {
   select: { status: true, statusAtualizadoEm: true, statusAtualizadoPor: true },
 } as const;
 
 /**
- * Status do Veículo exibido para um orçamento: com veículo vinculado, é sempre o do cadastro do
- * veículo (o mesmo da Frota e do Portal do Cliente); sem veículo, o gravado no orçamento.
+ * Status do Veículo exibido para um orçamento: sempre o do cadastro do veículo vinculado (o mesmo
+ * da Frota, do Portal do Cliente e do App Motorista). Orçamento sem veículo (sem placa) não tem
+ * status do veículo. As colunas Quote.statusVeiculo* são legado: não são mais lidas nem gravadas.
  */
 export function effectiveVehicleStatus(q: QuoteVehicleStatusFields) {
-  if (q.veiculo) {
-    return {
-      statusVeiculo: normalizeVehicleStatus(q.veiculo.status),
-      statusVeiculoAtualizadoEm: q.veiculo.statusAtualizadoEm,
-      statusVeiculoAtualizadoPor: q.veiculo.statusAtualizadoPor,
-    };
-  }
   return {
-    statusVeiculo: q.statusVeiculo ?? null,
-    statusVeiculoAtualizadoEm: q.statusVeiculoAtualizadoEm ?? null,
-    statusVeiculoAtualizadoPor: q.statusVeiculoAtualizadoPor ?? null,
+    statusVeiculo: q.veiculo ? normalizeVehicleStatus(q.veiculo.status) : null,
+    statusVeiculoAtualizadoEm: q.veiculo?.statusAtualizadoEm ?? null,
+    statusVeiculoAtualizadoPor: q.veiculo?.statusAtualizadoPor ?? null,
   };
 }
 

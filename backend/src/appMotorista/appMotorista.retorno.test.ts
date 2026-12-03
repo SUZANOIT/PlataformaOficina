@@ -196,11 +196,15 @@ async function main() {
   await test('Nova saída e retorno sem problemas: caminhão volta a Disponível', async () => {
     const s = await http('POST', '/app-motorista/inspecoes', ana, envio('PRE_VIAGEM', 50900));
     assert.strictEqual(s.body.veiculoAtual.situacao.codigo, 'LIBERADO');
+    // Status oficial do veículo (o mesmo da Frota e do Portal): check-out põe Em Uso
+    assert.strictEqual((await db.vehicle.findUnique({ where: { id: v1.id } }))!.status, 'Em Uso');
     const r = await http('POST', '/app-motorista/inspecoes', ana, envio('RETORNO', 51000));
     assert.strictEqual(r.status, 201, r.text);
     assert.strictEqual(r.body.status, 'APROVADO');
     assert.strictEqual(r.body.totalNovasAvarias, 0);
     assert.strictEqual(r.body.veiculoAtual.situacao.codigo, 'DISPONIVEL');
+    // Check-in devolve o status oficial para Disponível
+    assert.strictEqual((await db.vehicle.findUnique({ where: { id: v1.id } }))!.status, 'Disponível');
     assert.strictEqual(r.body.veiculoAtual.liberadoParaViagem, false, 'próxima viagem exige novo pré-viagem');
   });
 

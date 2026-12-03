@@ -1,5 +1,6 @@
 /**
- * Status do Veículo no orçamento (mesma lista do backend: services/vehicleStatus.service.ts).
+ * Status do Veículo: status oficial e único do veículo (cadastro do veículo), o mesmo em Gestão de Frota,
+ * Portal do Cliente, orçamentos/OS e App Motorista. Mesma lista do backend (services/vehicleStatus.service.ts).
  * Independente do status do orçamento e do financeiro.
  */
 export const VEHICLE_STATUS_OPTIONS = ['Disponível', 'Em Uso', 'Reservado', 'Em Manutenção', 'Aguardando Peça', 'Em Diagnóstico', 'Indisponível', 'Baixado'] as const;
