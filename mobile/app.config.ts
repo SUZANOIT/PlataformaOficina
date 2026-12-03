@@ -28,8 +28,8 @@ const sufixo = APP_ENV === 'production' ? '' : `.${APP_ENV}`;
 const nome = APP_ENV === 'production' ? 'Suzano IT Motorista' : `Suzano IT Motorista (${APP_ENV === 'local' ? 'Local' : 'Homolog'})`;
 
 /** Incrementar a cada versão publicada na Google Play. */
-const VERSION = '0.1.0';
-const VERSION_CODE = 1;
+const VERSION = '0.2.0';
+const VERSION_CODE = 2;
 
 const BRAND_DARK = '#121212';
 
