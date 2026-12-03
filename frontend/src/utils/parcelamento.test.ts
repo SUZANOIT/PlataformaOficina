@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonthsIso, condicaoPagamentoLabel, formatCondicaoPagamento, formatDia, formatDocumento, previewCronograma, totalOrcamentos } from './parcelamento';
+import { addMonthsIso, condicaoPagamentoLabel, formatCondicaoOrcamento, formatCondicaoPagamento, formatDia, formatDocumento, previewCronograma, totalOrcamentos } from './parcelamento';
 
 describe('Parcelamento — pré-visualização do cronograma', () => {
   it('divide com centavos na última parcela e soma exata', () => {
@@ -50,5 +50,22 @@ describe('Pagamento — condição à vista ou parcelado', () => {
     expect(condicaoPagamentoLabel(2)).toBe('Parcelado');
     expect(formatCondicaoPagamento(2)).toBe('Parcelado em 2x');
     expect(formatCondicaoPagamento(12)).toBe('Parcelado em 12x');
+  });
+});
+
+describe('Orçamento — forma de pagamento', () => {
+  it('"Parcelado" em 1x vira "À vista"', () => {
+    expect(formatCondicaoOrcamento('Parcelado', 1)).toBe('À vista');
+    expect(formatCondicaoOrcamento('Parcelado', null)).toBe('À vista');
+  });
+
+  it('"Parcelado" em 2x ou mais mostra o número de vezes', () => {
+    expect(formatCondicaoOrcamento('Parcelado', 2)).toBe('Parcelado em 2x');
+    expect(formatCondicaoOrcamento('Parcelado', 4)).toBe('Parcelado em 4x');
+  });
+
+  it('outras condições aparecem como gravadas', () => {
+    expect(formatCondicaoOrcamento('30 dias', 3)).toBe('30 dias');
+    expect(formatCondicaoOrcamento(null, null)).toBe('');
   });
 });

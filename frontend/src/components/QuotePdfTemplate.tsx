@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
 import { mcaLogoBase64 } from '../assets/mcaLogoBase64';
+import { formatCondicaoOrcamento } from '../utils/parcelamento';
 
 type QuotePdfTemplateProps = {
   data: any; // Using any for simplicity here, but should match form data
@@ -429,9 +430,7 @@ export const QuotePdfTemplate = forwardRef<HTMLDivElement, QuotePdfTemplateProps
               <div>
                 <span className="font-bold text-indigo-950">Forma de Pagamento:</span>{' '}
                 <span className="font-semibold text-slate-900">
-                  {data.condicaoPagamento === 'Parcelado' && data.parcelas
-                    ? `Parcelado em ${data.parcelas}x`
-                    : data.condicaoPagamento || 'A combinar'}
+                  {formatCondicaoOrcamento(data.condicaoPagamento, data.parcelas) || 'A combinar'}
                 </span>
               </div>
               <div>
@@ -904,9 +903,9 @@ export const QuotePdfTemplate = forwardRef<HTMLDivElement, QuotePdfTemplateProps
             <div>
               <span className="font-semibold text-slate-800">Forma de Pagamento:</span>{' '}
               <span className="font-medium text-slate-900">
-                {data.condicaoPagamento === 'Parcelado' && data.parcelas
+                {data.condicaoPagamento === 'Parcelado' && Number(data.parcelas) >= 2
                   ? `Parcelado em ${data.parcelas}x ${data.valorParcela ? `de ${formatCurrency(data.valorParcela)}` : ''}`
-                  : data.condicaoPagamento || 'A combinar'}
+                  : formatCondicaoOrcamento(data.condicaoPagamento, data.parcelas) || 'A combinar'}
               </span>
             </div>
             <div>

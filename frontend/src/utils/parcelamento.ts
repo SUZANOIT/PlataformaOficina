@@ -78,6 +78,15 @@ export const condicaoPagamentoLabel = (quantidadeParcelas: number): 'À vista' |
 export const formatCondicaoPagamento = (quantidadeParcelas: number) =>
   condicaoPagamentoLabel(quantidadeParcelas) === 'Parcelado' ? `Parcelado em ${quantidadeParcelas}x` : 'À vista';
 
+/**
+ * Forma de pagamento do orçamento: "Parcelado" com 1 parcela é "À vista";
+ * com 2 ou mais, "Parcelado em Nx". Outras condições aparecem como gravadas.
+ */
+export function formatCondicaoOrcamento(condicao?: string | null, parcelas?: number | null) {
+  if (condicao === 'Parcelado') return formatCondicaoPagamento(Number(parcelas) || 1);
+  return condicao || '';
+}
+
 export const rotuloParcela = (numero: number, total: number) => `${String(numero).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
 
 /** DD/MM/AAAA de uma data gravada como dia (vencimentos ao meio-dia UTC). */
