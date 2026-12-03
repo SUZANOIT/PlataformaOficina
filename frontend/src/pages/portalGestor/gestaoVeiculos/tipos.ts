@@ -99,3 +99,13 @@ export interface ManutencaoVeiculo {
   historicoStatus: { data: string; statusAnterior: string | null; status: string }[];
   atualizadoEm: string;
 }
+
+/** Indicadores do Histórico de Abastecimento (todos os registros do filtro). */
+export interface ResumoAbastecimentos {
+  quantidade: number; litros: number; valorTotal: number;
+  /** Total gasto ÷ litros (null sem litros) */
+  valorMedioLitro: number | null;
+  veiculos: number; tanquesCheios: number;
+}
+
+export interface CombustivelOpcao { codigo: string; nome: string; familia: string; ativo: boolean }

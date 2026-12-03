@@ -61,7 +61,8 @@ export const portalGestorApi = {
     checklists: (params: GestaoFiltros) => get<GV.ChecklistResumo[]>('/gestao-veiculos/checklists', params),
     checklist: (id: string) => get<GV.ChecklistCompleto>(`/gestao-veiculos/checklists/${id}`),
     abastecimentos: (params: GestaoFiltros & { ordem?: 'asc' | 'desc' }) =>
-      get<{ abastecimentos: GV.Abastecimento[]; resumo: { quantidade: number; litros: number; valorTotal: number } }>('/gestao-veiculos/abastecimentos', params),
+      get<{ abastecimentos: GV.Abastecimento[]; resumo: GV.ResumoAbastecimentos; temMais: boolean }>('/gestao-veiculos/abastecimentos', params),
+    combustiveis: () => get<GV.CombustivelOpcao[]>('/gestao-veiculos/combustiveis'),
     abastecimento: (id: string) => get<GV.Abastecimento>(`/gestao-veiculos/abastecimentos/${id}`),
     ocorrencia: (id: string) => get<GV.Ocorrencia>(`/gestao-veiculos/ocorrencias/${id}`),
     historico: (params: GestaoFiltros & { tipo?: string }) => get<{ eventos: GV.EventoHistorico[]; temMais: boolean }>('/gestao-veiculos/historico', params),
@@ -102,6 +103,10 @@ export interface GestaoFiltros {
   de?: string;
   ate?: string;
   limite?: number;
+  /** Abastecimentos: código do combustível */
+  combustivel?: string;
+  /** Abastecimentos: CHEIO ou PARCIAL (parcial inclui os registros sem a informação) */
+  tanque?: string;
 }
 
 export const apiErrorMessage = (e: any, fallback = 'Não foi possível concluir a operação.') =>

@@ -40,6 +40,10 @@ interface Filtros {
   de?: Date;
   ate?: Date;
   tipos: TipoRegistro[];
+  /** Abastecimentos: código do combustível */
+  combustivel?: string;
+  /** Abastecimentos: CHEIO = tanque cheio; PARCIAL = parcial ou não informado */
+  tanque?: 'CHEIO' | 'PARCIAL';
 }
 
 function lerFiltros(req: Request): Filtros {
@@ -51,6 +55,8 @@ function lerFiltros(req: Request): Filtros {
     de: dataFiltro(req.query.de),
     ate: dataFiltro(req.query.ate, true),
     tipos: tipo && (TIPOS as readonly string[]).includes(tipo) ? [tipo as TipoRegistro] : [...TIPOS],
+    combustivel: texto(req.query.combustivel, 40)?.toUpperCase(),
+    tanque: req.query.tanque === 'CHEIO' || req.query.tanque === 'PARCIAL' ? req.query.tanque : undefined,
   };
 }
 
@@ -75,6 +81,9 @@ const abastecimentoWhere = (scope: PortalScope, f: Filtros): Prisma.Abasteciment
   ...base(scope, f),
   ...(f.motoristaId ? { driverId: f.motoristaId } : {}),
   ...(periodo(f) ? { abastecidoEm: periodo(f) } : {}),
+  ...(f.combustivel ? { combustivel: f.combustivel } : {}),
+  // Parcial inclui os registros antigos sem a informação (nulo), como no cálculo de consumo
+  ...(f.tanque === 'CHEIO' ? { tanqueCheio: true } : f.tanque === 'PARCIAL' ? { OR: [{ tanqueCheio: false }, { tanqueCheio: null }] } : {}),
 });
 
 const ocorrenciaWhere = (scope: PortalScope, f: Filtros): Prisma.OcorrenciaWhereInput => ({
@@ -194,6 +203,22 @@ export const GestaoVeiculosPortalController = {
     }
   },
 
+  /** GET /gestao-veiculos/combustiveis — opções do filtro: combustíveis ativos e os já usados pelo cliente. */
+  async combustiveis(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const usados = await basePrisma.abastecimento.groupBy({ by: ['combustivel'], where: { companyId: scope.companyId, clientId: scope.clientId } });
+      const lista = await basePrisma.combustivel.findMany({
+        where: { OR: [{ ativo: true }, { codigo: { in: usados.map(u => u.combustivel) } }] },
+        select: { codigo: true, nome: true, familia: true, ativo: true },
+        orderBy: [{ ordem: 'asc' }, { nome: 'asc' }],
+      });
+      return res.json(lista);
+    } catch (error) {
+      return handlePortalError(res, error, 'gestaoVeiculos.combustiveis');
+    }
+  },
+
   /** GET /gestao-veiculos/motoristas — opções do filtro (motoristas do cliente). */
   async motoristas(req: Request, res: Response) {
     try {
@@ -286,18 +311,33 @@ export const GestaoVeiculosPortalController = {
       const scope = getPortalScope(req);
       const f = lerFiltros(req);
       const where = abastecimentoWhere(scope, f);
-      const [lista, soma] = await Promise.all([
+      const limite = limiteDe(req.query.limite, 100, 500);
+      const [lista, soma, porVeiculo, cheios] = await Promise.all([
         basePrisma.abastecimento.findMany({
           where,
           orderBy: { abastecidoEm: req.query.ordem === 'asc' ? 'asc' : 'desc' },
-          take: limiteDe(req.query.limite, 100, 500),
+          take: limite,
           include: abastecimentoInclude,
         }),
         basePrisma.abastecimento.aggregate({ where, _sum: { litros: true, valorTotal: true }, _count: true }),
+        basePrisma.abastecimento.groupBy({ by: ['vehicleId'], where }),
+        basePrisma.abastecimento.count({ where: { AND: [where, { tanqueCheio: true }] } }),
       ]);
+      const litros = Number(soma._sum.litros || 0);
+      const valorTotal = Number(soma._sum.valorTotal || 0);
       return res.json({
         abastecimentos: lista.map(abastecimentoView),
-        resumo: { quantidade: soma._count, litros: Number(soma._sum.litros || 0), valorTotal: Number(soma._sum.valorTotal || 0) },
+        // Indicadores de todos os abastecimentos do filtro (não só dos listados)
+        resumo: {
+          quantidade: soma._count,
+          litros,
+          valorTotal,
+          // Média ponderada: total gasto ÷ litros (não a média simples dos preços)
+          valorMedioLitro: litros > 0 ? Math.round((valorTotal / litros) * 1000) / 1000 : null,
+          veiculos: porVeiculo.length,
+          tanquesCheios: cheios,
+        },
+        temMais: soma._count > lista.length,
       });
     } catch (error) {
       return handlePortalError(res, error, 'gestaoVeiculos.abastecimentos');

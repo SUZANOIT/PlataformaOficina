@@ -57,11 +57,40 @@ A tabela `combustiveis` tem `codigo`, `nome`, `familia`, `ordem` e `ativo`.
   - O evento é gravado **sem valor**, para o combustível não entrar nos custos mensais da Gestão de Frotas da oficina, que somam eventos com valor.
 - **Imutabilidade:** o abastecimento continua imutável. A migração só acrescenta colunas.
 
-## Portal do Cliente
+## Portal do Cliente: Histórico de Abastecimento
 
-- **Abastecimentos:** coluna **Tanque** (Cheio / Parcial / —) e selo **data ajustada**.
-- **Detalhe:** mostra "Tanque após o abastecimento".
-- **Histórico de Veículos:** indica "(tanque cheio)".
+**Gestão de Veículos → Histórico de Abastecimento** (`/portal/gestao-veiculos/abastecimentos`; antes se chamava "Abastecimentos").
+
+### Indicadores
+
+Os indicadores consideram todos os abastecimentos do filtro, mesmo quando a tabela mostra só os 500 mais recentes.
+
+| Indicador | Cálculo |
+|---|---|
+| Quantidade de abastecimentos | Inclui quantos foram com tanque cheio |
+| Total de litros | Soma dos litros |
+| Valor total gasto | Soma dos totais |
+| Valor médio por litro | Total gasto ÷ litros (média ponderada, não a média simples dos preços) |
+| Veículos abastecidos | Veículos distintos |
+
+### Filtros
+
+- **Período, veículo, placa e motorista.**
+- **Combustível:** ativos e também os desativados que o cliente já usou.
+- **Tanque:** cheio ou parcial. "Parcial" inclui os registros antigos sem a informação, como no cálculo de consumo.
+- **Na URL:** os filtros ficam no endereço, então o link mantém a consulta.
+
+### Tabela
+
+- **Ordem:** do mais recente para o mais antigo.
+- **Colunas:** Data (com selo "data ajustada"), Veículo, Placa, Motorista, Combustível, Litros, R$/litro, Total, Quilometragem, Tanque e Comprovante.
+- **Comprovante:** o botão **Visualizar** abre o detalhe com a foto.
+- **Detalhe:** abre ao clicar na linha, e o link pode ser compartilhado.
+- **Detalhe do veículo:** a aba Abastecimento usa a mesma tabela e os mesmos filtros de combustível e tanque.
+
+### Histórico de Veículos
+
+Os abastecimentos aparecem com "(tanque cheio)" quando é o caso.
 
 ## API
 
@@ -69,6 +98,8 @@ A tabela `combustiveis` tem `codigo`, `nome`, `familia`, `ordem` e `ativo`.
 |---|---|---|
 | GET | `/app-motorista/combustiveis` | Combustíveis ativos, na ordem |
 | POST | `/app-motorista/abastecimentos` | Novo campo `tanqueCheio` (boolean). `combustivel` precisa existir e estar ativo |
+| GET | `/portal-gestor/gestao-veiculos/abastecimentos` | Filtros `de`, `ate`, `vehicleId`, `placa`, `motoristaId`, `combustivel`, `tanque` (CHEIO/PARCIAL) e `limite` (máx. 500). Devolve `resumo` (quantidade, litros, valorTotal, valorMedioLitro, veiculos, tanquesCheios) e `temMais` |
+| GET | `/portal-gestor/gestao-veiculos/combustiveis` | Opções do filtro de combustível |
 
 As respostas (app e portal) trazem `tanqueCheio`, `tanqueDescricao`, `dataAjustada`, `combustivelDescricao` e `combustivelFamilia`.
 
@@ -91,5 +122,13 @@ São 14 cenários:
 - data ajustada, limite de 7 dias, registro offline e data no futuro;
 - portal;
 - imutabilidade.
+
+`src/gestaoVeiculos/abastecimento.historico.test.ts` tem 8 cenários:
+- indicadores e média ponderada;
+- limite com indicadores de todos;
+- filtros de combustível, tanque, período, veículo, placa e motorista;
+- resultado vazio;
+- opções de combustível;
+- isolamento entre clientes.
 
 A suíte anterior da Gestão de Veículos continua passando. No app, os testes cobrem o tanque obrigatório e o ajuste de data: dias, hora, futuro e limite.

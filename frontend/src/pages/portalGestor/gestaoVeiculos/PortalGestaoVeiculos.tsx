@@ -15,7 +15,7 @@ import type { AtendimentoManutencao, RegistroRef } from './tipos';
  *   /portal/gestao-veiculos                  veículos do cliente
  *   /portal/gestao-veiculos/veiculos/:id     detalhe com abas Checklist, Abastecimento, Histórico e Manutenção
  *   /portal/gestao-veiculos/checklists       Checklist de Veículos
- *   /portal/gestao-veiculos/abastecimentos   Abastecimentos
+ *   /portal/gestao-veiculos/abastecimentos   Histórico de Abastecimento
  *   /portal/gestao-veiculos/historico        Histórico de Veículos
  */
 
@@ -123,38 +123,45 @@ function TabelaChecklists({ filtros, abrir, mostrarVeiculo = true }: { filtros: 
 }
 
 function TabelaAbastecimentos({ filtros, abrir, mostrarVeiculo = true }: { filtros: FiltrosTela; abrir: (r: RegistroRef) => void; mostrarVeiculo?: boolean }) {
-  const state = useLoad(() => gv.abastecimentos({ ...filtros, ordem: 'asc', limite: 500 }), [JSON.stringify(filtros)]);
+  const state = useLoad(() => gv.abastecimentos({ ...filtros, ordem: 'desc', limite: 500 }), [JSON.stringify(filtros)]);
   return (
     <Loadable state={state}>
-      {({ abastecimentos, resumo }) => (
+      {({ abastecimentos, resumo, temMais }) => (
         <>
-          <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-3">
-            <Stat label="Abastecimentos" value={resumo.quantidade} />
-            <Stat label="Litros" value={litrosTexto(resumo.litros)} />
-            <Stat label="Valor total" value={formatCurrency(resumo.valorTotal)} />
+          <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            <Stat label="Abastecimentos" value={resumo.quantidade} hint={resumo.quantidade ? `${resumo.tanquesCheios} com tanque cheio` : undefined} />
+            <Stat label="Total de litros" value={litrosTexto(resumo.litros)} />
+            <Stat label="Valor total gasto" value={formatCurrency(resumo.valorTotal)} />
+            <Stat label="Valor médio por litro" value={resumo.valorMedioLitro != null ? precoLitro(resumo.valorMedioLitro) : '—'} hint="Total gasto ÷ litros" />
+            <Stat label="Veículos abastecidos" value={resumo.veiculos} />
           </div>
           {abastecimentos.length === 0 ? <EmptyState message="Nenhum abastecimento encontrado." /> : (
-            <Table head={['Data e hora', ...(mostrarVeiculo ? ['Veículo'] : []), 'Motorista', 'Quilometragem', 'Combustível', 'Tanque', 'Litros', 'R$/litro', 'Total', 'Posto', 'Comprovante']}>
+            <Table head={['Data', ...(mostrarVeiculo ? ['Veículo', 'Placa'] : []), 'Motorista', 'Combustível', 'Litros', 'R$/litro', 'Total', 'Quilometragem', 'Tanque', 'Comprovante']}>
               {abastecimentos.map(a => (
                 <tr key={a.id} className="cursor-pointer hover:bg-muted/40" onClick={() => abrir({ tipo: 'ABASTECIMENTO', id: a.id })}>
                   <td className="whitespace-nowrap px-4 py-3">
                     <button type="button" className="text-link hover:underline" onClick={e => { e.stopPropagation(); abrir({ tipo: 'ABASTECIMENTO', id: a.id }); }}>{formatDateTime(a.abastecidoEm)}</button>
                     {a.dataAjustada && <span className="block text-[11px] font-semibold text-amber-800" title="Data informada pelo motorista, diferente do momento do registro">data ajustada</span>}
                   </td>
+                  {mostrarVeiculo && <td className="min-w-[9rem] px-4 py-3">{[a.veiculo.prefixo || a.veiculo.frota, `${a.veiculo.marca} ${a.veiculo.modelo}`].filter(Boolean).join(' · ')}</td>}
                   {mostrarVeiculo && <td className="whitespace-nowrap px-4 py-3 font-medium">{a.veiculo.placa}</td>}
                   <td className="px-4 py-3">{a.motorista.nome}</td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{kmTexto(a.km)}</td>
                   <td className="px-4 py-3">{a.combustivelDescricao}</td>
-                  <td className="whitespace-nowrap px-4 py-3">{a.tanqueCheio === true ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-800">Cheio</span> : a.tanqueCheio === false ? 'Parcial' : <span className="text-muted-foreground">—</span>}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{litrosTexto(a.litros)}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{precoLitro(a.valorLitro)}</td>
                   <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{formatCurrency(a.valorTotal)}</td>
-                  <td className="px-4 py-3">{a.posto.nome || '—'}{a.posto.cnpj && <span className="block text-xs text-muted-foreground">{a.posto.cnpj}</span>}</td>
-                  <td className="px-4 py-3">{a.arquivos.length ? `${a.arquivos.length} arquivo(s)` : <span className="text-muted-foreground">—</span>}</td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{kmTexto(a.km)}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{a.tanqueCheio === true ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-800">Cheio</span> : a.tanqueCheio === false ? 'Parcial' : <span className="text-muted-foreground" title="Registro anterior à informação do tanque">—</span>}</td>
+                  <td className="px-4 py-3">
+                    {a.arquivos.length
+                      ? <button type="button" className="text-link hover:underline" onClick={e => { e.stopPropagation(); abrir({ tipo: 'ABASTECIMENTO', id: a.id }); }}>Visualizar</button>
+                      : <span className="text-muted-foreground">—</span>}
+                  </td>
                 </tr>
               ))}
             </Table>
           )}
+          {temMais && <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">Mostrando os {abastecimentos.length} mais recentes de {resumo.quantidade}. Os indicadores consideram todos. Use os filtros para ver os demais.</p>}
         </>
       )}
     </Loadable>
@@ -349,9 +356,9 @@ export function GestaoAbastecimentos() {
   const { atual, abrir, fechar } = useRegistroAberto();
   return (
     <>
-      <Cabecalho titulo="Abastecimentos" descricao="Abastecimentos registrados pelos motoristas, em ordem cronológica, com comprovante." />
+      <Cabecalho titulo="Histórico de Abastecimento" descricao="Abastecimentos registrados pelos motoristas da frota no App Motorista, do mais recente ao mais antigo." />
       <Card>
-        <FiltrosBar valor={filtros} onChange={setFiltros} />
+        <FiltrosBar valor={filtros} onChange={setFiltros} comAbastecimento />
         <TabelaAbastecimentos filtros={filtros} abrir={abrir} />
       </Card>
       <RegistroModal registro={atual} onClose={fechar} abrir={abrir} />

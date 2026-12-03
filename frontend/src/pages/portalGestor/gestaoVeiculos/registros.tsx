@@ -6,7 +6,7 @@ import { portalGestorApi } from '../../../services/portalGestor';
 import { formatDateTime } from '../../../utils/vehicleStatus';
 import { EmptyState, Loadable, Modal, formatCurrency, inputClass, btnSecondary, useLoad } from '../ui';
 import type { Localizacao as Loc, RegistroRef, RespostaChecklist, Situacao } from './tipos';
-import { TIPOS_REGISTRO, TITULO_REGISTRO, kmTexto, litrosTexto, precoLitro, veiculoTexto, type FiltrosTela } from './util';
+import { TANQUE_OPCOES, TIPOS_REGISTRO, TITULO_REGISTRO, kmTexto, litrosTexto, precoLitro, veiculoTexto, type FiltrosTela } from './util';
 
 /** Componentes compartilhados da Gestão de Veículos (filtros, fotos, registros e linha do tempo). */
 
@@ -41,13 +41,14 @@ export function ChecklistStatus({ status, descricao }: { status: string; descric
 
 // ------------------------------------------------------------------ filtros
 /** Barra de filtros: veículo, placa, motorista, período e (opcional) tipo. */
-export function FiltrosBar({ valor, onChange, comTipo, semVeiculo }: { valor: FiltrosTela; onChange: (f: FiltrosTela) => void; comTipo?: boolean; semVeiculo?: boolean }) {
+export function FiltrosBar({ valor, onChange, comTipo, semVeiculo, comAbastecimento }: { valor: FiltrosTela; onChange: (f: FiltrosTela) => void; comTipo?: boolean; semVeiculo?: boolean; comAbastecimento?: boolean }) {
   const veiculos = useLoad(() => (semVeiculo ? Promise.resolve([]) : gv.veiculos()), [semVeiculo]);
   const motoristas = useLoad(() => gv.motoristas());
+  const combustiveis = useLoad(() => (comAbastecimento ? gv.combustiveis() : Promise.resolve([])), [comAbastecimento]);
   const set = (k: keyof FiltrosTela, v: string) => onChange({ ...valor, [k]: v || undefined });
   const algum = Object.values(valor).some(Boolean);
   return (
-    <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-6">
+    <div className={`grid gap-3 border-b border-border p-4 sm:grid-cols-2 ${comAbastecimento ? 'lg:grid-cols-4' : 'lg:grid-cols-6'}`}>
       {!semVeiculo && (
         <select aria-label="Filtrar por veículo" className={inputClass} value={valor.vehicleId || ''} onChange={e => set('vehicleId', e.target.value)}>
           <option value="">Todos os veículos</option>
@@ -69,7 +70,18 @@ export function FiltrosBar({ valor, onChange, comTipo, semVeiculo }: { valor: Fi
         <span className="shrink-0">Até</span>
         <input type="date" aria-label="Data final" className={inputClass} value={valor.ate || ''} onChange={e => set('ate', e.target.value)} />
       </label>
+      {comAbastecimento && (
+        <select aria-label="Filtrar por combustível" className={inputClass} value={valor.combustivel || ''} onChange={e => set('combustivel', e.target.value)}>
+          <option value="">Todos os combustíveis</option>
+          {(combustiveis.data || []).map(c => <option key={c.codigo} value={c.codigo}>{c.nome}{c.ativo ? '' : ' (desativado)'}</option>)}
+        </select>
+      )}
       <div className="flex gap-2">
+        {comAbastecimento && (
+          <select aria-label="Filtrar por tanque" className={inputClass} value={valor.tanque || ''} onChange={e => set('tanque', e.target.value)}>
+            {TANQUE_OPCOES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        )}
         {comTipo && (
           <select aria-label="Filtrar por tipo" className={inputClass} value={valor.tipo || ''} onChange={e => set('tipo', e.target.value)}>
             {TIPOS_REGISTRO.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
