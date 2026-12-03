@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonthsIso, formatDia, formatDocumento, previewCronograma, totalOrcamentos } from './parcelamento';
+import { addMonthsIso, condicaoPagamentoLabel, formatCondicaoPagamento, formatDia, formatDocumento, previewCronograma, totalOrcamentos } from './parcelamento';
 
 describe('Parcelamento — pré-visualização do cronograma', () => {
   it('divide com centavos na última parcela e soma exata', () => {
@@ -37,5 +37,18 @@ describe('Parcelamento — pré-visualização do cronograma', () => {
     expect(formatDia('2027-02-28T12:00:00.000Z')).toBe('28/02/2027');
     expect(formatDocumento('11222333000144')).toBe('11.222.333/0001-44');
     expect(formatDocumento('12345678901')).toBe('123.456.789-01');
+  });
+});
+
+describe('Pagamento — condição à vista ou parcelado', () => {
+  it('1 parcela é "À vista"', () => {
+    expect(condicaoPagamentoLabel(1)).toBe('À vista');
+    expect(formatCondicaoPagamento(1)).toBe('À vista');
+  });
+
+  it('2 ou mais parcelas é "Parcelado"', () => {
+    expect(condicaoPagamentoLabel(2)).toBe('Parcelado');
+    expect(formatCondicaoPagamento(2)).toBe('Parcelado em 2x');
+    expect(formatCondicaoPagamento(12)).toBe('Parcelado em 12x');
   });
 });

@@ -70,6 +70,14 @@ export function previewCronograma(quotes: QuotePreview[], quantidade: number, pr
 }
 
 /** Número da parcela com dois dígitos: 01/05. */
+/** Condição do pagamento: 1 parcela é à vista; "Parcelado" só a partir de 2 (mesma regra do backend). */
+export const condicaoPagamentoLabel = (quantidadeParcelas: number): 'À vista' | 'Parcelado' =>
+  Number(quantidadeParcelas) >= 2 ? 'Parcelado' : 'À vista';
+
+/** "À vista" (1 parcela) ou "Parcelado em Nx" (2 ou mais). */
+export const formatCondicaoPagamento = (quantidadeParcelas: number) =>
+  condicaoPagamentoLabel(quantidadeParcelas) === 'Parcelado' ? `Parcelado em ${quantidadeParcelas}x` : 'À vista';
+
 export const rotuloParcela = (numero: number, total: number) => `${String(numero).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
 
 /** DD/MM/AAAA de uma data gravada como dia (vencimentos ao meio-dia UTC). */

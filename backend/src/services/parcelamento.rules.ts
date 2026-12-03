@@ -33,6 +33,13 @@ export const QUOTE_STATUS_NAO_PARCELAVEIS = ['Pago', 'PAGO', 'Cancelado', 'CANCE
 /** Origem gravada nas contas a receber das parcelas. */
 export const ORIGEM_PARCELAMENTO = 'PARCELAMENTO';
 
+/**
+ * Condição exibida para os orçamentos de um pagamento: com uma única parcela o
+ * pagamento é à vista; "Parcelado" só a partir de 2 parcelas.
+ */
+export const condicaoPagamentoLabel = (quantidadeParcelas: number): 'À vista' | 'Parcelado' =>
+  Number(quantidadeParcelas) >= 2 ? 'Parcelado' : 'À vista';
+
 export const codigoParcelamento = (numero: number) => `PARC-${String(numero).padStart(5, '0')}`;
 
 export const toCents = (v: number) => Math.round(Number(v) * 100);

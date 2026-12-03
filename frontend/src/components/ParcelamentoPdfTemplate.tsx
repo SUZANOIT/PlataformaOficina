@@ -1,7 +1,7 @@
 import { forwardRef } from 'react';
 import { mcaLogoBase64 } from '../assets/mcaLogoBase64';
 import type { EmpresaPdf } from '../services/parcelamento';
-import { formatBRL, formatDia, formatDocumento, formatInstante, STATUS_PARCELA, rotuloParcela } from '../utils/parcelamento';
+import { formatBRL, formatDia, formatDocumento, formatInstante, STATUS_PARCELA, formatCondicaoPagamento, rotuloParcela } from '../utils/parcelamento';
 
 /**
  * Dados mínimos do demonstrativo. Serve para o parcelamento salvo (visualização
@@ -123,7 +123,7 @@ export const ParcelamentoPdfTemplate = forwardRef<HTMLDivElement, { data: Parcel
       <div className="mb-6 avoid-page-break" style={{ display: 'flex', gap: '12px' }}>
         {[
           ['Valor total', formatBRL(data.valorTotal)],
-          ['Parcelas', `${data.parcelas.length}x`],
+          ['Condição', formatCondicaoPagamento(data.parcelas.length)],
           ['Modalidade', data.modalidadeLabel],
           ...(data.resumo ? [['Pago', formatBRL(data.resumo.valorPago)], ['Em aberto', formatBRL(data.resumo.valorEmAberto)]] : []),
         ].map(([label, value]) => (

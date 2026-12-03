@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert';
 import {
-  alocarProporcional, buildCronograma, codigoParcelamento, conferirCronograma, rotuloParcela, dateOnly, parcelaStatusFromReceivable, parseDueDate, resumoParcelas,
+  alocarProporcional, buildCronograma, codigoParcelamento, condicaoPagamentoLabel, conferirCronograma, rotuloParcela, dateOnly, parcelaStatusFromReceivable, parseDueDate, resumoParcelas,
   situacaoParcela, statusParcelamento, toCents,
 } from './parcelamento.rules';
 
@@ -130,6 +130,13 @@ t('Conferência de consistência antes de gravar', () => {
   const somaErrada = { ...c, parcelas: c.parcelas.map((p, i) => (i === 2 ? { ...p, valor: p.valor + 0.01 } : p)) };
   assert.match(conferirCronograma(somaErrada, quotes, 3)!, /não confere/);
   assert.match(conferirCronograma(c, [{ id: 'a', numeroOrcamento: 1, total: 100 }, { id: 'b', numeroOrcamento: 2, total: 50 }], 3)!, /não confere/);
+});
+
+t('Condição do pagamento: 1 parcela é À vista, 2 ou mais é Parcelado', () => {
+  assert.strictEqual(condicaoPagamentoLabel(1), 'À vista');
+  assert.strictEqual(condicaoPagamentoLabel(0), 'À vista');
+  assert.strictEqual(condicaoPagamentoLabel(2), 'Parcelado');
+  assert.strictEqual(condicaoPagamentoLabel(12), 'Parcelado');
 });
 
 console.log(`\n${n} testes passaram.`);

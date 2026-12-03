@@ -15,7 +15,7 @@ const quote = (numero: number) => ({
 
 const parcela = (numero: number) => ({
   id: `p${numero}`, numero, valor: 100, vencimento: new Date('2027-02-10T12:00:00Z'), status: 'AGUARDANDO', dataPagamento: null,
-  alocacao: [] as any[], anexos: [], receivable: null,
+  alocacao: [], anexos: [], receivable: null,
 });
 
 function pagamento(quantidadeParcelas: number, status = 'ATIVO') {
@@ -31,17 +31,27 @@ function pagamento(quantidadeParcelas: number, status = 'ATIVO') {
 }
 
 const statusPortal = (p: any) => serializeParcelamento(p, { portal: true, today: '2027-01-15' }).orcamentos.map(o => o.status);
-const statusOficina = (p: any) => serializeParcelamento(p, { today: '2027-01-15' }).orcamentos.map(o => o.status);
 
-t('Pagamento em aberto: orçamento aparece "Parcelado" no portal', () => {
-  assert.deepStrictEqual(statusPortal(pagamento(2)), ['Parcelado']);
+t('Pagamento com 1 parcela aparece como "À vista" no portal', () => {
+  assert.deepStrictEqual(statusPortal(pagamento(1)), ['À vista']);
 });
 
-t('Pagamento concluído: orçamento aparece "Pago" no portal; a oficina vê o status real', () => {
+t('Pagamento com 2 ou mais parcelas continua "Parcelado" no portal', () => {
+  assert.deepStrictEqual(statusPortal(pagamento(2)), ['Parcelado']);
+  assert.deepStrictEqual(statusPortal(pagamento(12)), ['Parcelado']);
+});
+
+t('Pagamento cancelado mostra o status real do orçamento; a oficina sempre vê o status real', () => {
+  assert.deepStrictEqual(statusPortal(pagamento(1, 'CANCELADO')), ['Aprovado']);
+  assert.deepStrictEqual(serializeParcelamento(pagamento(1), { today: '2027-01-15' }).orcamentos.map(o => o.status), ['Aprovado']);
+});
+
+t('Pagamento com todas as parcelas pagas: orçamento aparece "Pago" no portal', () => {
   const p = pagamento(1, 'CONCLUIDO');
   p.parcelas[0].status = 'PAGO';
   assert.deepStrictEqual(statusPortal(p), ['Pago']);
-  assert.deepStrictEqual(statusOficina(p), ['Aprovado']);
+  // a oficina continua vendo o status real do orçamento
+  assert.deepStrictEqual(serializeParcelamento(p, { today: '2027-01-15' }).orcamentos.map(o => o.status), ['Aprovado']);
 });
 
 t('Orçamento quitado pelas parcelas que o cobram, mesmo com o pagamento ainda ativo', () => {
@@ -53,15 +63,11 @@ t('Orçamento quitado pelas parcelas que o cobram, mesmo com o pagamento ainda a
   assert.deepStrictEqual(statusPortal(p), ['Pago', 'Parcelado']);
 });
 
-t('1 de 2 parcelas pagas não quita o orçamento', () => {
+t('Parcela paga parcialmente não quita: 1 de 2 pagas continua "Parcelado"', () => {
   const p = pagamento(2);
   p.parcelas.forEach((x: any) => { x.alocacao = [{ quoteId: 'q10', numeroOrcamento: 10, valor: 50 }]; });
   p.parcelas[0].status = 'PAGO';
   assert.deepStrictEqual(statusPortal(p), ['Parcelado']);
-});
-
-t('Pagamento cancelado mostra o status real do orçamento', () => {
-  assert.deepStrictEqual(statusPortal(pagamento(1, 'CANCELADO')), ['Aprovado']);
 });
 
 console.log(`\n${n} testes passaram.`);

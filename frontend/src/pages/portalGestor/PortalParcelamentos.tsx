@@ -5,7 +5,7 @@ import { apiErrorMessage, portalGestorApi } from '../../services/portalGestor';
 import type { EmpresaPdf, ParcelamentoDetalhe } from '../../services/parcelamento';
 import { ParcelamentoPdfTemplate } from '../../components/ParcelamentoPdfTemplate';
 import { useGeneratePdf } from '../../hooks/useGeneratePdf';
-import { formatBRL, formatDia, formatInstante, STATUS_PARCELA, STATUS_PARCELAMENTO, toPdfData, rotuloParcela } from '../../utils/parcelamento';
+import { formatBRL, formatDia, formatInstante, STATUS_PARCELA, STATUS_PARCELAMENTO, formatCondicaoPagamento, toPdfData, rotuloParcela } from '../../utils/parcelamento';
 import { Card, EmptyState, Loadable, Stat, Table, btnSecondary, useLoad } from './ui';
 
 function Badge({ map, status }: { map: Record<string, { label: string; className: string }>; status: string }) {
@@ -39,7 +39,7 @@ function ParcelamentoCard({ p, empresa }: { p: ParcelamentoDetalhe; empresa: Emp
             <Badge map={STATUS_PARCELAMENTO} status={p.status} />
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            {formatBRL(p.valorTotal)} em {p.quantidadeParcelas}x • {p.modalidadeLabel} • criado em {formatInstante(p.createdAt)}
+            {formatBRL(p.valorTotal)} • {formatCondicaoPagamento(p.quantidadeParcelas)} • {p.modalidadeLabel} • criado em {formatInstante(p.createdAt)}
           </p>
         </div>
         <button
