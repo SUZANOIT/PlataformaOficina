@@ -2,6 +2,7 @@ import { api } from './api';
 import { authStorage } from '../utils/auth';
 import type { EmpresaPdf, ParcelamentoDetalhe } from './parcelamento';
 import type * as GV from '../pages/portalGestor/gestaoVeiculos/tipos';
+import type * as CK from '../pages/portalGestor/checklist/tipos';
 
 /** Cliente HTTP do Portal do Gestor de Frota (todas as rotas são filtradas pela empresa no backend). */
 const get = async <T = any>(path: string, params?: Record<string, any>) => (await api.get<T>(`/portal-gestor${path}`, { params })).data;
@@ -55,11 +56,16 @@ export const portalGestorApi = {
   gestaoVeiculos: {
     veiculos: (params?: { busca?: string; motoristaId?: string }) => get<GV.VeiculoGestao[]>('/gestao-veiculos/veiculos', params),
     veiculo: (id: string) => get<GV.VeiculoDetalhe>(`/gestao-veiculos/veiculos/${id}`),
+    manutencao: (id: string) => get<GV.ManutencaoVeiculo>(`/gestao-veiculos/veiculos/${id}/manutencao`),
     motoristas: () => get<GV.MotoristaOpcao[]>('/gestao-veiculos/motoristas'),
     checklists: (params: GestaoFiltros) => get<GV.ChecklistResumo[]>('/gestao-veiculos/checklists', params),
     checklist: (id: string) => get<GV.ChecklistCompleto>(`/gestao-veiculos/checklists/${id}`),
     abastecimentos: (params: GestaoFiltros & { ordem?: 'asc' | 'desc' }) =>
-      get<{ abastecimentos: GV.Abastecimento[]; resumo: { quantidade: number; litros: number; valorTotal: number } }>('/gestao-veiculos/abastecimentos', params),
+      get<{ abastecimentos: GV.Abastecimento[]; resumo: GV.ResumoAbastecimentos; temMais: boolean }>('/gestao-veiculos/abastecimentos', params),
+    combustiveis: () => get<GV.CombustivelOpcao[]>('/gestao-veiculos/combustiveis'),
+    /** Dashboard de Combustível: datas AAAA-MM-DD; veiculos = ids separados por vírgula. */
+    dashboardCombustivel: (params: { de?: string; ate?: string; granularidade?: GV.GranularidadeDashboard; veiculos?: string; placa?: string; motoristaId?: string; combustivel?: string }) =>
+      get<GV.DashboardCombustivel>('/gestao-veiculos/combustivel/dashboard', params),
     abastecimento: (id: string) => get<GV.Abastecimento>(`/gestao-veiculos/abastecimentos/${id}`),
     ocorrencia: (id: string) => get<GV.Ocorrencia>(`/gestao-veiculos/ocorrencias/${id}`),
     historico: (params: GestaoFiltros & { tipo?: string }) => get<{ eventos: GV.EventoHistorico[]; temMais: boolean }>('/gestao-veiculos/historico', params),
@@ -68,6 +74,19 @@ export const portalGestorApi = {
       const r = await api.get<Blob>(`/portal-gestor/gestao-veiculos/arquivos/${id}/conteudo`, { responseType: 'blob' });
       return URL.createObjectURL(r.data);
     },
+  },
+
+  // Gestão de Checklist: checklist do App Motorista configurado pelo cliente (versionado)
+  checklist: {
+    configuracao: () => get<CK.Configuracao>('/checklist'),
+    personalizar: async () => (await api.post<CK.Configuracao>('/portal-gestor/checklist/personalizar')).data,
+    salvarCategoria: async (dados: CK.CategoriaForm & { versao: number }, id?: string) =>
+      (id ? await api.put<CK.Configuracao>(`/portal-gestor/checklist/categorias/${id}`, dados) : await api.post<CK.Configuracao>('/portal-gestor/checklist/categorias', dados)).data,
+    excluirCategoria: async (id: string, versao: number) => (await api.delete<CK.Configuracao>(`/portal-gestor/checklist/categorias/${id}`, { params: { versao } })).data,
+    salvarItem: async (dados: CK.ItemForm & { versao: number }, id?: string) =>
+      (id ? await api.put<CK.Configuracao>(`/portal-gestor/checklist/itens/${id}`, dados) : await api.post<CK.Configuracao>('/portal-gestor/checklist/itens', dados)).data,
+    excluirItem: async (id: string, versao: number) => (await api.delete<CK.Configuracao>(`/portal-gestor/checklist/itens/${id}`, { params: { versao } })).data,
+    versoes: () => get<{ versoes: CK.Versao[] }>('/checklist/versoes'),
   },
 
   meuAcesso: () => get('/meu-acesso'),
@@ -87,6 +106,10 @@ export interface GestaoFiltros {
   de?: string;
   ate?: string;
   limite?: number;
+  /** Abastecimentos: código do combustível */
+  combustivel?: string;
+  /** Abastecimentos: CHEIO ou PARCIAL (parcial inclui os registros sem a informação) */
+  tanque?: string;
 }
 
 export const apiErrorMessage = (e: any, fallback = 'Não foi possível concluir a operação.') =>

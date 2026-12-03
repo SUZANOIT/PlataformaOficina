@@ -9,13 +9,14 @@ import { AppError, DriverScope, getDriverScope, handleAppError } from '../appMot
 import { buscarVeiculoAutorizado } from '../appMotorista/appMotorista.veiculos';
 import { autorDaInspecao, dispositivoDaSessao, doAutor, localizacaoSchema } from '../appMotorista/appMotorista.inspecoes';
 import {
-  abastecimentoInclude, abastecimentoView, arquivoSelect, arquivoView, cnpjValido, COMBUSTIVEIS_ABASTECIMENTO, EXTENSAO,
+  abastecimentoInclude, abastecimentoView, arquivoSelect, arquivoView, cnpjValido, dataFoiAjustada, EXTENSAO, MAX_AJUSTE_DATA_DIAS, tanqueDescricao,
   MAX_ARQUIVOS_POR_REGISTRO, MAX_TAMANHO_ARQUIVO, tipoPorAssinatura, TIPOS_ARQUIVO, totalConfere,
 } from './gestaoVeiculos.common';
 import { ArmazenamentoIndisponivel, descartarArquivo, salvarArquivo, sha256 } from './gestaoVeiculos.storage';
 
 /**
  * Gestão de Veículos — API do App Motorista (montada em /app-motorista):
+ *   GET  /combustiveis              lista de combustíveis ativos (mantida no banco)
  *   POST /abastecimentos            registro de abastecimento (idempotente pelo id do aparelho)
  *   GET  /abastecimentos            abastecimentos do próprio usuário (?vehicleId=)
  *   GET  /abastecimentos/:id        detalhe (só do autor)
@@ -31,7 +32,9 @@ const abastecimentoSchema = z.object({
   id: z.string().uuid(),
   vehicleId: z.string().min(1).max(64),
   km: z.number().int().min(0).max(9_999_999),
-  combustivel: z.enum(COMBUSTIVEIS_ABASTECIMENTO),
+  combustivel: z.string().trim().min(1).max(40),
+  // Obrigatório no app atual; versões anteriores não enviam (fica nulo = parcial)
+  tanqueCheio: z.boolean().nullish(),
   litros: z.number().positive().max(5_000),
   valorLitro: z.number().positive().max(100),
   valorTotal: z.number().positive().max(1_000_000),
@@ -57,6 +60,8 @@ function hashAbastecimento(scope: DriverScope, body: z.infer<typeof abasteciment
     litros: arredonda(body.litros, 3), valorLitro: arredonda(body.valorLitro, 3), valorTotal: arredonda(body.valorTotal, 2),
     postoNome: body.postoNome || null, postoCnpj, observacoes: body.observacoes || null,
     abastecidoEm: body.abastecidoEm.toISOString(), criadoEm: body.criadoEm.toISOString(),
+    // Só entra no hash quando enviado: reenvios de versões anteriores continuam idempotentes
+    ...(body.tanqueCheio != null ? { tanqueCheio: body.tanqueCheio } : {}),
     autor: { tipo: scope.tipo, id: scope.driverId || scope.userId },
     ...(body.localizacao ? { localizacao: body.localizacao } : {}),
   });
@@ -117,6 +122,13 @@ export const GestaoVeiculosAppController = {
       if (body.abastecidoEm.getTime() > limite || body.criadoEm.getTime() > limite) {
         throw new AppError(422, 'Data e hora do aparelho inválidas. Ajuste o relógio do celular.', 'DATA_INVALIDA');
       }
+      // Data ajustada pelo motorista: no máximo 7 dias antes do registro (o registro offline conta do momento em que foi feito)
+      if (body.criadoEm.getTime() - body.abastecidoEm.getTime() > MAX_AJUSTE_DATA_DIAS * 86400_000) {
+        throw new AppError(422, `A data do abastecimento pode ser ajustada em até ${MAX_AJUSTE_DATA_DIAS} dias.`, 'DATA_FORA_DO_LIMITE');
+      }
+      const combustivel = await basePrisma.combustivel.findUnique({ where: { codigo: body.combustivel } });
+      if (!combustivel || !combustivel.ativo) throw new AppError(422, 'Combustível inválido. Atualize a lista e escolha de novo.', 'COMBUSTIVEL_INVALIDO');
+      const dataAjustada = dataFoiAjustada(body.abastecidoEm, body.criadoEm);
 
       const autor = await autorDaInspecao(scope);
       const dispositivo = await dispositivoDaSessao(scope);
@@ -128,7 +140,7 @@ export const GestaoVeiculosAppController = {
             data: {
               id: body.id, companyId: scope.companyId, clientId: scope.clientId!, vehicleId: veiculo.id, subfrota: veiculo.subfrota || null,
               driverId: scope.driverId, userId: scope.userId, autorNome: autor.nome, autorCpf: autor.cpf,
-              km: body.km, combustivel: body.combustivel,
+              km: body.km, combustivel: body.combustivel, tanqueCheio: body.tanqueCheio ?? null, dataAjustada,
               litros: arredonda(body.litros, 3), valorLitro: arredonda(body.valorLitro, 3), valorTotal: arredonda(body.valorTotal, 2),
               postoNome: body.postoNome || null, postoCnpj, observacoes: body.observacoes || null,
               latitude: body.localizacao?.latitude ?? null, longitude: body.localizacao?.longitude ?? null,
@@ -136,6 +148,13 @@ export const GestaoVeiculosAppController = {
               abastecidoEm: body.abastecidoEm, criadoEm: body.criadoEm, dispositivo: dispositivo || null, conteudoHash: hash,
             },
             include: abastecimentoInclude,
+          });
+          // Histórico do veículo (sem valor: o combustível não entra nos custos da oficina)
+          await tx.vehicleEvent.create({
+            data: {
+              veiculoId: veiculo.id, tipo: 'ABASTECIMENTO', data: body.abastecidoEm, km: body.km, abastecimentoId: body.id,
+              descricao: `Abastecimento pelo App Motorista: ${body.litros.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} L de ${combustivel.nome} · ${tanqueDescricao(body.tanqueCheio ?? null).toLowerCase()}${dataAjustada ? ' · data ajustada' : ''} · ${autor.nome}`,
+            },
           });
           // KM informado atualiza o cadastro só para cima (mesma regra do checklist)
           if (body.km > veiculo.kmAtual) {
@@ -166,6 +185,17 @@ export const GestaoVeiculosAppController = {
       return res.status(201).json({ ...abastecimentoView(criado), duplicado: false });
     } catch (error) {
       return handleAppError(res, error, 'abastecimentos.enviar');
+    }
+  },
+
+  /** GET /app-motorista/combustiveis — combustíveis ativos, na ordem da lista. */
+  async combustiveis(req: Request, res: Response) {
+    try {
+      getDriverScope(req);
+      const lista = await basePrisma.combustivel.findMany({ where: { ativo: true }, select: { codigo: true, nome: true, familia: true }, orderBy: [{ ordem: 'asc' }, { nome: 'asc' }] });
+      return res.json({ combustiveis: lista });
+    } catch (error) {
+      return handleAppError(res, error, 'combustiveis.listar');
     }
   },
 

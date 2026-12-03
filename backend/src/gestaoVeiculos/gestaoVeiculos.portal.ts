@@ -1,9 +1,11 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { basePrisma } from '../lib/prisma';
+import { manutencaoDoVeiculo } from './manutencaoVeiculo';
+import { dashboardCombustivel, Granularidade, GRANULARIDADES, lerPeriodo } from './combustivelDashboard';
 import { getPortalScope, handlePortalError, PortalScope, vehicleWhere } from '../portalGestor/portalGestor.scope';
-import { CATEGORIAS } from '../checklist/checklist.padrao';
-import { situacaoSelect, situacaoVeiculo, STATUS_DESCRICAO } from '../checklist/checklist.service';
+import { VALOR_ROTULO } from '../checklist/checklist.padrao';
+import { nomeCategoria, ordenarRespostas, situacaoSelect, situacaoVeiculo, STATUS_DESCRICAO } from '../checklist/checklist.service';
 import { normalizeVehicleStatus } from '../services/vehicleStatus.service';
 import { abastecimentoInclude, abastecimentoView, arquivoSelect, arquivoView, COMBUSTIVEL_ROTULO, TIPO_ARQUIVO_ROTULO } from './gestaoVeiculos.common';
 import { lerArquivo } from './gestaoVeiculos.storage';
@@ -39,6 +41,10 @@ interface Filtros {
   de?: Date;
   ate?: Date;
   tipos: TipoRegistro[];
+  /** Abastecimentos: código do combustível */
+  combustivel?: string;
+  /** Abastecimentos: CHEIO = tanque cheio; PARCIAL = parcial ou não informado */
+  tanque?: 'CHEIO' | 'PARCIAL';
 }
 
 function lerFiltros(req: Request): Filtros {
@@ -50,6 +56,8 @@ function lerFiltros(req: Request): Filtros {
     de: dataFiltro(req.query.de),
     ate: dataFiltro(req.query.ate, true),
     tipos: tipo && (TIPOS as readonly string[]).includes(tipo) ? [tipo as TipoRegistro] : [...TIPOS],
+    combustivel: texto(req.query.combustivel, 40)?.toUpperCase(),
+    tanque: req.query.tanque === 'CHEIO' || req.query.tanque === 'PARCIAL' ? req.query.tanque : undefined,
   };
 }
 
@@ -74,6 +82,9 @@ const abastecimentoWhere = (scope: PortalScope, f: Filtros): Prisma.Abasteciment
   ...base(scope, f),
   ...(f.motoristaId ? { driverId: f.motoristaId } : {}),
   ...(periodo(f) ? { abastecidoEm: periodo(f) } : {}),
+  ...(f.combustivel ? { combustivel: f.combustivel } : {}),
+  // Parcial inclui os registros antigos sem a informação (nulo), como no cálculo de consumo
+  ...(f.tanque === 'CHEIO' ? { tanqueCheio: true } : f.tanque === 'PARCIAL' ? { OR: [{ tanqueCheio: false }, { tanqueCheio: null }] } : {}),
 });
 
 const ocorrenciaWhere = (scope: PortalScope, f: Filtros): Prisma.OcorrenciaWhereInput => ({
@@ -181,6 +192,58 @@ export const GestaoVeiculosPortalController = {
     }
   },
 
+  /** GET /gestao-veiculos/veiculos/:id/manutencao — status e OS do veículo, os mesmos dados do App Motorista. */
+  async manutencao(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const v = await basePrisma.vehicle.findFirst({ where: vehicleWhere(scope, { id: String(req.params.id) }), select: { id: true } });
+      if (!v) throw naoEncontrado('Veículo não encontrado');
+      return res.json(await manutencaoDoVeiculo(scope.companyId, v.id, { incluirStatusOs: true }));
+    } catch (error) {
+      return handlePortalError(res, error, 'gestaoVeiculos.manutencao');
+    }
+  },
+
+  /**
+   * GET /gestao-veiculos/combustivel/dashboard?de=&ate=&granularidade=dia|semana|mes&veiculos=id,id&placa=&motoristaId=&combustivel=
+   * Dashboard de Combustível: abastecimentos e consumo pelo método de tanque cheio.
+   */
+  async dashboardCombustivel(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const periodo = lerPeriodo(req.query.de, req.query.ate);
+      if (!periodo) return res.status(400).json({ error: 'Período inválido: a data inicial deve ser antes da final, em até 2 anos.', code: 'PERIODO_INVALIDO' });
+      const g = texto(req.query.granularidade, 10) as Granularidade | undefined;
+      const veiculos = (texto(req.query.veiculos, 4000) || '').split(',').map(v => v.trim()).filter(Boolean).slice(0, 200);
+      return res.json(await dashboardCombustivel(scope, {
+        ...periodo,
+        granularidade: g && GRANULARIDADES.includes(g) ? g : 'semana',
+        vehicleIds: veiculos.length ? veiculos : undefined,
+        placa: texto(req.query.placa, 10)?.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || undefined,
+        motoristaId: texto(req.query.motoristaId),
+        combustivel: texto(req.query.combustivel, 40)?.toUpperCase(),
+      }));
+    } catch (error) {
+      return handlePortalError(res, error, 'gestaoVeiculos.dashboardCombustivel');
+    }
+  },
+
+  /** GET /gestao-veiculos/combustiveis — opções do filtro: combustíveis ativos e os já usados pelo cliente. */
+  async combustiveis(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const usados = await basePrisma.abastecimento.groupBy({ by: ['combustivel'], where: { companyId: scope.companyId, clientId: scope.clientId } });
+      const lista = await basePrisma.combustivel.findMany({
+        where: { OR: [{ ativo: true }, { codigo: { in: usados.map(u => u.combustivel) } }] },
+        select: { codigo: true, nome: true, familia: true, ativo: true },
+        orderBy: [{ ordem: 'asc' }, { nome: 'asc' }],
+      });
+      return res.json(lista);
+    } catch (error) {
+      return handlePortalError(res, error, 'gestaoVeiculos.combustiveis');
+    }
+  },
+
   /** GET /gestao-veiculos/motoristas — opções do filtro (motoristas do cliente). */
   async motoristas(req: Request, res: Response) {
     try {
@@ -238,8 +301,10 @@ export const GestaoVeiculosPortalController = {
       });
       if (!i) throw naoEncontrado('Checklist não encontrado');
       const fotos = i.arquivos.map(arquivoView);
+      i.respostas = ordenarRespostas(i.respostas);
       const resposta = (r: (typeof i.respostas)[number]) => ({
-        itemId: r.itemId, categoria: r.categoria, categoriaNome: CATEGORIAS[r.categoria] || r.categoria, descricao: r.descricao,
+        itemId: r.itemId, categoria: r.categoria, categoriaNome: nomeCategoria(r), descricao: r.descricao,
+        tipoResposta: r.tipoResposta, valor: r.valor, valorRotulo: r.valor ? VALOR_ROTULO[r.valor] || r.valor : VALOR_ROTULO[r.resposta] || r.resposta,
         gravidade: r.gravidade, gravidadeDescricao: GRAVIDADE_ROTULO[r.gravidade] || r.gravidade, impeditivo: r.impeditivo,
         resposta: r.resposta, observacao: r.observacao, respondidoEm: r.respondidoEm, novaAvaria: r.novaAvaria,
         fotos: fotos.filter(fo => fo.itemId === r.itemId).map(fo => fo.id),
@@ -271,18 +336,33 @@ export const GestaoVeiculosPortalController = {
       const scope = getPortalScope(req);
       const f = lerFiltros(req);
       const where = abastecimentoWhere(scope, f);
-      const [lista, soma] = await Promise.all([
+      const limite = limiteDe(req.query.limite, 100, 500);
+      const [lista, soma, porVeiculo, cheios] = await Promise.all([
         basePrisma.abastecimento.findMany({
           where,
           orderBy: { abastecidoEm: req.query.ordem === 'asc' ? 'asc' : 'desc' },
-          take: limiteDe(req.query.limite, 100, 500),
+          take: limite,
           include: abastecimentoInclude,
         }),
         basePrisma.abastecimento.aggregate({ where, _sum: { litros: true, valorTotal: true }, _count: true }),
+        basePrisma.abastecimento.groupBy({ by: ['vehicleId'], where }),
+        basePrisma.abastecimento.count({ where: { AND: [where, { tanqueCheio: true }] } }),
       ]);
+      const litros = Number(soma._sum.litros || 0);
+      const valorTotal = Number(soma._sum.valorTotal || 0);
       return res.json({
         abastecimentos: lista.map(abastecimentoView),
-        resumo: { quantidade: soma._count, litros: Number(soma._sum.litros || 0), valorTotal: Number(soma._sum.valorTotal || 0) },
+        // Indicadores de todos os abastecimentos do filtro (não só dos listados)
+        resumo: {
+          quantidade: soma._count,
+          litros,
+          valorTotal,
+          // Média ponderada: total gasto ÷ litros (não a média simples dos preços)
+          valorMedioLitro: litros > 0 ? Math.round((valorTotal / litros) * 1000) / 1000 : null,
+          veiculos: porVeiculo.length,
+          tanquesCheios: cheios,
+        },
+        temMais: soma._count > lista.length,
       });
     } catch (error) {
       return handlePortalError(res, error, 'gestaoVeiculos.abastecimentos');
@@ -318,7 +398,7 @@ export const GestaoVeiculosPortalController = {
       });
       if (!o) throw naoEncontrado('Ocorrência não encontrada');
       return res.json({
-        id: o.id, categoria: o.categoria, categoriaNome: CATEGORIAS[o.categoria] || o.categoria, item: o.item, observacao: o.observacao,
+        id: o.id, categoria: o.categoria, categoriaNome: nomeCategoria(o), item: o.item, observacao: o.observacao,
         gravidade: o.gravidade, gravidadeDescricao: GRAVIDADE_ROTULO[o.gravidade] || o.gravidade, impeditiva: o.impeditiva, novaAvaria: o.novaAvaria,
         status: o.status, resolucao: o.resolucao, resolvidaEm: o.resolvidaEm, criadaEm: o.createdAt,
         veiculo: o.vehicle,
@@ -350,7 +430,7 @@ export const GestaoVeiculosPortalController = {
         }) : [],
         quer('ABASTECIMENTO') ? basePrisma.abastecimento.findMany({
           where: abastecimentoWhere(scope, f), orderBy: { abastecidoEm: 'desc' }, take: limite + 1,
-          select: { id: true, km: true, combustivel: true, litros: true, valorTotal: true, postoNome: true, autorNome: true, abastecidoEm: true, recebidoEm: true, vehicle: { select: veiculoResumoSelect } },
+          select: { id: true, km: true, combustivel: true, combustivelRef: { select: { nome: true } }, tanqueCheio: true, litros: true, valorTotal: true, postoNome: true, autorNome: true, abastecidoEm: true, recebidoEm: true, vehicle: { select: veiculoResumoSelect } },
         }) : [],
         quer('OCORRENCIA') ? basePrisma.ocorrencia.findMany({
           where: ocorrenciaWhere(scope, f), orderBy: { inspecao: { finalizadaEm: 'desc' } }, take: limite + 1,
@@ -375,7 +455,7 @@ export const GestaoVeiculosPortalController = {
         eventos.push({
           tipo: 'ABASTECIMENTO', id: a.id, data: a.abastecidoEm, sincronizadoEm: a.recebidoEm, veiculo: a.vehicle, motorista: a.autorNome,
           titulo: 'Abastecimento',
-          descricao: `${Number(a.litros).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} L de ${COMBUSTIVEL_ROTULO[a.combustivel] || a.combustivel} · ${Number(a.valorTotal).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} · ${a.km.toLocaleString('pt-BR')} km${a.postoNome ? ` · ${a.postoNome}` : ''}`,
+          descricao: `${Number(a.litros).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} L de ${a.combustivelRef?.nome || COMBUSTIVEL_ROTULO[a.combustivel] || a.combustivel}${a.tanqueCheio ? ' (tanque cheio)' : ''} · ${Number(a.valorTotal).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} · ${a.km.toLocaleString('pt-BR')} km${a.postoNome ? ` · ${a.postoNome}` : ''}`,
         });
       }
       for (const o of ocorrencias) {

@@ -1,5 +1,5 @@
 import type { NovoItem } from './fila';
-import type { Combustivel, CondicaoGeral, EnvioInspecao, ItemChecklist, ModeloChecklist, RespostaValor, TipoChecklist } from '../api/types';
+import type { Combustivel, CondicaoGeral, EnvioInspecao, ItemChecklist, ModeloChecklist, RespostaValor, TipoChecklist, TipoResposta } from '../api/types';
 
 /**
  * Regras do checklist no aparelho. O servidor valida e decide o resultado;
@@ -7,7 +7,13 @@ import type { Combustivel, CondicaoGeral, EnvioInspecao, ItemChecklist, ModeloCh
  */
 
 export interface RespostaRascunho {
-  resposta: RespostaValor;
+  /**
+   * OK / NAO_OK / NA. Nos tipos novos é calculado a partir do valor (valor de falha = NAO_OK),
+   * para que prévia, pendências e fotos funcionem igual para todos os tipos.
+   */
+  resposta?: RespostaValor;
+  /** Tipos novos: SIM/NAO, CONFORME/NAO_CONFORME, BOM/REGULAR/RUIM, número ou texto digitado */
+  valor?: string;
   observacao?: string;
   respondidoEm: string;
 }
@@ -37,10 +43,10 @@ export interface FotoRascunho {
   capturadoEm: string;
 }
 
-/** Fotos do checklist como itens da fila de envio (só as de itens ainda NÃO OK, mais as gerais). */
+/** Fotos do checklist como itens da fila de envio (gerais e as de itens que continuam respondidos). */
 export function fotosParaFila(rascunho: Rascunho, dono: string, placa: string): NovoItem[] {
   return (rascunho.fotos || [])
-    .filter(f => !f.itemId || rascunho.respostas[f.itemId]?.resposta === 'NAO_OK')
+    .filter(f => !f.itemId || fotoValida(rascunho.respostas[f.itemId]))
     .map(f => ({
       tipo: 'ARQUIVO' as const, id: f.id, dono, dependeDe: rascunho.id, descricao: `Foto do checklist · ${placa}`,
       payload: {
@@ -50,7 +56,53 @@ export function fotosParaFila(rascunho: Rascunho, dono: string, placa: string): 
     }));
 }
 
+/** Foto de item: só segue se o item ainda é NÃO OK (oficina) ou tem um valor respondido (tipos novos). */
+const fotoValida = (r?: RespostaRascunho) => !!r && r.resposta !== 'NA' && (r.resposta === 'NAO_OK' || r.valor != null);
+
 export const MIN_DESCRICAO = 3;
+
+export const tipoDe = (it: ItemChecklist): TipoResposta => it.tipoResposta || 'OK_NAO_OK';
+export const obrigatorio = (it: ItemChecklist) => it.obrigatorio !== false;
+
+export const VALOR_ROTULO: Record<string, string> = {
+  OK: 'OK', NAO_OK: 'NÃO OK', SIM: 'SIM', NAO: 'NÃO', CONFORME: 'CONFORME', NAO_CONFORME: 'NÃO CONFORME',
+  BOM: 'BOM', REGULAR: 'REGULAR', RUIM: 'RUIM', NA: 'N/A',
+};
+
+/** Número digitado ("1.234,5" ou "12.5"); null se inválido. */
+export function lerNumero(texto: string): number | null {
+  const t = texto.trim();
+  if (!t) return null;
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Resposta do item a partir do valor escolhido/digitado (tipos novos). */
+export function respostaDoValor(it: ItemChecklist, valor: string): RespostaRascunho['resposta'] {
+  if (!valor.trim()) return undefined;
+  return it.valorFalha != null && valor === it.valorFalha ? 'NAO_OK' : 'OK';
+}
+
+/** A resposta marca um problema (NÃO OK, Não, Não conforme, Ruim...). */
+export const ehFalha = (r?: RespostaRascunho) => r?.resposta === 'NAO_OK';
+
+/** Em falha, a descrição é exigida (sempre no OK / NÃO OK; nos tipos novos, só se o item aceita observação). */
+export const exigeDescricao = (it: ItemChecklist, r?: RespostaRascunho) =>
+  ehFalha(r) && (tipoDe(it) === 'OK_NAO_OK' || it.permiteObservacao !== false);
+
+const respondido = (it: ItemChecklist, r?: RespostaRascunho) => {
+  if (!r) return false;
+  if (r.resposta === 'NA') return true;
+  switch (tipoDe(it)) {
+    case 'OK_NAO_OK': return r.resposta === 'OK' || r.resposta === 'NAO_OK';
+    case 'NUMERICO': return lerNumero(r.valor || '') != null;
+    case 'TEXTO': return !!r.valor?.trim();
+    default: return !!r.valor && (it.opcoes || []).includes(r.valor);
+  }
+};
+
+/** Algo foi preenchido (mesmo que inválido, como um número mal digitado). */
+const tocado = (r?: RespostaRascunho) => !!r && (!!r.resposta || !!r.valor?.trim());
 
 export function novoRascunho(id: string, vehicleId: string, km: number, modelo: ModeloChecklist, agora = new Date()): Rascunho {
   return { id, tipo: modelo.tipo, vehicleId, km, modeloId: modelo.modeloId, modeloVersao: modelo.versao, iniciadaEm: agora.toISOString(), respostas: {} };
@@ -71,20 +123,25 @@ export const CONDICAO_ROTULO: Record<CondicaoGeral, string> = { BOA: 'Boa', REGU
 
 export const itensDoModelo = (modelo: ModeloChecklist): ItemChecklist[] => modelo.categorias.flatMap(c => c.itens);
 
-/** Item ainda sem resposta válida (sem resposta, ou NÃO OK sem descrição). */
-export function itemPendente(r: RespostaRascunho | undefined): boolean {
-  if (!r) return true;
-  return r.resposta === 'NAO_OK' && (r.observacao || '').trim().length < MIN_DESCRICAO;
+/**
+ * Item que impede o envio: obrigatório sem resposta, resposta inválida (número mal digitado),
+ * ou problema sem a descrição exigida. Item opcional em branco não é pendência.
+ */
+export function itemPendente(it: ItemChecklist, r: RespostaRascunho | undefined): boolean {
+  if (!respondido(it, r)) return obrigatorio(it) || tocado(r);
+  return exigeDescricao(it, r) && (r?.observacao || '').trim().length < MIN_DESCRICAO;
 }
 
 export function pendencias(modelo: ModeloChecklist, rascunho: Rascunho): ItemChecklist[] {
-  return itensDoModelo(modelo).filter(it => itemPendente(rascunho.respostas[it.id]));
+  return itensDoModelo(modelo).filter(it => itemPendente(it, rascunho.respostas[it.id]));
 }
 
+/** Progresso: itens respondidos (sem pendência) sobre o total; completo = nenhuma pendência. */
 export function progresso(modelo: ModeloChecklist, rascunho: Rascunho) {
-  const total = modelo.totalItens;
-  const feitos = total - pendencias(modelo, rascunho).length;
-  return { total, feitos, completo: feitos === total };
+  const itens = itensDoModelo(modelo);
+  const total = itens.length;
+  const feitos = itens.filter(it => respondido(it, rascunho.respostas[it.id]) && !itemPendente(it, rascunho.respostas[it.id])).length;
+  return { total, feitos, completo: pendencias(modelo, rascunho).length === 0 };
 }
 
 export type Previsao = 'REPROVADO' | 'APROVADO_COM_RESSALVAS' | 'APROVADO';
@@ -105,8 +162,20 @@ export function reconciliar(rascunho: Rascunho, modelo: ModeloChecklist): Rascun
   for (const [itemId, r] of Object.entries(rascunho.respostas)) {
     const it = itens.get(itemId);
     if (!it) continue;
-    if (r.resposta === 'NA' && !it.permiteNa) continue;
-    respostas[itemId] = r;
+    if (r.resposta === 'NA') {
+      if (it.permiteNa) respostas[itemId] = r;
+      continue;
+    }
+    const tipo = tipoDe(it);
+    if (tipo === 'OK_NAO_OK') {
+      // Item que mudou de tipo para OK / NÃO OK: a resposta antiga não vale
+      if (r.valor == null) respostas[itemId] = r;
+      continue;
+    }
+    // Tipo mudou ou o valor deixou de existir: pergunta de novo. Recalcula o que é falha.
+    if (r.valor == null) continue;
+    if ((tipo === 'NUMERICO' || tipo === 'TEXTO') ? false : !(it.opcoes || []).includes(r.valor)) continue;
+    respostas[itemId] = { ...r, resposta: respostaDoValor(it, r.valor) };
   }
   return { ...rascunho, modeloId: modelo.modeloId, modeloVersao: modelo.versao, respostas };
 }
@@ -124,14 +193,16 @@ export function montarEnvio(modelo: ModeloChecklist, rascunho: Rascunho, agora =
     observacoes: rascunho.observacoes?.trim() || null,
     ...(rascunho.tipo === 'RETORNO' ? { combustivel: rascunho.combustivel || null, condicaoGeral: rascunho.condicaoGeral || null } : {}),
     declaracaoAceita: true,
-    respostas: itensDoModelo(modelo).map(it => {
+    // Itens opcionais em branco não vão no envio
+    respostas: itensDoModelo(modelo).filter(it => respondido(it, rascunho.respostas[it.id])).map(it => {
       const r = rascunho.respostas[it.id];
-      return {
-        itemId: it.id,
-        resposta: r.resposta,
-        observacao: r.resposta === 'OK' ? null : r.observacao?.trim() || null,
-        respondidoEm: r.respondidoEm,
-      };
+      const obs = r.observacao?.trim() || null;
+      if (r.resposta === 'NA') return { itemId: it.id, resposta: 'NA' as const, observacao: obs, respondidoEm: r.respondidoEm };
+      if (tipoDe(it) === 'OK_NAO_OK') {
+        return { itemId: it.id, resposta: r.resposta, observacao: r.resposta === 'OK' ? null : obs, respondidoEm: r.respondidoEm };
+      }
+      const valor = tipoDe(it) === 'NUMERICO' ? String(lerNumero(r.valor || '')) : (r.valor || '').trim();
+      return { itemId: it.id, valor, observacao: it.permiteObservacao === false ? null : obs, respondidoEm: r.respondidoEm };
     }),
   };
 }

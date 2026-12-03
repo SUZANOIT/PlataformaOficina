@@ -6,7 +6,7 @@ import { portalGestorApi } from '../../../services/portalGestor';
 import { formatDateTime } from '../../../utils/vehicleStatus';
 import { EmptyState, Loadable, Modal, formatCurrency, inputClass, btnSecondary, useLoad } from '../ui';
 import type { Localizacao as Loc, RegistroRef, RespostaChecklist, Situacao } from './tipos';
-import { TIPOS_REGISTRO, TITULO_REGISTRO, kmTexto, litrosTexto, precoLitro, veiculoTexto, type FiltrosTela } from './util';
+import { TANQUE_OPCOES, TIPOS_REGISTRO, TITULO_REGISTRO, kmTexto, litrosTexto, precoLitro, veiculoTexto, type FiltrosTela } from './util';
 
 /** Componentes compartilhados da Gestão de Veículos (filtros, fotos, registros e linha do tempo). */
 
@@ -41,13 +41,14 @@ export function ChecklistStatus({ status, descricao }: { status: string; descric
 
 // ------------------------------------------------------------------ filtros
 /** Barra de filtros: veículo, placa, motorista, período e (opcional) tipo. */
-export function FiltrosBar({ valor, onChange, comTipo, semVeiculo }: { valor: FiltrosTela; onChange: (f: FiltrosTela) => void; comTipo?: boolean; semVeiculo?: boolean }) {
+export function FiltrosBar({ valor, onChange, comTipo, semVeiculo, comAbastecimento }: { valor: FiltrosTela; onChange: (f: FiltrosTela) => void; comTipo?: boolean; semVeiculo?: boolean; comAbastecimento?: boolean }) {
   const veiculos = useLoad(() => (semVeiculo ? Promise.resolve([]) : gv.veiculos()), [semVeiculo]);
   const motoristas = useLoad(() => gv.motoristas());
+  const combustiveis = useLoad(() => (comAbastecimento ? gv.combustiveis() : Promise.resolve([])), [comAbastecimento]);
   const set = (k: keyof FiltrosTela, v: string) => onChange({ ...valor, [k]: v || undefined });
   const algum = Object.values(valor).some(Boolean);
   return (
-    <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-6">
+    <div className={`grid gap-3 border-b border-border p-4 sm:grid-cols-2 ${comAbastecimento ? 'lg:grid-cols-4' : 'lg:grid-cols-6'}`}>
       {!semVeiculo && (
         <select aria-label="Filtrar por veículo" className={inputClass} value={valor.vehicleId || ''} onChange={e => set('vehicleId', e.target.value)}>
           <option value="">Todos os veículos</option>
@@ -69,7 +70,18 @@ export function FiltrosBar({ valor, onChange, comTipo, semVeiculo }: { valor: Fi
         <span className="shrink-0">Até</span>
         <input type="date" aria-label="Data final" className={inputClass} value={valor.ate || ''} onChange={e => set('ate', e.target.value)} />
       </label>
+      {comAbastecimento && (
+        <select aria-label="Filtrar por combustível" className={inputClass} value={valor.combustivel || ''} onChange={e => set('combustivel', e.target.value)}>
+          <option value="">Todos os combustíveis</option>
+          {(combustiveis.data || []).map(c => <option key={c.codigo} value={c.codigo}>{c.nome}{c.ativo ? '' : ' (desativado)'}</option>)}
+        </select>
+      )}
       <div className="flex gap-2">
+        {comAbastecimento && (
+          <select aria-label="Filtrar por tanque" className={inputClass} value={valor.tanque || ''} onChange={e => set('tanque', e.target.value)}>
+            {TANQUE_OPCOES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        )}
         {comTipo && (
           <select aria-label="Filtrar por tipo" className={inputClass} value={valor.tipo || ''} onChange={e => set('tipo', e.target.value)}>
             {TIPOS_REGISTRO.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -171,7 +183,7 @@ function ChecklistDetalhe({ id }: { id: string }) {
                 {c.reprovados.map((r: RespostaChecklist) => (
                   <li key={r.itemId} className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium">{r.descricao}</span>
+                      <span className="text-sm font-medium">{r.descricao}{r.valor ? `: ${r.valorRotulo || r.valor}` : ''}</span>
                       <span className="text-xs text-muted-foreground">{r.categoriaNome} · gravidade {r.gravidadeDescricao}</span>
                       {r.impeditivo && <span className="rounded bg-rose-600 px-1.5 text-[10px] font-bold uppercase text-white">Impeditivo</span>}
                       {r.novaAvaria && <span className="rounded bg-amber-500/20 px-1.5 text-[10px] font-bold uppercase text-amber-900">Avaria nova</span>}
@@ -194,7 +206,8 @@ function ChecklistDetalhe({ id }: { id: string }) {
             </h3>
             <ul className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
               {c.aprovados.map(r => (
-                <li key={r.itemId} className="flex items-start gap-2"><CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" /> {r.descricao}</li>
+                <li key={r.itemId} className="flex items-start gap-2"><CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <span>{r.descricao}{r.valor ? <span className="text-muted-foreground">: {r.valorRotulo || r.valor}</span> : null}{r.observacao ? <span className="block text-xs text-muted-foreground">{r.observacao}</span> : null}</span></li>
               ))}
             </ul>
             {c.naoAplicaveis.length > 0 && (
@@ -225,10 +238,11 @@ function AbastecimentoDetalhe({ id }: { id: string }) {
         <div className="space-y-5">
           <p className="text-sm text-muted-foreground">{veiculoTexto(a.veiculo)}{a.subfrota ? ` · ${a.subfrota}` : ''}</p>
           <dl className="grid gap-4 sm:grid-cols-3">
-            <Dado rotulo="Data e hora">{formatDateTime(a.abastecidoEm)}</Dado>
+            <Dado rotulo="Data e hora">{formatDateTime(a.abastecidoEm)}{a.dataAjustada && <span className="ml-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800" title="Data informada pelo motorista, diferente do momento do registro">data ajustada</span>}</Dado>
             <Dado rotulo="Motorista">{a.motorista.nome} <span className="text-xs text-muted-foreground">({a.motorista.cpf})</span></Dado>
             <Dado rotulo="Quilometragem">{kmTexto(a.km)}</Dado>
             <Dado rotulo="Combustível">{a.combustivelDescricao}</Dado>
+            <Dado rotulo="Tanque após o abastecimento">{a.tanqueDescricao}</Dado>
             <Dado rotulo="Litros">{litrosTexto(a.litros)}</Dado>
             <Dado rotulo="Valor por litro">{precoLitro(a.valorLitro)}</Dado>
             <Dado rotulo="Valor total"><strong>{formatCurrency(a.valorTotal)}</strong></Dado>

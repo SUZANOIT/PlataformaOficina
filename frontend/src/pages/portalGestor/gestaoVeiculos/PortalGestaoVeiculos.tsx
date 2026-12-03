@@ -1,21 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, ClipboardCheck, Fuel, History, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ClipboardCheck, Fuel, History, Search, Wrench, X } from 'lucide-react';
 import { portalGestorApi } from '../../../services/portalGestor';
 import { formatDateTime } from '../../../utils/vehicleStatus';
 import { VehicleStatusBadge } from '../../../components/VehicleStatus';
-import { Card, EmptyState, Loadable, PageHeader, Stat, Table, formatCurrency, inputClass, useLoad } from '../ui';
+import { Card, EmptyState, Loadable, PageHeader, Stat, Table, formatCurrency, formatDate, inputClass, useLoad } from '../ui';
 import { ChecklistStatus, FiltrosBar, LinhaDoTempo, RegistroModal, SituacaoBadge } from './registros';
 import { BASE_GESTAO as BASE, kmTexto, litrosTexto, precoLitro, useFiltrosUrl, useRegistroAberto, type FiltrosTela } from './util';
-import type { RegistroRef } from './tipos';
+import type { AtendimentoManutencao, RegistroRef } from './tipos';
 
 /**
  * Gestão de Veículos (Portal do Cliente): o que os motoristas enviam pelo App
  * Motorista. Somente leitura; os registros do app são imutáveis.
  *   /portal/gestao-veiculos                  veículos do cliente
- *   /portal/gestao-veiculos/veiculos/:id     detalhe com abas Checklist, Abastecimento e Histórico
+ *   /portal/gestao-veiculos/veiculos/:id     detalhe com abas Checklist, Abastecimento, Histórico e Manutenção
  *   /portal/gestao-veiculos/checklists       Checklist de Veículos
- *   /portal/gestao-veiculos/abastecimentos   Abastecimentos
+ *   /portal/gestao-veiculos/abastecimentos   Histórico de Abastecimento
  *   /portal/gestao-veiculos/historico        Histórico de Veículos
  */
 
@@ -123,36 +123,45 @@ function TabelaChecklists({ filtros, abrir, mostrarVeiculo = true }: { filtros: 
 }
 
 function TabelaAbastecimentos({ filtros, abrir, mostrarVeiculo = true }: { filtros: FiltrosTela; abrir: (r: RegistroRef) => void; mostrarVeiculo?: boolean }) {
-  const state = useLoad(() => gv.abastecimentos({ ...filtros, ordem: 'asc', limite: 500 }), [JSON.stringify(filtros)]);
+  const state = useLoad(() => gv.abastecimentos({ ...filtros, ordem: 'desc', limite: 500 }), [JSON.stringify(filtros)]);
   return (
     <Loadable state={state}>
-      {({ abastecimentos, resumo }) => (
+      {({ abastecimentos, resumo, temMais }) => (
         <>
-          <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-3">
-            <Stat label="Abastecimentos" value={resumo.quantidade} />
-            <Stat label="Litros" value={litrosTexto(resumo.litros)} />
-            <Stat label="Valor total" value={formatCurrency(resumo.valorTotal)} />
+          <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            <Stat label="Abastecimentos" value={resumo.quantidade} hint={resumo.quantidade ? `${resumo.tanquesCheios} com tanque cheio` : undefined} />
+            <Stat label="Total de litros" value={litrosTexto(resumo.litros)} />
+            <Stat label="Valor total gasto" value={formatCurrency(resumo.valorTotal)} />
+            <Stat label="Valor médio por litro" value={resumo.valorMedioLitro != null ? precoLitro(resumo.valorMedioLitro) : '—'} hint="Total gasto ÷ litros" />
+            <Stat label="Veículos abastecidos" value={resumo.veiculos} />
           </div>
           {abastecimentos.length === 0 ? <EmptyState message="Nenhum abastecimento encontrado." /> : (
-            <Table head={['Data e hora', ...(mostrarVeiculo ? ['Veículo'] : []), 'Motorista', 'Quilometragem', 'Combustível', 'Litros', 'R$/litro', 'Total', 'Posto', 'Comprovante']}>
+            <Table head={['Data', ...(mostrarVeiculo ? ['Veículo', 'Placa'] : []), 'Motorista', 'Combustível', 'Litros', 'R$/litro', 'Total', 'Quilometragem', 'Tanque', 'Comprovante']}>
               {abastecimentos.map(a => (
                 <tr key={a.id} className="cursor-pointer hover:bg-muted/40" onClick={() => abrir({ tipo: 'ABASTECIMENTO', id: a.id })}>
                   <td className="whitespace-nowrap px-4 py-3">
                     <button type="button" className="text-link hover:underline" onClick={e => { e.stopPropagation(); abrir({ tipo: 'ABASTECIMENTO', id: a.id }); }}>{formatDateTime(a.abastecidoEm)}</button>
+                    {a.dataAjustada && <span className="block text-[11px] font-semibold text-amber-800" title="Data informada pelo motorista, diferente do momento do registro">data ajustada</span>}
                   </td>
+                  {mostrarVeiculo && <td className="min-w-[9rem] px-4 py-3">{[a.veiculo.prefixo || a.veiculo.frota, `${a.veiculo.marca} ${a.veiculo.modelo}`].filter(Boolean).join(' · ')}</td>}
                   {mostrarVeiculo && <td className="whitespace-nowrap px-4 py-3 font-medium">{a.veiculo.placa}</td>}
                   <td className="px-4 py-3">{a.motorista.nome}</td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{kmTexto(a.km)}</td>
                   <td className="px-4 py-3">{a.combustivelDescricao}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{litrosTexto(a.litros)}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{precoLitro(a.valorLitro)}</td>
                   <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{formatCurrency(a.valorTotal)}</td>
-                  <td className="px-4 py-3">{a.posto.nome || '—'}{a.posto.cnpj && <span className="block text-xs text-muted-foreground">{a.posto.cnpj}</span>}</td>
-                  <td className="px-4 py-3">{a.arquivos.length ? `${a.arquivos.length} arquivo(s)` : <span className="text-muted-foreground">—</span>}</td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{kmTexto(a.km)}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{a.tanqueCheio === true ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-800">Cheio</span> : a.tanqueCheio === false ? 'Parcial' : <span className="text-muted-foreground" title="Registro anterior à informação do tanque">—</span>}</td>
+                  <td className="px-4 py-3">
+                    {a.arquivos.length
+                      ? <button type="button" className="text-link hover:underline" onClick={e => { e.stopPropagation(); abrir({ tipo: 'ABASTECIMENTO', id: a.id }); }}>Visualizar</button>
+                      : <span className="text-muted-foreground">—</span>}
+                  </td>
                 </tr>
               ))}
             </Table>
           )}
+          {temMais && <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">Mostrando os {abastecimentos.length} mais recentes de {resumo.quantidade}. Os indicadores consideram todos. Use os filtros para ver os demais.</p>}
         </>
       )}
     </Loadable>
@@ -164,7 +173,107 @@ const ABAS = [
   { id: 'checklist', label: 'Checklist', icon: ClipboardCheck },
   { id: 'abastecimento', label: 'Abastecimento', icon: Fuel },
   { id: 'historico', label: 'Histórico', icon: History },
+  { id: 'manutencao', label: 'Manutenção', icon: Wrench },
 ] as const;
+
+const ETAPA_TOM: Record<string, string> = {
+  PRONTO: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800',
+  DIAGNOSTICO: 'border-amber-500/40 bg-amber-500/10 text-amber-800',
+  AGUARDANDO_PECA: 'border-amber-500/40 bg-amber-500/10 text-amber-800',
+  MANUTENCAO: 'border-amber-500/40 bg-amber-500/10 text-amber-800',
+  RECUSADA: 'border-rose-500/40 bg-rose-500/10 text-rose-800',
+  SEM_MANUTENCAO: 'border-border bg-muted text-muted-foreground',
+};
+function EtapaBadge({ etapa }: { etapa: { codigo: string; descricao: string } }) {
+  return (
+    <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold ${ETAPA_TOM[etapa.codigo] || 'border-sky-500/40 bg-sky-500/10 text-sky-800'}`}>
+      {etapa.descricao}
+    </span>
+  );
+}
+
+function AtendimentoCard({ a }: { a: AtendimentoManutencao }) {
+  return (
+    <div className={`rounded-xl border border-border p-4 ${a.concluido ? 'bg-muted/40' : 'bg-background'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-semibold">{a.rotulo}</h3>
+          <EtapaBadge etapa={a.etapa} />
+          {a.statusOs ? <span className="text-xs text-muted-foreground">Status da OS: {a.statusOs}</span> : null}
+        </div>
+        <span className="text-xs text-muted-foreground">
+          Aberta em {formatDate(a.abertoEm)}{a.oficina ? ` · ${a.oficina}` : ''}{a.prazoExecucao && !a.concluido ? ` · Prazo: ${a.prazoExecucao}` : ''}
+        </span>
+      </div>
+      <div className="mt-3 grid gap-4 md:grid-cols-2">
+        <div className="space-y-3 text-sm">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Problema informado</p>
+            <p className="mt-0.5 whitespace-pre-line">{a.problema || '—'}</p>
+          </div>
+          {a.servicos.length ? (
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Serviços</p>
+              <ul className="mt-0.5 list-disc pl-5">{a.servicos.map((s, i) => <li key={i}>{s}</li>)}</ul>
+            </div>
+          ) : null}
+        </div>
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Andamento</p>
+          <ol className="mt-1 space-y-1.5 border-l border-border pl-4 text-sm">
+            {a.andamento.map((p, i) => (
+              <li key={i} className="relative">
+                <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ${i === a.andamento.length - 1 ? 'bg-primary' : 'bg-border'}`} aria-hidden="true" />
+                <span className={i === a.andamento.length - 1 ? 'font-medium' : ''}>{p.descricao}</span>
+                <span className="ml-2 text-xs text-muted-foreground">{formatDateTime(p.data)}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Status e OS do veículo: os mesmos dados que o motorista vê no App Motorista. */
+function PainelManutencao({ vehicleId }: { vehicleId: string }) {
+  const state = useLoad(() => gv.manutencao(vehicleId), [vehicleId]);
+  return (
+    <Loadable state={state}>
+      {m => {
+        const emAndamento = m.atendimentos.filter(a => !a.concluido);
+        const concluidos = m.atendimentos.filter(a => a.concluido);
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/30 p-4">
+              <span className="text-sm text-muted-foreground">Situação na oficina</span>
+              <EtapaBadge etapa={m.situacao} />
+              <span className="text-sm text-muted-foreground">
+                Status do veículo: <span className="font-medium text-foreground">{m.veiculo.status}</span>
+                {m.veiculo.statusAtualizadoEm ? ` desde ${formatDateTime(m.veiculo.statusAtualizadoEm)}` : ''}
+              </span>
+              <span className="ml-auto text-xs text-muted-foreground">O motorista vê estas mesmas informações no App Motorista (sem o status da OS).</span>
+            </div>
+            {m.ocorrenciasAbertas.length ? (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 text-sm">
+                <p className="mb-1 text-xs font-medium uppercase tracking-wide text-rose-800">Problemas informados no checklist (abertos)</p>
+                <ul className="space-y-1">
+                  {m.ocorrenciasAbertas.map(o => (
+                    <li key={o.id}><span className="font-medium">{o.item}</span>{o.impeditiva ? <span className="ml-1 text-rose-700">· impeditivo</span> : null}<span className="text-muted-foreground"> · {o.categoria} · {formatDate(o.criadaEm)}{o.observacao ? ` · ${o.observacao}` : ''}</span></li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {emAndamento.map(a => <AtendimentoCard key={a.id} a={a} />)}
+            {concluidos.length ? <p className="pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Concluídos nos últimos 30 dias</p> : null}
+            {concluidos.map(a => <AtendimentoCard key={a.id} a={a} />)}
+            {!m.atendimentos.length ? <EmptyState message="Nenhuma ordem de serviço aberta ou recente para este veículo." /> : null}
+          </div>
+        );
+      }}
+    </Loadable>
+  );
+}
 
 export function GestaoVeiculoDetalhe() {
   const { id = '' } = useParams();
@@ -215,10 +324,11 @@ export function GestaoVeiculoDetalhe() {
       </div>
 
       <Card>
-        <FiltrosBar valor={filtros} onChange={setFiltros} semVeiculo comTipo={aba === 'historico'} />
+        {aba !== 'manutencao' && <FiltrosBar valor={filtros} onChange={setFiltros} semVeiculo comTipo={aba === 'historico'} />}
         {aba === 'checklist' && <TabelaChecklists filtros={filtrosVeiculo} abrir={abrir} mostrarVeiculo={false} />}
         {aba === 'abastecimento' && <TabelaAbastecimentos filtros={filtrosVeiculo} abrir={abrir} mostrarVeiculo={false} />}
         {aba === 'historico' && <LinhaDoTempo filtros={filtrosVeiculo} abrir={abrir} mostrarVeiculo={false} />}
+        {aba === 'manutencao' && <PainelManutencao vehicleId={id} />}
       </Card>
       <RegistroModal registro={atual} onClose={fechar} abrir={abrir} />
     </>
@@ -246,9 +356,9 @@ export function GestaoAbastecimentos() {
   const { atual, abrir, fechar } = useRegistroAberto();
   return (
     <>
-      <Cabecalho titulo="Abastecimentos" descricao="Abastecimentos registrados pelos motoristas, em ordem cronológica, com comprovante." />
+      <Cabecalho titulo="Histórico de Abastecimento" descricao="Abastecimentos registrados pelos motoristas da frota no App Motorista, do mais recente ao mais antigo." />
       <Card>
-        <FiltrosBar valor={filtros} onChange={setFiltros} />
+        <FiltrosBar valor={filtros} onChange={setFiltros} comAbastecimento />
         <TabelaAbastecimentos filtros={filtros} abrir={abrir} />
       </Card>
       <RegistroModal registro={atual} onClose={fechar} abrir={abrir} />

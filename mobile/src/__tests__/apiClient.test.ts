@@ -159,7 +159,7 @@ describe('ApiClient — gestão de veículos', () => {
 
   it('abastecimento vai em JSON e a foto em multipart (sem Content-Type JSON)', async () => {
     const { api, fetchImpl } = cliente(memoria(valida()), () => resposta(201, { id: 'x', duplicado: false }));
-    await api.enviarAbastecimento({ id: 'a1', vehicleId: 'v1', km: 1, combustivel: 'DIESEL_S10', litros: 10, valorLitro: 6, valorTotal: 60, abastecidoEm: 'x', criadoEm: 'x' });
+    await api.enviarAbastecimento({ id: 'a1', vehicleId: 'v1', km: 1, combustivel: 'DIESEL_S10', tanqueCheio: true, litros: 10, valorLitro: 6, valorTotal: 60, abastecidoEm: 'x', criadoEm: 'x' });
     expect(fetchImpl.mock.calls[0][0]).toBe('http://api/app-motorista/abastecimentos');
     expect(fetchImpl.mock.calls[0][1].headers['Content-Type']).toBe('application/json');
     await api.enviarArquivo({ id: 'f1', registroTipo: 'ABASTECIMENTO', registroId: 'a1', tipo: 'COMPROVANTE', uri: 'file:///f1.jpg', mimeType: 'image/jpeg' });

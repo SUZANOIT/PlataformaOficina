@@ -1,5 +1,5 @@
 import type { ModeloChecklist } from '../api/types';
-import { chegadaPendente, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type Rascunho } from '../lib/checklist';
+import { chegadaPendente, fotosParaFila, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, respostaDoValor, resumo, type Rascunho } from '../lib/checklist';
 
 const item = (id: string, extra: Partial<ModeloChecklist['categorias'][0]['itens'][0]> = {}) => ({
   id, descricao: id, gravidade: 'MEDIA' as const, impeditivo: false, fotoObrigatoria: true, permiteNa: false, ...extra,
@@ -95,5 +95,84 @@ describe('checklist no aparelho', () => {
     const e = montarEnvio(modelo, pre, agora);
     expect(e.tipo).toBe('PRE_VIAGEM');
     expect('combustivel' in e).toBe(false);
+  });
+});
+
+describe('checklist do cliente (tipos de resposta)', () => {
+  const farol = item('Faróis', { tipoResposta: 'SIM_NAO', opcoes: ['SIM', 'NAO'], valorFalha: 'NAO', impeditivo: true });
+  const setas = item('Setas', { tipoResposta: 'CONFORME', opcoes: ['CONFORME', 'NAO_CONFORME'], valorFalha: 'NAO_CONFORME', permiteObservacao: false });
+  const bateria = item('Bateria', { tipoResposta: 'BOM_REGULAR_RUIM', opcoes: ['BOM', 'REGULAR', 'RUIM'], valorFalha: 'RUIM' });
+  const tensao = item('Tensão', { tipoResposta: 'NUMERICO', opcoes: [], valorFalha: null, obrigatorio: false });
+  const nota = item('Comentário', { tipoResposta: 'TEXTO', opcoes: [], valorFalha: null, obrigatorio: false });
+  const m: ModeloChecklist = {
+    modeloId: 'c1', versao: 3, tipo: 'PRE_VIAGEM', origem: 'CLIENTE', totalItens: 5,
+    categorias: [{ codigo: 'uuid-eletrica', nome: 'Elétrica', itens: [farol, setas, bateria, tensao, nota] }],
+  };
+  const valor = (r: Rascunho, it: typeof farol, v: string, observacao?: string): Rascunho =>
+    ({ ...r, respostas: { ...r.respostas, [it.id]: { valor: v, resposta: respostaDoValor(it, v), observacao, respondidoEm: agora.toISOString() } } });
+
+  it('valor de falha vira NÃO OK; Regular não é falha', () => {
+    expect(respostaDoValor(farol, 'NAO')).toBe('NAO_OK');
+    expect(respostaDoValor(farol, 'SIM')).toBe('OK');
+    expect(respostaDoValor(bateria, 'REGULAR')).toBe('OK');
+    expect(respostaDoValor(tensao, '12')).toBe('OK');
+    expect(respostaDoValor(tensao, '  ')).toBeUndefined();
+  });
+
+  it('opcionais em branco não são pendência; número inválido é', () => {
+    let r = novoRascunho('u', 'v1', 1000, m, agora);
+    expect(pendencias(m, r).map(i => i.id)).toEqual(['Faróis', 'Setas', 'Bateria']);
+    r = valor(valor(valor(r, farol, 'SIM'), setas, 'CONFORME'), bateria, 'BOM');
+    expect(pendencias(m, r)).toEqual([]);
+    expect(progresso(m, r)).toEqual({ total: 5, feitos: 3, completo: true });
+    r = valor(r, tensao, '12,a');
+    expect(pendencias(m, r).map(i => i.id)).toEqual(['Tensão']);
+    r = valor(r, tensao, '1.234,5');
+    expect(progresso(m, r)).toEqual({ total: 5, feitos: 4, completo: true });
+  });
+
+  it('falha exige descrição, exceto em item que não aceita observação', () => {
+    let r = valor(valor(valor(novoRascunho('u', 'v1', 1000, m, agora), farol, 'NAO'), setas, 'NAO_CONFORME'), bateria, 'BOM');
+    expect(pendencias(m, r).map(i => i.id)).toEqual(['Faróis']);
+    r = valor(r, farol, 'NAO', 'Farol queimado');
+    expect(pendencias(m, r)).toEqual([]);
+    const s = resumo(m, r);
+    expect(s.previsao).toBe('REPROVADO');
+    expect(s.naoOk.map(i => i.id)).toEqual(['Faróis', 'Setas']);
+  });
+
+  it('envio: valor nos tipos novos, número normalizado, opcionais em branco fora, observação só se o item aceita', () => {
+    let r = valor(valor(valor(novoRascunho('u', 'v1', 1000, m, agora), farol, 'NAO', ' Queimado '), setas, 'NAO_CONFORME', 'ignorar'), bateria, 'REGULAR', 'Terminal oxidado');
+    r = valor(r, tensao, '12,5');
+    const e = montarEnvio(m, r, agora);
+    expect(e.respostas).toEqual([
+      { itemId: 'Faróis', valor: 'NAO', observacao: 'Queimado', respondidoEm: agora.toISOString() },
+      { itemId: 'Setas', valor: 'NAO_CONFORME', observacao: null, respondidoEm: agora.toISOString() },
+      { itemId: 'Bateria', valor: 'REGULAR', observacao: 'Terminal oxidado', respondidoEm: agora.toISOString() },
+      { itemId: 'Tensão', valor: '12.5', observacao: null, respondidoEm: agora.toISOString() },
+    ]);
+  });
+
+  it('checklist alterado: resposta de valor que deixou de existir é perguntada de novo', () => {
+    let r = valor(valor(novoRascunho('u', 'v1', 1000, m, agora), farol, 'NAO', 'x'), bateria, 'RUIM', 'y');
+    const novo: ModeloChecklist = {
+      ...m, versao: 4,
+      categorias: [{ codigo: 'uuid-eletrica', nome: 'Elétrica', itens: [
+        item('Faróis', { tipoResposta: 'CONFORME', opcoes: ['CONFORME', 'NAO_CONFORME'], valorFalha: 'NAO_CONFORME' }),
+        item('Bateria', { tipoResposta: 'BOM_REGULAR_RUIM', opcoes: ['BOM', 'REGULAR', 'RUIM'], valorFalha: null }),
+      ] }],
+    };
+    const x = reconciliar(r, novo);
+    expect(Object.keys(x.respostas)).toEqual(['Bateria']);
+    expect(x.respostas.Bateria.resposta).toBe('OK'); // RUIM deixou de ser falha
+  });
+
+  it('fotos de itens com valor respondido seguem na fila', () => {
+    let r = valor(novoRascunho('u', 'v1', 1000, m, agora), bateria, 'BOM');
+    r = { ...r, fotos: [
+      { id: 'f1', itemId: 'Bateria', uri: 'file://1', mimeType: 'image/jpeg', capturadoEm: agora.toISOString() },
+      { id: 'f2', itemId: 'Setas', uri: 'file://2', mimeType: 'image/jpeg', capturadoEm: agora.toISOString() },
+    ] };
+    expect(fotosParaFila(r, 'dono', 'ABC1D23').map(f => f.id)).toEqual(['f1']);
   });
 });

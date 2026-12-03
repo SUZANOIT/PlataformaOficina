@@ -5,7 +5,8 @@ import { Image, Pressable, ScrollView, Text, TextInput, View, type ScrollViewIns
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, ApiError, type Combustivel, type CondicaoGeral, type ItemChecklist, type ModeloChecklist, type RespostaValor, type TipoChecklist } from '../../api';
 import {
-  chegadaPendente, COMBUSTIVEL_ROTULO, CONDICAO_ROTULO, fotosParaFila, GRAVIDADE_ROTULO, itemPendente, MIN_DESCRICAO, montarEnvio, novoRascunho, pendencias, progresso, reconciliar, resumo, type FotoRascunho, type Rascunho,
+  chegadaPendente, COMBUSTIVEL_ROTULO, CONDICAO_ROTULO, ehFalha, exigeDescricao, fotosParaFila, GRAVIDADE_ROTULO, itemPendente, lerNumero, MIN_DESCRICAO, montarEnvio, novoRascunho,
+  obrigatorio, pendencias, progresso, reconciliar, respostaDoValor, resumo, tipoDe, VALOR_ROTULO, type FotoRascunho, type Rascunho,
 } from '../../lib/checklist';
 import { apagarArquivoLocal, localizacaoAtual, tirarFoto } from '../../lib/dispositivo';
 import { useFila } from '../../sync/FilaProvider';
@@ -20,73 +21,140 @@ const OPCOES: { valor: RespostaValor; rotulo: string; cor: string; fundo: string
   { valor: 'NAO_OK', rotulo: 'NÃO OK', cor: cores.erro, fundo: cores.erroFundo },
   { valor: 'NA', rotulo: 'N/A', cor: cores.textoSuave, fundo: cores.bordaSuave },
 ];
+const NA = OPCOES[2];
+
+/** Cor do botão de um valor: falha em vermelho, "Regular" em amarelo, o resto em verde. */
+function corDoValor(item: ItemChecklist, valor: string) {
+  if (valor === item.valorFalha) return { cor: cores.erro, fundo: cores.erroFundo };
+  if (valor === 'REGULAR') return { cor: cores.alerta, fundo: cores.alertaFundo };
+  return { cor: cores.sucesso, fundo: cores.sucessoFundo };
+}
+
+/** Botão grande de escolha (área de toque ≥ 56 px). */
+function BotaoOpcao({ rotulo, acessivel, marcado, cor, fundo, onPress }: { rotulo: string; acessivel?: string; marcado: boolean; cor: string; fundo: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: marcado }}
+      accessibilityLabel={acessivel || rotulo}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexGrow: 1, flexBasis: 0, minWidth: 88, minHeight: 56, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6,
+        borderWidth: 2, borderColor: marcado ? cor : cores.borda,
+        backgroundColor: marcado ? fundo : pressed ? cores.bordaSuave : cores.superficie,
+      })}
+    >
+      <Text style={{ fontSize: fonte.normal, fontWeight: '900', color: marcado ? cor : cores.texto, textAlign: 'center' }}>{rotulo}</Text>
+    </Pressable>
+  );
+}
 
 /** Cartão de um item. Memorizado: digitar em um item não redesenha os outros. */
-const ItemCartao = memo(function ItemCartao({ item, resposta, onResponder, onDescrever, destacar, fotos, onFoto, onRemoverFoto }: {
+const ItemCartao = memo(function ItemCartao({ item, resposta, onResponder, onValor, onDescrever, destacar, fotos, onFoto, onRemoverFoto }: {
   item: ItemChecklist;
   resposta?: Rascunho['respostas'][string];
   onResponder: (itemId: string, v: RespostaValor) => void;
+  onValor: (item: ItemChecklist, valor: string) => void;
   onDescrever: (itemId: string, texto: string) => void;
   destacar: boolean;
   fotos: FotoRascunho[];
   onFoto: (itemId: string | null) => void;
   onRemoverFoto: (id: string) => void;
 }) {
-  const naoOk = resposta?.resposta === 'NAO_OK';
-  const faltaDescricao = naoOk && (resposta?.observacao || '').trim().length < MIN_DESCRICAO;
+  const tipo = tipoDe(item);
+  const falha = ehFalha(resposta);
+  const na = resposta?.resposta === 'NA';
+  const pedeDescricao = exigeDescricao(item, resposta);
+  const faltaDescricao = pedeDescricao && (resposta?.observacao || '').trim().length < MIN_DESCRICAO;
+  const pendente = destacar && itemPendente(item, resposta);
+  const digitado = tipo === 'NUMERICO' || tipo === 'TEXTO';
+  const numeroInvalido = tipo === 'NUMERICO' && !!resposta?.valor?.trim() && lerNumero(resposta.valor) == null;
+  // Observação: obrigatória no problema; nos tipos novos também pode ser deixada como nota, se o item aceita
+  const mostraObservacao = pedeDescricao || (tipo !== 'OK_NAO_OK' && item.permiteObservacao !== false && !!resposta?.resposta && !na);
+  const mostraFoto = item.permiteFoto !== false && !na && (falha || (tipo !== 'OK_NAO_OK' && !!resposta?.resposta));
   return (
     <View style={{
       backgroundColor: cores.superficie, borderRadius: 16, padding: espaco.md, gap: espaco.sm,
-      borderWidth: destacar && itemPendente(resposta) ? 3 : 1,
-      borderColor: destacar && itemPendente(resposta) ? cores.alerta : naoOk ? cores.erro : cores.bordaSuave,
+      borderWidth: pendente ? 3 : 1,
+      borderColor: pendente ? cores.alerta : falha ? cores.erro : cores.bordaSuave,
     }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: espaco.sm }}>
         <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.texto, flexShrink: 1 }}>{item.descricao}</Text>
         {item.impeditivo ? (
           <Text style={{ fontSize: 13, fontWeight: '800', color: cores.erro }} accessibilityLabel="Item impeditivo">IMPEDITIVO</Text>
+        ) : !obrigatorio(item) ? (
+          <Text style={{ fontSize: 13, fontWeight: '800', color: cores.textoSuave }}>OPCIONAL</Text>
         ) : null}
       </View>
-      <View style={{ flexDirection: 'row', gap: espaco.sm }} accessibilityRole="radiogroup" accessibilityLabel={item.descricao}>
-        {OPCOES.filter(o => o.valor !== 'NA' || item.permiteNa).map(o => {
-          const marcado = resposta?.resposta === o.valor;
-          return (
-            <Pressable
-              key={o.valor}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: marcado }}
-              accessibilityLabel={o.valor === 'NA' ? 'Não se aplica' : o.rotulo}
-              onPress={() => onResponder(item.id, o.valor)}
-              style={({ pressed }) => ({
-                flex: 1, minHeight: 56, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
-                borderWidth: 2, borderColor: marcado ? o.cor : cores.borda,
-                backgroundColor: marcado ? o.fundo : pressed ? cores.bordaSuave : cores.superficie,
-              })}
-            >
-              <Text style={{ fontSize: fonte.normal, fontWeight: '900', color: marcado ? o.cor : cores.texto }}>{o.rotulo}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {naoOk ? (
+      {item.detalhe ? <Text style={{ fontSize: fonte.pequena, color: cores.textoSuave }}>{item.detalhe}</Text> : null}
+
+      {tipo === 'OK_NAO_OK' ? (
+        <View style={{ flexDirection: 'row', gap: espaco.sm }} accessibilityRole="radiogroup" accessibilityLabel={item.descricao}>
+          {OPCOES.filter(o => o.valor !== 'NA' || item.permiteNa).map(o => (
+            <BotaoOpcao key={o.valor} rotulo={o.rotulo} acessivel={o.valor === 'NA' ? 'Não se aplica' : o.rotulo} marcado={resposta?.resposta === o.valor}
+              cor={o.cor} fundo={o.fundo} onPress={() => onResponder(item.id, o.valor)} />
+          ))}
+        </View>
+      ) : digitado ? (
         <View style={{ gap: espaco.xs }}>
-          <Text style={estilos.rotulo}>Descreva o problema</Text>
           <TextInput
-            value={resposta?.observacao || ''}
-            onChangeText={t => onDescrever(item.id, t)}
-            placeholder="Ex.: pneu dianteiro esquerdo careca"
+            value={resposta?.valor || ''}
+            onChangeText={t => onValor(item, tipo === 'NUMERICO' ? t.replace(/[^0-9.,-]/g, '').slice(0, 20) : t)}
+            keyboardType={tipo === 'NUMERICO' ? 'decimal-pad' : 'default'}
+            multiline={tipo === 'TEXTO'}
+            maxLength={tipo === 'TEXTO' ? 1000 : 20}
+            placeholder={tipo === 'NUMERICO' ? 'Digite o número' : 'Digite a resposta'}
             placeholderTextColor={cores.textoSuave}
-            multiline
-            maxLength={1000}
-            accessibilityLabel={`Descrição do problema em ${item.descricao}`}
-            style={[estilos.campo, { minHeight: 80, fontSize: fonte.normal, paddingTop: 12, textAlignVertical: 'top', borderColor: faltaDescricao ? cores.erro : cores.borda }]}
+            accessibilityLabel={`Resposta de ${item.descricao}`}
+            style={[estilos.campo, tipo === 'TEXTO' ? { minHeight: 80, fontSize: fonte.normal, paddingTop: 12, textAlignVertical: 'top' } : null,
+              numeroInvalido ? { borderColor: cores.erro } : null]}
           />
-          <Text style={{ fontSize: fonte.pequena, color: cores.textoSuave }}>
-            Gravidade definida pela oficina: <Text style={{ fontWeight: '800' }}>{GRAVIDADE_ROTULO[item.gravidade]}</Text>
-            {item.impeditivo ? ' · bloqueia o caminhão' : ''}
-          </Text>
-          <Fotos fotos={fotos} onRemover={onRemoverFoto} />
-          <Botao variante="secundario" titulo={fotos.length ? 'TIRAR OUTRA FOTO' : 'TIRAR FOTO DO PROBLEMA'}
-            subtitulo={item.fotoObrigatoria ? 'Foto recomendada pela oficina' : undefined} onPress={() => onFoto(item.id)} />
+          {numeroInvalido ? <Text style={{ fontSize: fonte.pequena, color: cores.erro, fontWeight: '700' }}>Digite só números (ex.: 12,5).</Text> : null}
+          {item.permiteNa ? (
+            <View style={{ flexDirection: 'row' }} accessibilityRole="radiogroup">
+              <BotaoOpcao rotulo="Não se aplica" marcado={na} cor={NA.cor} fundo={NA.fundo} onPress={() => onResponder(item.id, 'NA')} />
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: espaco.sm }} accessibilityRole="radiogroup" accessibilityLabel={item.descricao}>
+          {(item.opcoes || []).map(v => (
+            <BotaoOpcao key={v} rotulo={VALOR_ROTULO[v] || v} marcado={!na && resposta?.valor === v} {...corDoValor(item, v)} onPress={() => onValor(item, v)} />
+          ))}
+          {item.permiteNa ? <BotaoOpcao rotulo="N/A" acessivel="Não se aplica" marcado={na} cor={NA.cor} fundo={NA.fundo} onPress={() => onResponder(item.id, 'NA')} /> : null}
+        </View>
+      )}
+
+      {mostraObservacao || mostraFoto ? (
+        <View style={{ gap: espaco.xs }}>
+          {mostraObservacao ? (
+            <>
+              <Text style={estilos.rotulo}>{pedeDescricao ? 'Descreva o problema' : 'Observação (opcional)'}</Text>
+              <TextInput
+                value={resposta?.observacao || ''}
+                onChangeText={t => onDescrever(item.id, t)}
+                placeholder={pedeDescricao ? 'Ex.: pneu dianteiro esquerdo careca' : 'Algo a acrescentar sobre este item'}
+                placeholderTextColor={cores.textoSuave}
+                multiline
+                maxLength={1000}
+                accessibilityLabel={`${pedeDescricao ? 'Descrição do problema' : 'Observação'} em ${item.descricao}`}
+                style={[estilos.campo, { minHeight: 80, fontSize: fonte.normal, paddingTop: 12, textAlignVertical: 'top', borderColor: faltaDescricao ? cores.erro : cores.borda }]}
+              />
+            </>
+          ) : null}
+          {falha ? (
+            <Text style={{ fontSize: fonte.pequena, color: cores.textoSuave }}>
+              Gravidade: <Text style={{ fontWeight: '800' }}>{GRAVIDADE_ROTULO[item.gravidade]}</Text>
+              {item.impeditivo ? ' · bloqueia o caminhão' : ''}
+            </Text>
+          ) : null}
+          {mostraFoto ? (
+            <>
+              <Fotos fotos={fotos} onRemover={onRemoverFoto} />
+              <Botao variante="secundario" titulo={fotos.length ? 'TIRAR OUTRA FOTO' : falha ? 'TIRAR FOTO DO PROBLEMA' : 'TIRAR FOTO (OPCIONAL)'}
+                subtitulo={falha && item.fotoObrigatoria ? 'Foto recomendada' : undefined} onPress={() => onFoto(item.id)} />
+            </>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -178,7 +246,7 @@ export default function Checklist() {
         setKmTexto(r.tipo === 'RETORNO' && r.km ? String(r.km) : '');
         setModelo(m);
         setRascunho(r);
-        if (salvo && salvo.modeloVersao !== m.versao) setAviso({ tipo: 'alerta', texto: 'A oficina atualizou o checklist. Suas respostas foram mantidas; responda os itens novos.' });
+        if (salvo && salvo.modeloVersao !== m.versao) setAviso({ tipo: 'alerta', texto: 'O checklist foi atualizado. Suas respostas foram mantidas; responda os itens novos.' });
       } catch (e) {
         if (ativo) setErroCarga(e instanceof ApiError ? e.message : 'Não foi possível abrir o checklist.');
       }
@@ -209,7 +277,12 @@ export default function Checklist() {
 
   const responder = useCallback((itemId: string, v: RespostaValor) => atualizar(r => ({
     ...r,
-    respostas: { ...r.respostas, [itemId]: { ...r.respostas[itemId], resposta: v, respondidoEm: new Date().toISOString() } },
+    respostas: { ...r.respostas, [itemId]: { ...r.respostas[itemId], resposta: v, valor: undefined, respondidoEm: new Date().toISOString() } },
+  })), [atualizar]);
+  // Tipos novos: guarda o valor e calcula se é problema (valor de falha = NÃO OK)
+  const informarValor = useCallback((item: ItemChecklist, valor: string) => atualizar(r => ({
+    ...r,
+    respostas: { ...r.respostas, [item.id]: { ...r.respostas[item.id], valor, resposta: respostaDoValor(item, valor), respondidoEm: new Date().toISOString() } },
   })), [atualizar]);
   const descrever = useCallback((itemId: string, texto: string) => atualizar(r => ({
     ...r,
@@ -261,7 +334,9 @@ export default function Checklist() {
   const prog = progresso(modelo, rascunho);
   const cat = categorias[Math.min(Math.max(passo, 0), categorias.length - 1)];
   const faltaChegada = chegadaPendente(rascunho, kmSaida);
-  const pendentesCat = cat.itens.filter(it => itemPendente(rascunho.respostas[it.id]));
+  const pendentesCat = cat.itens.filter(it => itemPendente(it, rascunho.respostas[it.id]));
+  // Categoria da oficina tem código de uma letra (A–F); a do cliente mostra só o nome
+  const tituloCategoria = (c: { codigo: string; nome: string }) => (c.codigo.length === 1 ? `${c.codigo}. ${c.nome}` : c.nome);
 
 
   const avancar = () => {
@@ -299,7 +374,7 @@ export default function Checklist() {
         const m = e.data.modelo as ModeloChecklist;
         setModelo(m);
         atualizar(r => reconciliar(r, m));
-        setAviso({ tipo: 'alerta', texto: 'A oficina atualizou o checklist agora há pouco. Suas respostas foram mantidas; confira os itens pendentes e envie de novo.' });
+        setAviso({ tipo: 'alerta', texto: 'O checklist foi atualizado agora há pouco. Suas respostas foram mantidas; confira os itens pendentes e envie de novo.' });
       } else if (e instanceof ApiError && e.code === 'KM_MENOR') {
         setAviso({ tipo: 'erro', texto: e.message, corrigirKm: true });
       } else if (e instanceof ApiError && e.semConexao && dono) {
@@ -374,14 +449,14 @@ export default function Checklist() {
           </>
         ) : !noResumo ? (
           <>
-            <Text style={estilos.titulo} accessibilityRole="header">{cat.codigo}. {cat.nome}</Text>
+            <Text style={estilos.titulo} accessibilityRole="header">{tituloCategoria(cat)}</Text>
             <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>Categoria {passo + 1} de {categorias.length}. Responda cada item olhando o caminhão.</Text>
             {destacar && pendentesCat.length ? (
-              <Aviso tipo="alerta">Faltam {pendentesCat.length} item(ns) nesta categoria. Em NÃO OK, descreva o problema.</Aviso>
+              <Aviso tipo="alerta">Faltam {pendentesCat.length} item(ns) nesta categoria. Quando houver problema, descreva o que encontrou.</Aviso>
             ) : null}
             {cat.itens.map(it => (
               <ItemCartao key={it.id} item={it} resposta={rascunho.respostas[it.id]} destacar={destacar}
-                onResponder={responder} onDescrever={descrever}
+                onResponder={responder} onValor={informarValor} onDescrever={descrever}
                 fotos={fotosPorItem.get(it.id) || SEM_FOTOS} onFoto={fotografar} onRemoverFoto={removerFoto} />
             ))}
             <Botao titulo={passo === categorias.length - 1 ? 'REVISAR E ENVIAR' : 'PRÓXIMA CATEGORIA'} onPress={avancar} />
@@ -407,7 +482,7 @@ export default function Checklist() {
               <Cartao style={{ borderColor: cores.alerta, borderWidth: 2 }}>
                 <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.alerta }}>Faltam {pend.length} item(ns)</Text>
                 {categorias.filter(c => c.itens.some(it => pend.includes(it))).map(c => (
-                  <Botao key={c.codigo} variante="secundario" titulo={`${c.codigo}. ${c.nome}`}
+                  <Botao key={c.codigo} variante="secundario" titulo={tituloCategoria(c)}
                     subtitulo={`${c.itens.filter(it => pend.includes(it)).length} pendente(s)`} onPress={() => irPara(categorias.indexOf(c))} />
                 ))}
               </Cartao>
@@ -435,11 +510,11 @@ export default function Checklist() {
 
             {r.naoOk.length ? (
               <Cartao>
-                <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.texto }}>Itens NÃO OK</Text>
+                <Text style={{ fontSize: fonte.grande, fontWeight: '800', color: cores.texto }}>Problemas marcados</Text>
                 {r.naoOk.map(it => (
                   <View key={it.id} style={{ borderTopWidth: 1, borderColor: cores.bordaSuave, paddingTop: espaco.sm, gap: 2 }}>
                     <Text style={{ fontSize: fonte.normal, fontWeight: '800', color: it.impeditivo ? cores.erro : cores.texto }}>
-                      {it.descricao} · {GRAVIDADE_ROTULO[it.gravidade]}{it.impeditivo ? ' · IMPEDITIVO' : ''}
+                      {it.descricao}{rascunho.respostas[it.id]?.valor ? ` (${VALOR_ROTULO[rascunho.respostas[it.id]!.valor!] || rascunho.respostas[it.id]!.valor})` : ''} · {GRAVIDADE_ROTULO[it.gravidade]}{it.impeditivo ? ' · IMPEDITIVO' : ''}
                     </Text>
                     <Text style={{ fontSize: fonte.normal, color: cores.textoSuave }}>{rascunho.respostas[it.id]?.observacao}</Text>
                   </View>

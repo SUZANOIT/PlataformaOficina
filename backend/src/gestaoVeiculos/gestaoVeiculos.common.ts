@@ -5,12 +5,25 @@ import { Prisma } from '@prisma/client';
  * Cliente (consulta) na Gestão de Veículos.
  */
 
-export const COMBUSTIVEIS_ABASTECIMENTO = ['DIESEL_S10', 'DIESEL_S500', 'GASOLINA', 'ETANOL', 'GNV', 'ARLA_32', 'OUTRO'] as const;
-export type CombustivelAbastecimento = (typeof COMBUSTIVEIS_ABASTECIMENTO)[number];
-
+/**
+ * Combustíveis: a lista vale a tabela "combustiveis" (nome, família, ordem, ativo), mantida no
+ * banco. Os rótulos abaixo são só o reserva para códigos que o banco não trouxer.
+ */
 export const COMBUSTIVEL_ROTULO: Record<string, string> = {
-  DIESEL_S10: 'Diesel S10', DIESEL_S500: 'Diesel S500', GASOLINA: 'Gasolina', ETANOL: 'Etanol', GNV: 'GNV', ARLA_32: 'Arla 32', OUTRO: 'Outro',
+  DIESEL_S10: 'Diesel S10', DIESEL_S500: 'Diesel S500', GASOLINA: 'Gasolina comum', GASOLINA_ADITIVADA: 'Gasolina aditivada',
+  ETANOL: 'Etanol hidratado', GNV: 'GNV', BIODIESEL: 'Biodiesel', ARLA_32: 'Arla 32', OUTRO: 'Outro',
 };
+
+/** Data do abastecimento pode ser ajustada até este limite antes do registro. */
+export const MAX_AJUSTE_DATA_DIAS = 7;
+/** Diferença entre a data informada e o momento do registro a partir da qual a data conta como ajustada. */
+export const TOLERANCIA_DATA_AJUSTADA_MS = 60 * 60 * 1000;
+
+export const dataFoiAjustada = (abastecidoEm: Date, criadoEm: Date) =>
+  criadoEm.getTime() - abastecidoEm.getTime() > TOLERANCIA_DATA_AJUSTADA_MS;
+
+export const tanqueDescricao = (tanqueCheio: boolean | null) =>
+  tanqueCheio === true ? 'Tanque cheio' : tanqueCheio === false ? 'Abastecimento parcial' : 'Não informado';
 
 export const TIPOS_ARQUIVO = ['FOTO_CHECKLIST', 'FOTO_ITEM', 'COMPROVANTE'] as const;
 export type TipoArquivo = (typeof TIPOS_ARQUIVO)[number];
@@ -77,6 +90,7 @@ export function arquivoView(a: Prisma.GestaoVeiculoArquivoGetPayload<{ select: t
 }
 
 export const abastecimentoInclude = {
+  combustivelRef: { select: { nome: true, familia: true } },
   vehicle: { select: { id: true, placa: true, marca: true, modelo: true, prefixo: true, frota: true } },
   arquivos: { select: arquivoSelect, orderBy: { recebidoEm: 'asc' } },
 } satisfies Prisma.AbastecimentoInclude;
@@ -89,7 +103,11 @@ export function abastecimentoView(a: Prisma.AbastecimentoGetPayload<{ include: t
     motorista: { nome: a.autorNome, cpf: a.autorCpf },
     km: a.km,
     combustivel: a.combustivel,
-    combustivelDescricao: COMBUSTIVEL_ROTULO[a.combustivel] || a.combustivel,
+    combustivelDescricao: a.combustivelRef?.nome || COMBUSTIVEL_ROTULO[a.combustivel] || a.combustivel,
+    combustivelFamilia: a.combustivelRef?.familia || null,
+    tanqueCheio: a.tanqueCheio,
+    tanqueDescricao: tanqueDescricao(a.tanqueCheio),
+    dataAjustada: a.dataAjustada,
     litros: num(a.litros),
     valorLitro: num(a.valorLitro),
     valorTotal: num(a.valorTotal),

@@ -111,3 +111,37 @@ export const POLITICA_PADRAO = {
   naoImpeditivoExigeAvaliacao: false,
   validadeHoras: 24,
 };
+
+// ---------------------------------------------------------------------------
+// Checklist do cliente (Portal do Cliente → Gestão de Checklist)
+// ---------------------------------------------------------------------------
+
+/** Tipo do modelo do cliente: um só modelo; cada item diz onde vale (aplicação). */
+export const TIPO_MODELO_CLIENTE = 'CLIENTE';
+export const ESCOPO_OFICINA = 'OFICINA';
+
+/**
+ * Tipos de resposta. `falha` é o valor que conta como problema (equivale ao NÃO OK:
+ * gera ocorrência e, se o item for impeditivo, bloqueia o caminhão). Numérico e texto
+ * são informativos e nunca geram falha.
+ */
+export const TIPOS_RESPOSTA = {
+  OK_NAO_OK: { rotulo: 'OK / Não OK', valores: ['OK', 'NAO_OK'], falha: 'NAO_OK' },
+  SIM_NAO: { rotulo: 'Sim / Não', valores: ['SIM', 'NAO'], falha: 'NAO' },
+  CONFORME: { rotulo: 'Conforme / Não conforme', valores: ['CONFORME', 'NAO_CONFORME'], falha: 'NAO_CONFORME' },
+  BOM_REGULAR_RUIM: { rotulo: 'Bom / Regular / Ruim', valores: ['BOM', 'REGULAR', 'RUIM'], falha: 'RUIM' },
+  NUMERICO: { rotulo: 'Numérico', valores: [], falha: null },
+  TEXTO: { rotulo: 'Texto livre', valores: [], falha: null },
+} as const satisfies Record<string, { rotulo: string; valores: readonly string[]; falha: string | null }>;
+export type TipoResposta = keyof typeof TIPOS_RESPOSTA;
+export const TIPOS_RESPOSTA_LISTA = Object.keys(TIPOS_RESPOSTA) as [TipoResposta, ...TipoResposta[]];
+
+export const VALOR_ROTULO: Record<string, string> = {
+  OK: 'OK', NAO_OK: 'Não OK', SIM: 'Sim', NAO: 'Não', CONFORME: 'Conforme', NAO_CONFORME: 'Não conforme',
+  BOM: 'Bom', REGULAR: 'Regular', RUIM: 'Ruim', NA: 'Não se aplica',
+};
+
+/** Onde o item vale: check-in = pré-viagem, check-out = retorno. */
+export const APLICACOES = ['CHECKIN', 'CHECKOUT', 'AMBOS'] as const;
+export type Aplicacao = (typeof APLICACOES)[number];
+export const aplicacoesDoTipo = (tipo: TipoChecklist): Aplicacao[] => (tipo === 'RETORNO' ? ['CHECKOUT', 'AMBOS'] : ['CHECKIN', 'AMBOS']);

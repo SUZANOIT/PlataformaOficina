@@ -21,6 +21,10 @@ Não existe cadastro de "contrato" separado: o contrato do cliente é o vínculo
 - `inspecoes`: ganhou `latitude`, `longitude` e `precisao_metros`, todos opcionais.
 - **Imutabilidade:** um trigger recusa `UPDATE` em `abastecimentos` e `gestao_veiculo_arquivos`. A exclusão só acontece em cascata, ao excluir o veículo ou o cliente, igual às inspeções.
 
+### Abastecimento: tanque, combustíveis e data (migração `20261215120000_abastecimento_tanque`)
+
+Detalhes em [ABASTECIMENTO.md](ABASTECIMENTO.md).
+
 ## API do app (`/app-motorista`, token do motorista)
 
 | Método | Rota | Observação |
