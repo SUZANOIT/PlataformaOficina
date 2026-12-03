@@ -170,4 +170,24 @@ describe('ApiClient — gestão de veículos', () => {
     expect(init.headers['Content-Type']).toBeUndefined();
     expect(init.headers.Authorization).toBe('Bearer access-0');
   });
+
+  const envioFoto = { id: 'f2', registroTipo: 'ABASTECIMENTO' as const, registroId: 'a1', tipo: 'COMPROVANTE' as const, uri: 'file:///f2.jpg', mimeType: 'image/jpeg' };
+
+  it('foto vai como o arquivo do aparelho (aceito pelo expo/fetch), não como { uri }', async () => {
+    const fetchImpl = jest.fn(async () => resposta(201, { id: 'f2', duplicado: false }));
+    const blob = new Blob(['jpg'], { type: 'image/jpeg' });
+    const arquivoLocal = jest.fn(() => blob);
+    const api = new ApiClient({ baseUrl: 'http://api', store: memoria(valida()), fetchImpl: fetchImpl as unknown as typeof fetch, arquivoLocal });
+    await api.enviarArquivo(envioFoto);
+    expect(arquivoLocal).toHaveBeenCalledWith('file:///f2.jpg', 'f2.jpg', 'image/jpeg');
+    const body = (fetchImpl.mock.calls[0] as any[])[1].body as FormData;
+    expect(body.get('arquivo')).toBeInstanceOf(Blob);
+  });
+
+  it('foto que sumiu do aparelho é recusa definitiva (não fica tentando para sempre)', async () => {
+    const fetchImpl = jest.fn();
+    const api = new ApiClient({ baseUrl: 'http://api', store: memoria(valida()), fetchImpl: fetchImpl as unknown as typeof fetch, arquivoLocal: () => null });
+    await expect(api.enviarArquivo(envioFoto)).rejects.toMatchObject({ status: 422, code: 'ARQUIVO_LOCAL_AUSENTE' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });

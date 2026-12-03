@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { PARCELAMENTO_GARANTIA_SELECT, withWarranty } from '../services/warranty.service';
 import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, VEHICLE_STATUS_SEM_VEICULO, VehicleStatusConflictError, applyVehicleStatus, effectiveVehicleStatus, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory } from '../services/vehicleStatus.service';
-import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
+import { ensureClientStorageFolderInBackground, ensureVehicleStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
 import { prisma, basePrisma } from '../lib/prisma';
 import { z } from 'zod';
@@ -497,6 +497,7 @@ export const QuoteController = {
             }
           });
           veiculoId = newVehicle.id;
+          ensureVehicleStorageFolderInBackground(newVehicle.id);
         }
       }
 
@@ -843,6 +844,7 @@ export const QuoteController = {
             }
           });
           veiculoId = newVehicle.id;
+          ensureVehicleStorageFolderInBackground(newVehicle.id);
         }
       }
 

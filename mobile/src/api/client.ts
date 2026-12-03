@@ -37,6 +37,12 @@ interface Opcoes {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   dispositivo?: string;
+  /**
+   * Parte do FormData com o arquivo local. O fetch do Expo (expo/fetch, o fetch
+   * global do app) não aceita o objeto { uri, name, type } do React Native:
+   * o app passa o File do expo-file-system. null = arquivo não existe mais no aparelho.
+   */
+  arquivoLocal?: (uri: string, nome: string, mimeType: string) => Blob | null;
 }
 
 export class ApiClient {
@@ -229,8 +235,15 @@ export class ApiClient {
     if (a.itemId) form.append('itemId', a.itemId);
     if (a.capturadoEm) form.append('capturadoEm', a.capturadoEm);
     const ext = a.mimeType === 'application/pdf' ? 'pdf' : a.mimeType === 'image/png' ? 'png' : 'jpg';
-    // Arquivo local do React Native: { uri, name, type }
-    form.append('arquivo', { uri: a.uri, name: `${a.id}.${ext}`, type: a.mimeType } as unknown as Blob);
+    const nome = `${a.id}.${ext}`;
+    const parte = this.opts.arquivoLocal
+      ? this.opts.arquivoLocal(a.uri, nome, a.mimeType)
+      : ({ uri: a.uri, name: nome, type: a.mimeType } as unknown as Blob);
+    if (!parte) {
+      // Erro definitivo (4xx): fica em Envios com o motivo, em vez de tentar para sempre
+      return Promise.reject(new ApiError(422, 'A foto não foi encontrada no celular. Descarte este envio e tire a foto novamente.', 'ARQUIVO_LOCAL_AUSENTE'));
+    }
+    form.append('arquivo', parte);
     return this.autenticado<{ id: string; duplicado: boolean }>('PUT', `/app-motorista/arquivos/${encodeURIComponent(a.id)}`, form);
   }
 

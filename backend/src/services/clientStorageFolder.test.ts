@@ -11,7 +11,7 @@ import assert from 'assert';
 import { AddressInfo } from 'net';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import { buildClientFolder, attachmentSubfolder } from './clientStorageFolder.service';
+import { buildClientFolder, attachmentSubfolder, buildVehicleFolder, vehicleSubfolder } from './clientStorageFolder.service';
 
 const results: { name: string; ok: boolean; err?: string }[] = [];
 async function test(name: string, fn: () => Promise<void> | void) {
@@ -35,6 +35,22 @@ async function main() {
   await test('Caminho não permite sair da pasta (../)', () => {
     const f = buildClientFolder({ id: 'abcdef12-0000', nome: '../../etc/passwd' });
     assert.ok(!f.includes('..') && f.split('/').length === 3, f);
+  });
+  await test('Pasta do veículo usa o id do veículo dentro da pasta do cliente', () => {
+    const cliente = 'clientes/12345678000195-transportes-sao-joao-ltda-1a2b3c4d/';
+    assert.strictEqual(buildVehicleFolder(cliente, '24fc33a3-edf7-4b33-bf3d-e95e9860ac4a'),
+      'clientes/12345678000195-transportes-sao-joao-ltda-1a2b3c4d/veiculos/24fc33a3-edf7-4b33-bf3d-e95e9860ac4a/');
+    assert.strictEqual(buildVehicleFolder('clientes/x-1', 'abc'), 'clientes/x-1/veiculos/abc/');
+  });
+  await test('Pasta do veículo não permite sair da pasta (../)', () => {
+    const f = buildVehicleFolder('clientes/x-1/', '../../etc');
+    assert.ok(!f.includes('..'), f);
+    assert.throws(() => buildVehicleFolder('clientes/x-1/', '../'));
+  });
+  await test('Comprovante vai para comprovantes/, fotos do checklist para checklist/', () => {
+    assert.strictEqual(vehicleSubfolder('COMPROVANTE'), 'comprovantes/');
+    assert.strictEqual(vehicleSubfolder('FOTO_CHECKLIST'), 'checklist/');
+    assert.strictEqual(vehicleSubfolder('FOTO_ITEM'), 'checklist/');
   });
   await test('Subpasta por tipo de anexo', () => {
     assert.strictEqual(attachmentSubfolder('NF_PDF'), 'notas-fiscais/');
