@@ -281,7 +281,7 @@ export const GestaoVeiculosAppController = {
       if (total >= MAX_ARQUIVOS_POR_REGISTRO) throw new AppError(422, 'Limite de arquivos deste registro atingido.', 'LIMITE_ARQUIVOS');
 
       const salvo = await salvarArquivo({
-        clientId: registro.clientId, buffer: file.buffer, contentType,
+        clientId: registro.clientId, vehicleId: registro.vehicleId, tipo: campos.tipo, buffer: file.buffer, contentType,
         nome: `${id}.${EXTENSAO[contentType]}`,
         segmento: `${campos.registroTipo === 'INSPECAO' ? 'CHECKLIST' : 'ABASTECIMENTO'}-${campos.registroId}`,
       });

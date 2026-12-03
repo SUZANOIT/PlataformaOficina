@@ -7,6 +7,7 @@ import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections } from '../services/ve
 import { MAINTENANCE_EVENT_TYPES, parsePeriodDays, summarizeMaintenance } from '../services/vehicleMaintenanceStatus';
 import { isServiceOrderStatus } from '../portalGestor/portalGestor.financials';
 import { costWindowStart, monthlyCostsByVehicle, parseCostMonths } from '../services/vehicleMonthlyCosts';
+import { ensureVehicleStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { VEHICLE_DEFAULT_STATUS, VEHICLE_INACTIVE_STATUSES, VEHICLE_IN_SHOP_STATUSES, VEHICLE_STATUSES, VehicleStatus, VehicleStatusConflictError, applyVehicleStatus, isVehicleInShop, isVehicleInactive, normalizeVehicleStatus } from '../services/vehicleStatus.service';
 
 /** Filtro de status da Frota: 'all', 'ATIVO' (em uso: não Indisponível/Baixado), 'INATIVOS', 'NA_OFICINA' ou um status. */
@@ -725,6 +726,8 @@ export const fleetController = {
         },
       });
 
+      // Pasta do veículo no storage (comprovantes e fotos do checklist do App Motorista)
+      ensureVehicleStorageFolderInBackground(vehicle.id);
       AuditLogger.log(userId, companyId, 'CREATE_VEHICLE', `Created vehicle: ${vehicle.placa} (${vehicle.id})`, 'SUCCESS');
       return res.status(201).json(vehicle);
     } catch (error) {
@@ -763,11 +766,15 @@ export const fleetController = {
       const { status: novoStatus, ...dadosCadastro } = data;
       const statusMudou = !!novoStatus && normalizeVehicleStatus(oldVehicle.status) !== novoStatus;
 
+      // Veículo transferido para outro cliente: a pasta dele passa a ser criada na pasta do novo cliente
+      const clienteMudou = !!dadosCadastro.clienteId && dadosCadastro.clienteId !== oldVehicle.clienteId;
+
       let vehicle = await prisma.vehicle.update({
         where: { id },
-        data: dadosCadastro,
+        data: { ...dadosCadastro, ...(clienteMudou ? { pastaStorageCriadaEm: null } : {}) },
         include: { client: true },
       });
+      if (clienteMudou) ensureVehicleStorageFolderInBackground(vehicle.id);
       if (statusMudou) {
         const nome = userId
           ? (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name || null

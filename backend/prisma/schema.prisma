@@ -568,6 +568,9 @@ model Vehicle {
   statusAtualizadoPor String?   @db.VarChar(255)
   observacoes         String?
 
+  // Pasta do veículo no storage (<pasta do cliente>veiculos/<id>/) já criada
+  pastaStorageCriadaEm DateTime?
+
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
 

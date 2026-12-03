@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { API_URL, APP_VERSION } from '../config';
 import { criarSecureTokenStore } from '../auth/tokenStore';
@@ -19,6 +20,11 @@ export const api = new ApiClient({
   store: criarSecureTokenStore(),
   onSessaoEncerrada: motivo => ouvintes.forEach(fn => fn(motivo)),
   dispositivo: `${modelo} · Android ${Platform.Version} · app ${APP_VERSION}`.slice(0, 120),
+  // O File do expo-file-system é lido pelo expo/fetch (o nome do arquivo já é <id>.<ext>)
+  arquivoLocal: uri => {
+    const arquivo = new File(uri);
+    return arquivo.exists ? (arquivo as unknown as Blob) : null;
+  },
 });
 
 export { ApiError } from './client';
