@@ -190,13 +190,18 @@ export interface Localizacao {
   precisaoMetros?: number | null;
 }
 
-export type CombustivelAbastecimento = 'DIESEL_S10' | 'DIESEL_S500' | 'GASOLINA' | 'ETANOL' | 'GNV' | 'ARLA_32' | 'OUTRO';
+/** Código do combustível (lista mantida no servidor: GET /app-motorista/combustiveis). */
+export type CombustivelAbastecimento = string;
+
+export interface CombustivelOpcao { codigo: string; nome: string; familia: string }
 
 export interface EnvioAbastecimento {
   id: string; // UUID gerado no aparelho (chave de idempotência)
   vehicleId: string;
   km: number;
   combustivel: CombustivelAbastecimento;
+  /** Como ficou o tanque: true = cheio, false = parcial (usado no cálculo de consumo) */
+  tanqueCheio: boolean;
   litros: number;
   valorLitro: number;
   valorTotal: number;
@@ -214,6 +219,9 @@ export interface AbastecimentoResposta {
   km: number;
   combustivel: CombustivelAbastecimento;
   combustivelDescricao: string;
+  tanqueCheio: boolean | null;
+  tanqueDescricao: string;
+  dataAjustada: boolean;
   litros: number;
   valorLitro: number;
   valorTotal: number;

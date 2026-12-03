@@ -690,7 +690,25 @@ model VehicleEvent {
   oficinaId String?
   createdAt DateTime @default(now())
 
+  // Evento gerado por um abastecimento do App Motorista (sem valor: não entra nos custos)
+  abastecimentoId String?        @unique @map("abastecimento_id")
+  abastecimento   Abastecimento? @relation(fields: [abastecimentoId], references: [id], onDelete: Cascade)
+
   @@index([veiculoId])
+}
+
+/// Combustíveis do abastecimento. A lista é mantida no banco (nome, ordem, ativo);
+/// a família agrupa combustíveis equivalentes no cálculo de consumo (Diesel S10 e S500 = DIESEL).
+model Combustivel {
+  codigo         String          @id
+  nome           String
+  familia        String
+  ordem          Int             @default(0)
+  ativo          Boolean         @default(true)
+  createdAt      DateTime        @default(now()) @map("created_at")
+  abastecimentos Abastecimento[]
+
+  @@map("combustiveis")
 }
 
 // Motoristas da frota do cliente PJ (Portal do Gestor de Frota)
@@ -2661,7 +2679,12 @@ model Abastecimento {
   autorNome      String                 @map("autor_nome")
   autorCpf       String                 @map("autor_cpf") // mascarado
   km             Int
-  combustivel    String // DIESEL_S10, DIESEL_S500, GASOLINA, ETANOL, GNV, ARLA_32, OUTRO
+  combustivel    String // código em "combustiveis" (DIESEL_S10, DIESEL_S500, GASOLINA, ...)
+  combustivelRef Combustivel            @relation(fields: [combustivel], references: [codigo], onDelete: Restrict, onUpdate: Restrict)
+  // Tanque após o abastecimento: true = cheio, false = parcial, null = registro antigo (parcial)
+  tanqueCheio    Boolean?               @map("tanque_cheio")
+  // Data informada pelo motorista diferente do momento do registro (até 7 dias antes)
+  dataAjustada   Boolean                @default(false) @map("data_ajustada")
   litros         Decimal                @db.Decimal(10, 3)
   valorLitro     Decimal                @map("valor_litro") @db.Decimal(10, 3)
   valorTotal     Decimal                @map("valor_total") @db.Decimal(12, 2)
@@ -2677,10 +2700,12 @@ model Abastecimento {
   dispositivo    String?
   conteudoHash   String                 @map("conteudo_hash")
   arquivos       GestaoVeiculoArquivo[]
+  evento         VehicleEvent?
 
   @@index([companyId])
   @@index([clientId])
   @@index([vehicleId, abastecidoEm])
+  @@index([vehicleId, combustivel])
   @@index([driverId])
   @@map("abastecimentos")
 }

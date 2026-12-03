@@ -1,4 +1,4 @@
-import type { AbastecimentoResposta, EnvioAbastecimento, EnvioArquivo, ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ManutencaoVeiculo, ModeloChecklist, Motorista, TipoChecklist, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
+import type { AbastecimentoResposta, CombustivelOpcao, EnvioAbastecimento, EnvioArquivo, ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ManutencaoVeiculo, ModeloChecklist, Motorista, TipoChecklist, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
 import { sessaoDeTokens, type TokenStore } from '../auth/tokenStore';
 
 /** Erro padronizado da API (status 0 = sem conexão / tempo esgotado). */
@@ -208,6 +208,11 @@ export class ApiClient {
   /** Registra o abastecimento. Idempotente pelo id: reenviar devolve o mesmo registro. */
   enviarAbastecimento(a: EnvioAbastecimento) {
     return this.autenticado<AbastecimentoResposta>('POST', '/app-motorista/abastecimentos', a);
+  }
+
+  /** Combustíveis ativos (a lista é mantida no servidor). */
+  combustiveis() {
+    return this.autenticado<{ combustiveis: CombustivelOpcao[] }>('GET', '/app-motorista/combustiveis');
   }
 
   abastecimentos(vehicleId?: string) {

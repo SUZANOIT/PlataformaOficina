@@ -226,10 +226,11 @@ function AbastecimentoDetalhe({ id }: { id: string }) {
         <div className="space-y-5">
           <p className="text-sm text-muted-foreground">{veiculoTexto(a.veiculo)}{a.subfrota ? ` · ${a.subfrota}` : ''}</p>
           <dl className="grid gap-4 sm:grid-cols-3">
-            <Dado rotulo="Data e hora">{formatDateTime(a.abastecidoEm)}</Dado>
+            <Dado rotulo="Data e hora">{formatDateTime(a.abastecidoEm)}{a.dataAjustada && <span className="ml-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800" title="Data informada pelo motorista, diferente do momento do registro">data ajustada</span>}</Dado>
             <Dado rotulo="Motorista">{a.motorista.nome} <span className="text-xs text-muted-foreground">({a.motorista.cpf})</span></Dado>
             <Dado rotulo="Quilometragem">{kmTexto(a.km)}</Dado>
             <Dado rotulo="Combustível">{a.combustivelDescricao}</Dado>
+            <Dado rotulo="Tanque após o abastecimento">{a.tanqueDescricao}</Dado>
             <Dado rotulo="Litros">{litrosTexto(a.litros)}</Dado>
             <Dado rotulo="Valor por litro">{precoLitro(a.valorLitro)}</Dado>
             <Dado rotulo="Valor total"><strong>{formatCurrency(a.valorTotal)}</strong></Dado>

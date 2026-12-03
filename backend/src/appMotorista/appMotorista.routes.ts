@@ -35,6 +35,7 @@ appMotoristaRoutes.get('/inspecoes', I.listar);
 appMotoristaRoutes.get('/inspecoes/:id', I.detalhe);
 
 // Gestão de Veículos: abastecimentos e arquivos (fotos do checklist, comprovantes)
+appMotoristaRoutes.get('/combustiveis', GV.combustiveis);
 appMotoristaRoutes.post('/abastecimentos', GV.enviarAbastecimento);
 appMotoristaRoutes.get('/abastecimentos', GV.listarAbastecimentos);
 appMotoristaRoutes.get('/abastecimentos/:id', GV.detalheAbastecimento);

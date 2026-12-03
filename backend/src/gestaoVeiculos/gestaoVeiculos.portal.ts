@@ -365,7 +365,7 @@ export const GestaoVeiculosPortalController = {
         }) : [],
         quer('ABASTECIMENTO') ? basePrisma.abastecimento.findMany({
           where: abastecimentoWhere(scope, f), orderBy: { abastecidoEm: 'desc' }, take: limite + 1,
-          select: { id: true, km: true, combustivel: true, litros: true, valorTotal: true, postoNome: true, autorNome: true, abastecidoEm: true, recebidoEm: true, vehicle: { select: veiculoResumoSelect } },
+          select: { id: true, km: true, combustivel: true, combustivelRef: { select: { nome: true } }, tanqueCheio: true, litros: true, valorTotal: true, postoNome: true, autorNome: true, abastecidoEm: true, recebidoEm: true, vehicle: { select: veiculoResumoSelect } },
         }) : [],
         quer('OCORRENCIA') ? basePrisma.ocorrencia.findMany({
           where: ocorrenciaWhere(scope, f), orderBy: { inspecao: { finalizadaEm: 'desc' } }, take: limite + 1,
@@ -390,7 +390,7 @@ export const GestaoVeiculosPortalController = {
         eventos.push({
           tipo: 'ABASTECIMENTO', id: a.id, data: a.abastecidoEm, sincronizadoEm: a.recebidoEm, veiculo: a.vehicle, motorista: a.autorNome,
           titulo: 'Abastecimento',
-          descricao: `${Number(a.litros).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} L de ${COMBUSTIVEL_ROTULO[a.combustivel] || a.combustivel} · ${Number(a.valorTotal).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} · ${a.km.toLocaleString('pt-BR')} km${a.postoNome ? ` · ${a.postoNome}` : ''}`,
+          descricao: `${Number(a.litros).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} L de ${a.combustivelRef?.nome || COMBUSTIVEL_ROTULO[a.combustivel] || a.combustivel}${a.tanqueCheio ? ' (tanque cheio)' : ''} · ${Number(a.valorTotal).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} · ${a.km.toLocaleString('pt-BR')} km${a.postoNome ? ` · ${a.postoNome}` : ''}`,
         });
       }
       for (const o of ocorrencias) {

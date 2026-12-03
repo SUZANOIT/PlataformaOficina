@@ -48,7 +48,10 @@ export interface ChecklistCompleto {
 
 export interface Abastecimento {
   id: string; veiculo: VeiculoResumo; subfrota: string | null; motorista: Pessoa; km: number;
-  combustivel: string; combustivelDescricao: string; litros: number; valorLitro: number; valorTotal: number;
+  combustivel: string; combustivelDescricao: string; combustivelFamilia: string | null;
+  /** true = tanque cheio, false = parcial, null = registro anterior (não informado) */
+  tanqueCheio: boolean | null; tanqueDescricao: string; dataAjustada: boolean;
+  litros: number; valorLitro: number; valorTotal: number;
   posto: { nome: string | null; cnpj: string | null }; observacoes: string | null; localizacao: Localizacao | null;
   abastecidoEm: string; criadoEm: string; sincronizadoEm: string; conteudoHash: string; arquivos: ArquivoInfo[];
 }

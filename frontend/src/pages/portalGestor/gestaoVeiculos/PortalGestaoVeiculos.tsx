@@ -134,16 +134,18 @@ function TabelaAbastecimentos({ filtros, abrir, mostrarVeiculo = true }: { filtr
             <Stat label="Valor total" value={formatCurrency(resumo.valorTotal)} />
           </div>
           {abastecimentos.length === 0 ? <EmptyState message="Nenhum abastecimento encontrado." /> : (
-            <Table head={['Data e hora', ...(mostrarVeiculo ? ['Veículo'] : []), 'Motorista', 'Quilometragem', 'Combustível', 'Litros', 'R$/litro', 'Total', 'Posto', 'Comprovante']}>
+            <Table head={['Data e hora', ...(mostrarVeiculo ? ['Veículo'] : []), 'Motorista', 'Quilometragem', 'Combustível', 'Tanque', 'Litros', 'R$/litro', 'Total', 'Posto', 'Comprovante']}>
               {abastecimentos.map(a => (
                 <tr key={a.id} className="cursor-pointer hover:bg-muted/40" onClick={() => abrir({ tipo: 'ABASTECIMENTO', id: a.id })}>
                   <td className="whitespace-nowrap px-4 py-3">
                     <button type="button" className="text-link hover:underline" onClick={e => { e.stopPropagation(); abrir({ tipo: 'ABASTECIMENTO', id: a.id }); }}>{formatDateTime(a.abastecidoEm)}</button>
+                    {a.dataAjustada && <span className="block text-[11px] font-semibold text-amber-800" title="Data informada pelo motorista, diferente do momento do registro">data ajustada</span>}
                   </td>
                   {mostrarVeiculo && <td className="whitespace-nowrap px-4 py-3 font-medium">{a.veiculo.placa}</td>}
                   <td className="px-4 py-3">{a.motorista.nome}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{kmTexto(a.km)}</td>
                   <td className="px-4 py-3">{a.combustivelDescricao}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{a.tanqueCheio === true ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-800">Cheio</span> : a.tanqueCheio === false ? 'Parcial' : <span className="text-muted-foreground">—</span>}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{litrosTexto(a.litros)}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{precoLitro(a.valorLitro)}</td>
                   <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{formatCurrency(a.valorTotal)}</td>
