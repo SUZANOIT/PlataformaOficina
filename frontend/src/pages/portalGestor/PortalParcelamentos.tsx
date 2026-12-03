@@ -68,7 +68,7 @@ function ParcelamentoCard({ p, empresa }: { p: ParcelamentoDetalhe; empresa: Emp
               <td className="px-4 py-2.5 text-foreground">{o.veiculo || '—'}</td>
               <td className="px-4 py-2.5 text-foreground">{o.placa || '—'}</td>
               <td className="px-4 py-2.5 tabular-nums text-foreground">{formatBRL(o.valor)}</td>
-              <td className="px-4 py-2.5"><span className="inline-flex whitespace-nowrap rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">{o.status}</span></td>
+              <td className="px-4 py-2.5"><span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${o.status === 'Pago' ? STATUS_PARCELA.PAGO.className : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'}`}>{o.status}</span></td>
             </tr>
           ))}
           <tr className="bg-muted/30">

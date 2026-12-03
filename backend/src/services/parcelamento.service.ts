@@ -430,6 +430,16 @@ const detalheInclude = {
 
 type ParcelamentoDetalhe = Prisma.ParcelamentoGetPayload<{ include: typeof detalheInclude }>;
 
+/**
+ * Orçamento quitado dentro do pagamento: todas as parcelas que cobram parte dele
+ * (alocação com valor) estão pagas. Sem alocação gravada, vale o pagamento concluído.
+ */
+function orcamentoQuitado(p: { status: string; parcelas: { status: string; alocacao: unknown }[] }, quoteId: string) {
+  if (p.status === 'CONCLUIDO') return true;
+  const cobram = p.parcelas.filter(x => ((x.alocacao as any[]) || []).some(a => a?.quoteId === quoteId && Number(a.valor) > 0));
+  return cobram.length > 0 && cobram.every(x => x.status === 'PAGO');
+}
+
 /** Formata o parcelamento para as telas (admin e portal). */
 export function serializeParcelamento(p: ParcelamentoDetalhe, opts: { portal?: boolean; today?: string } = {}) {
   const today = opts.today || todaySaoPaulo();
@@ -442,8 +452,11 @@ export function serializeParcelamento(p: ParcelamentoDetalhe, opts: { portal?: b
       placa: o.quote.veiculoPlaca,
       data: o.quote.createdAt,
       valor: o.valor,
-      // No portal o orçamento aparece como "Parcelado"; na oficina, o status real
-      status: opts.portal ? (p.status === 'CANCELADO' ? o.quote.status : 'Parcelado') : o.quote.status,
+      // No portal: "Pago" quando todas as parcelas que cobram o orçamento foram pagas;
+      // senão "Parcelado". Na oficina, o status real.
+      status: opts.portal
+        ? (p.status === 'CANCELADO' ? o.quote.status : orcamentoQuitado(p, o.quote.id) ? 'Pago' : 'Parcelado')
+        : o.quote.status,
     }));
   const parcelas = p.parcelas.map(x => {
     const situacao = situacaoParcela(x, today);
