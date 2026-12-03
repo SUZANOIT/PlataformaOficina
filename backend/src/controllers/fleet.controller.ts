@@ -7,7 +7,7 @@ import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections } from '../services/ve
 import { MAINTENANCE_EVENT_TYPES, parsePeriodDays, summarizeMaintenance } from '../services/vehicleMaintenanceStatus';
 import { isServiceOrderStatus } from '../portalGestor/portalGestor.financials';
 import { costWindowStart, monthlyCostsByVehicle, parseCostMonths } from '../services/vehicleMonthlyCosts';
-import { VEHICLE_DEFAULT_STATUS, VEHICLE_INACTIVE_STATUSES, VEHICLE_IN_SHOP_STATUSES, VEHICLE_STATUSES, isVehicleInShop, isVehicleInactive, normalizeVehicleStatus } from '../services/vehicleStatus.service';
+import { VEHICLE_DEFAULT_STATUS, VEHICLE_INACTIVE_STATUSES, VEHICLE_IN_SHOP_STATUSES, VEHICLE_STATUSES, VehicleStatus, VehicleStatusConflictError, applyVehicleStatus, isVehicleInShop, isVehicleInactive, normalizeVehicleStatus } from '../services/vehicleStatus.service';
 
 /** Filtro de status da Frota: 'all', 'ATIVO' (em uso: não Indisponível/Baixado), 'INATIVOS', 'NA_OFICINA' ou um status. */
 function vehicleStatusFilter(status?: string): Prisma.StringFilter | string | undefined {
@@ -758,22 +758,28 @@ export const fleetController = {
         }
       }
 
-      // Status do Veículo alterado na Frota: guarda quando e quem (fonte única do status)
-      const statusMudou = !!data.status && normalizeVehicleStatus(oldVehicle.status) !== data.status;
-      const statusExtra = statusMudou
-        ? {
-            statusAtualizadoEm: new Date(),
-            statusAtualizadoPor: userId
-              ? (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name || null
-              : null,
-          }
-        : {};
+      // Status do Veículo alterado na Frota: gravado pelo mesmo serviço usado por orçamento, Portal do
+      // Cliente e App Motorista (fonte única, com data, autor e evento no histórico do veículo)
+      const { status: novoStatus, ...dadosCadastro } = data;
+      const statusMudou = !!novoStatus && normalizeVehicleStatus(oldVehicle.status) !== novoStatus;
 
-      const vehicle = await prisma.vehicle.update({
+      let vehicle = await prisma.vehicle.update({
         where: { id },
-        data: { ...data, ...statusExtra },
+        data: dadosCadastro,
         include: { client: true },
       });
+      if (statusMudou) {
+        const nome = userId
+          ? (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name || null
+          : null;
+        try {
+          await prisma.$transaction(tx => applyVehicleStatus(tx, id, novoStatus as VehicleStatus, `Gestão de Frota${nome ? ` — ${nome}` : ''}`, nome, oldVehicle.status));
+        } catch (e) {
+          if (e instanceof VehicleStatusConflictError) return res.status(409).json({ error: e.message });
+          throw e;
+        }
+        vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id }, include: { client: true } });
+      }
 
       // Register event if status or KM changed
       if (data.kmAtual && data.kmAtual !== oldVehicle.kmAtual) {
@@ -784,17 +790,6 @@ export const fleetController = {
             data: new Date(),
             km: data.kmAtual,
             descricao: `Atualização de quilometragem: de ${oldVehicle.kmAtual} para ${data.kmAtual} KM`,
-          },
-        });
-      }
-
-      if (statusMudou) {
-        await prisma.vehicleEvent.create({
-          data: {
-            veiculoId: vehicle.id,
-            tipo: 'ALTERACAO',
-            data: new Date(),
-            descricao: `Alteração de status do veículo: de "${oldVehicle.status}" para "${data.status}"`,
           },
         });
       }

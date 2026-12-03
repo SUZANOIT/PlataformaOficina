@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { PARCELAMENTO_GARANTIA_SELECT, withWarranty } from '../services/warranty.service';
-import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, effectiveVehicleStatus, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory } from '../services/vehicleStatus.service';
+import { VEHICLE_DEFAULT_STATUS, VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, VEHICLE_STATUS_SEM_VEICULO, VehicleStatusConflictError, applyVehicleStatus, effectiveVehicleStatus, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory } from '../services/vehicleStatus.service';
 import { ensureClientStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { Prisma } from '@prisma/client';
 import { prisma, basePrisma } from '../lib/prisma';
@@ -862,7 +862,11 @@ export const QuoteController = {
       if (data.statusVeiculo && !isVehicleStatus(data.statusVeiculo)) {
         return res.status(400).json({ error: `Status do veículo inválido. Use: ${VEHICLE_STATUSES.join(', ')}.` });
       }
-      // Compara com o status efetivo (o do veículo, quando houver veículo vinculado)
+      // O status é do cadastro do veículo: sem veículo vinculado (sem placa) não há onde gravar
+      if (data.statusVeiculo && !veiculoId && data.statusVeiculo !== effectiveVehicleStatus(existingQuote).statusVeiculo) {
+        return res.status(400).json({ error: VEHICLE_STATUS_SEM_VEICULO });
+      }
+      // Compara com o status oficial (o do cadastro do veículo vinculado)
       const statusAtual = effectiveVehicleStatus(existingQuote).statusVeiculo;
       const vehicleStatusChange = data.statusVeiculo && data.statusVeiculo !== statusAtual
         ? await (async () => {
@@ -919,11 +923,6 @@ export const QuoteController = {
             total: data.total,
             valorEntrada: data.valorEntrada,
             status: resolveQuoteStatus({ status: data.status, condicaoPagamento: data.condicaoPagamento, valorEntrada: data.valorEntrada, isCurio: !!isCurio }),
-            ...(vehicleStatusChange ? {
-              statusVeiculo: vehicleStatusChange.status,
-              statusVeiculoAtualizadoEm: vehicleStatusChange.at,
-              statusVeiculoAtualizadoPor: vehicleStatusChange.userName,
-            } : {}),
             items: {
               deleteMany: {},
               create: quoteItems,
@@ -938,12 +937,15 @@ export const QuoteController = {
             company: true,
             plataformaGestao: true,
             oficina: true,
-            mecanico: true
+            mecanico: true,
+            veiculo: QUOTE_VEHICLE_STATUS_SELECT
           }
         });
 
-        if (vehicleStatusChange) {
-          await tx.quoteHistory.create({
+        if (vehicleStatusChange && veiculoId && isVehicleStatus(vehicleStatusChange.status)) {
+          // Grava no cadastro do veículo (fonte única); conflito desfaz a atualização inteira
+          const mudou = await applyVehicleStatus(tx, veiculoId, vehicleStatusChange.status, `orçamento #${existingQuote.numeroOrcamento} — ${vehicleStatusChange.userName}`, vehicleStatusChange.userName, existingQuote.veiculoId === veiculoId ? statusAtual : undefined);
+          if (mudou) await tx.quoteHistory.create({
             data: {
               quoteId: id,
               companyId: existingQuote.companyId,
@@ -955,13 +957,9 @@ export const QuoteController = {
               createdAt: vehicleStatusChange.at,
             },
           });
-          // O cadastro do veículo acompanha o status informado no orçamento
-          if (veiculoId && isVehicleStatus(vehicleStatusChange.status)) {
-            await applyVehicleStatus(tx, veiculoId, vehicleStatusChange.status, `orçamento #${existingQuote.numeroOrcamento} — ${vehicleStatusChange.userName}`, vehicleStatusChange.userName);
-          }
         }
-        // Veículo vinculado agora a um orçamento que já tinha status: leva o status do orçamento para o
-        // veículo se for mais recente que o do veículo (a partir daqui vale o status do veículo)
+        // Legado: orçamento antigo, sem veículo, que tinha status gravado nele mesmo e agora ganhou
+        // veículo: leva esse status para o cadastro se for mais recente (migração pontual do valor antigo)
         else if (!existingQuote.veiculoId && veiculoId && isVehicleStatus(existingQuote.statusVeiculo)) {
           const v = await tx.vehicle.findFirst({ where: { id: veiculoId }, select: { statusAtualizadoEm: true } });
           const quoteAt = existingQuote.statusVeiculoAtualizadoEm;
@@ -1010,7 +1008,8 @@ export const QuoteController = {
             company: true,
             plataformaGestao: true,
             oficina: true,
-            mecanico: true
+            mecanico: true,
+            veiculo: QUOTE_VEHICLE_STATUS_SELECT
           }
         });
       }
@@ -1041,8 +1040,11 @@ export const QuoteController = {
         });
       }
 
-      return res.json(quote);
+      return res.json({ ...quote, ...effectiveVehicleStatus(quote) });
     } catch (error) {
+      if (error instanceof VehicleStatusConflictError) {
+        return res.status(409).json({ error: error.message });
+      }
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: (error as any).errors });
       }
@@ -1118,14 +1120,19 @@ export const QuoteController = {
 
       const quote = await prisma.quote.findFirst({
         where: { id },
-        select: { id: true, companyId: true, numeroOrcamento: true, veiculoId: true, statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true, veiculo: QUOTE_VEHICLE_STATUS_SELECT },
+        select: { id: true, companyId: true, numeroOrcamento: true, veiculoId: true, veiculo: QUOTE_VEHICLE_STATUS_SELECT },
       });
       if (!quote) {
         return res.status(404).json({ error: 'Orçamento não encontrado.' });
       }
-      // Mesmo status (efetivo): nada muda e nenhum registro duplicado é criado
-      if (effectiveVehicleStatus(quote).statusVeiculo === status) {
-        return res.json(effectiveVehicleStatus(quote));
+      // O status é do cadastro do veículo: orçamento sem veículo vinculado não tem onde gravar
+      if (!quote.veiculoId || !quote.veiculo) {
+        return res.status(400).json({ error: VEHICLE_STATUS_SEM_VEICULO });
+      }
+      const atual = effectiveVehicleStatus(quote);
+      // Mesmo status: nada muda e nenhum registro duplicado é criado
+      if (atual.statusVeiculo === status) {
+        return res.json(atual);
       }
 
       const userId = (req as any).userId as string | undefined;
@@ -1135,41 +1142,32 @@ export const QuoteController = {
       const userName = user?.name || (req as any).userName || 'Sistema';
       const now = new Date();
 
-      const result = await prisma.$transaction(async (tx) => {
-        // Só grava se o status ainda for o lido acima (duas alterações simultâneas não duplicam)
-        const updated = await tx.quote.updateMany({
-          where: { id: quote.id, companyId: quote.companyId, statusVeiculo: quote.statusVeiculo },
-          data: { statusVeiculo: status, statusVeiculoAtualizadoEm: now, statusVeiculoAtualizadoPor: userName },
+      try {
+        await prisma.$transaction(async (tx) => {
+          // Grava no cadastro do veículo só se o status ainda for o lido acima (sem sobrescrever
+          // alteração feita ao mesmo tempo pela Frota, Portal, App ou outro orçamento)
+          const mudou = await applyVehicleStatus(tx, quote.veiculoId!, status, `orçamento #${quote.numeroOrcamento} — ${userName}`, userName, atual.statusVeiculo);
+          if (!mudou) return;
+          await tx.quoteHistory.create({
+            data: {
+              quoteId: quote.id,
+              companyId: quote.companyId,
+              userId: userId || null,
+              userName,
+              action: VEHICLE_STATUS_HISTORY_ACTION,
+              description: 'STATUS DO VEÍCULO ALTERADO',
+              details: JSON.stringify({ de: atual.statusVeiculo || 'Não informado', para: status }),
+              createdAt: now,
+            },
+          });
         });
-        if (updated.count === 0) return null;
-        await tx.quoteHistory.create({
-          data: {
-            quoteId: quote.id,
-            companyId: quote.companyId,
-            userId: userId || null,
-            userName,
-            action: VEHICLE_STATUS_HISTORY_ACTION,
-            description: 'STATUS DO VEÍCULO ALTERADO',
-            details: JSON.stringify({ de: effectiveVehicleStatus(quote).statusVeiculo || 'Não informado', para: status }),
-            createdAt: now,
-          },
-        });
-        if (quote.veiculoId) {
-          await applyVehicleStatus(tx, quote.veiculoId, status, `orçamento #${quote.numeroOrcamento} — ${userName}`, userName);
-        }
-        return true;
-      });
-
-      if (!result) {
-        // Outro usuário alterou ao mesmo tempo: se já ficou no status pedido, devolve o atual
-        const current = await prisma.quote.findFirst({
-          where: { id: quote.id },
-          select: { statusVeiculo: true, statusVeiculoAtualizadoEm: true, statusVeiculoAtualizadoPor: true },
-        });
-        if (current?.statusVeiculo === status) return res.json(current);
-        return res.status(409).json({ error: 'O status do veículo foi alterado por outro usuário. Recarregue a página.' });
+      } catch (e) {
+        if (e instanceof VehicleStatusConflictError) return res.status(409).json({ error: e.message });
+        throw e;
       }
-      return res.json({ statusVeiculo: status, statusVeiculoAtualizadoEm: now, statusVeiculoAtualizadoPor: userName });
+
+      const v = await prisma.vehicle.findFirst({ where: { id: quote.veiculoId }, select: QUOTE_VEHICLE_STATUS_SELECT.select });
+      return res.json(effectiveVehicleStatus({ veiculo: v }));
     } catch (error) {
       console.error('Error in quote.updateVehicleStatus:', error);
       return res.status(500).json({ error: 'Erro ao atualizar o status do veículo.' });

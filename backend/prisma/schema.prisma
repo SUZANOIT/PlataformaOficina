@@ -248,10 +248,10 @@ model Quote {
   // Gravada por gatilho no banco (migração 20261204120000_quote_data_pagamento) em qualquer mudança de status.
   dataPagamento DateTime?
 
-  // Status do Veículo (Disponível, Em Uso, Reservado, Em Manutenção, Aguardando Peça, Em Diagnóstico,
-  // Indisponível, Baixado).
-  // Independente do status do orçamento e do financeiro; nulo = ainda não informado.
-  // Histórico em QuoteHistory (ação STATUS_VEICULO_ALTERADO). Ver services/vehicleStatus.service.ts.
+  // LEGADO (sem uso): o Status do Veículo fica só no cadastro do veículo (Vehicle.status).
+  // Estas colunas guardavam uma cópia por orçamento; não são mais lidas nem gravadas pelo sistema
+  // e ficam só para conferência/rollback até a remoção (migração 20261216120000_vehicle_status_unico).
+  // As alterações feitas pelo orçamento seguem no QuoteHistory (ação STATUS_VEICULO_ALTERADO).
   statusVeiculo              String?   @db.VarChar(30)
   statusVeiculoAtualizadoEm  DateTime?
   statusVeiculoAtualizadoPor String?   @db.VarChar(255)
@@ -558,8 +558,10 @@ model Vehicle {
   combustivel         String?
   tipoVeiculo         String?
   kmAtual             Int       @default(0)
-  // Status do Veículo: Disponível, Em Uso, Reservado, Em Manutenção, Aguardando Peça, Em Diagnóstico,
-  // Indisponível, Baixado (services/vehicleStatus.service.ts). Atualizado também pelo orçamento e pelo portal.
+  // Status do Veículo — status OFICIAL e único do veículo, usado por Gestão de Frota, Portal do Cliente,
+  // orçamentos/OS e App Motorista (checklist). Disponível, Em Uso, Reservado, Em Manutenção, Aguardando
+  // Peça, Em Diagnóstico, Indisponível, Baixado. Só é gravado por applyVehicleStatus
+  // (services/vehicleStatus.service.ts), que registra cada alteração em VehicleEvent (ALTERACAO).
   status              String    @default("Disponível")
   // Quando e por quem o status foi alterado por último (orçamento, Frota ou Portal do Cliente)
   statusAtualizadoEm  DateTime?

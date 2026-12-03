@@ -50,9 +50,10 @@ type VehicleStatusState = {
 };
 
 /**
- * Cartão da oficina: mostra o Status do Veículo do orçamento e permite escolher um novo.
- * A escolha só é gravada quando o orçamento é salvo ("Atualizar Orçamento"), junto com ele.
- * Não muda status, aprovação nem financeiro. As alterações ficam no histórico do orçamento.
+ * Cartão da oficina: mostra o Status do Veículo (o status oficial do cadastro do veículo, o mesmo da
+ * Gestão de Frota, do Portal do Cliente e do App Motorista) e permite escolher um novo.
+ * A escolha só é gravada quando o orçamento é salvo ("Atualizar Orçamento"), no cadastro do veículo.
+ * Não muda status, aprovação nem financeiro. Sem veículo vinculado não há status a definir.
  */
 export function VehicleStatusCard({
   saved,
@@ -72,8 +73,8 @@ export function VehicleStatusCard({
   /** Abre o histórico do orçamento (onde ficam as alterações do status) */
   onOpenHistory?: () => void;
   /**
-   * Orçamento sem veículo vinculado: o status fica só no orçamento e não aparece em Meus Veículos
-   * do portal. Permite escolher o veículo do cliente (gravado ao salvar o orçamento).
+   * Orçamento sem veículo vinculado: não há status (o status é do cadastro do veículo).
+   * Permite escolher o veículo do cliente (gravado ao salvar o orçamento) e então o status.
    */
   vinculo?: {
     vehicles: { id: string; placa?: string | null; marca?: string | null; modelo?: string | null }[];
@@ -83,6 +84,8 @@ export function VehicleStatusCard({
 }) {
 
   const current = value ?? saved.statusVeiculo;
+  // Sem veículo vinculado nem escolhido: o status não tem onde ser gravado
+  const semVeiculo = !!vinculo && !vinculo.selectedId;
   const pendente = value !== null && value !== saved.statusVeiculo;
 
   return (
@@ -99,7 +102,7 @@ export function VehicleStatusCard({
           {vinculo && (
             <div className="mb-3 space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
               <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
-                Orçamento sem veículo vinculado: o status fica só neste orçamento e não aparece no Portal do Cliente (Meus Veículos).
+                Orçamento sem veículo vinculado: o Status do Veículo é do cadastro do veículo. Vincule o veículo para definir o status.
               </p>
               {vinculo.vehicles.length > 0 ? (
                 <>
@@ -129,7 +132,7 @@ export function VehicleStatusCard({
           <select
             id="status-veiculo"
             value={current || ''}
-            disabled={readOnly}
+            disabled={readOnly || semVeiculo}
             onChange={(e) => onChange(e.target.value === saved.statusVeiculo ? null : e.target.value || null)}
             className={`w-full px-4 py-2 bg-input/50 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-60 ${pendente ? 'border-amber-500' : 'border-border'}`}
           >
@@ -150,7 +153,7 @@ export function VehicleStatusCard({
                 : 'Ainda não informado'}
             </p>
           )}
-          <p className="text-xs text-muted-foreground">Não altera o status do orçamento, a aprovação nem o financeiro. O cliente acompanha pelo portal.</p>
+          <p className="text-xs text-muted-foreground">Status do cadastro do veículo: o mesmo da Gestão de Frota, do Portal do Cliente e do App Motorista. Não altera o status do orçamento, a aprovação nem o financeiro.</p>
         </div>
         {onOpenHistory && (
           <div className="flex items-start md:justify-end">
