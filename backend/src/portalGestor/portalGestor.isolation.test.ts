@@ -164,6 +164,24 @@ async function main() {
     assert.strictEqual(weak.status, 400);
     const ch = await http('POST', '/auth/force-password-change', undefined, { tempToken: r.body.tempToken, newPassword: 'NovaSenha@2026' });
     assert.strictEqual(ch.status, 200, ch.text);
+    // Após a troca o cliente já recebe a sessão do portal (não volta para o login)
+    assert.ok(ch.body.token, 'troca de senha do portal deve devolver a sessão');
+    assert.strictEqual(ch.body.user.clientId, clientX.id);
+    assert.strictEqual(ch.body.user.isPortalGestor, true);
+    const me = await http('GET', '/auth/me', ch.body.token);
+    assert.strictEqual(me.status, 200, me.text);
+    const dash = await http('GET', '/portal-gestor/dashboard', ch.body.token);
+    assert.strictEqual(dash.status, 200, dash.text);
+    // Token temporário não pode ser reaproveitado
+    const again = await http('POST', '/auth/force-password-change', undefined, { tempToken: r.body.tempToken, newPassword: 'OutraSenha@2026' });
+    assert.strictEqual(again.status, 400);
+  });
+  await test('Troca de senha obrigatória da oficina continua exigindo novo login', async () => {
+    const u = await db.user.create({ data: { name: 'Novo A', email: `novoa.${SFX}@t.local`, password: pwd, mustChangePassword: true, roleOrcamentista: true, companyId: compA.id } });
+    const temp = jwt.sign({ id: u.id, tv: u.tokenVersion || 0, requirePasswordChange: true }, process.env.JWT_SECRET!, { expiresIn: '1h' });
+    const ch = await http('POST', '/auth/force-password-change', undefined, { tempToken: temp, newPassword: 'NovaSenha@2026' });
+    assert.strictEqual(ch.status, 200, ch.text);
+    assert.strictEqual(ch.body.token, undefined);
   });
   await test('Senha errada é recusada', async () => {
     const r = await http('POST', '/auth/portal-login', undefined, { cnpj: CNPJ_X, password: 'errada' });

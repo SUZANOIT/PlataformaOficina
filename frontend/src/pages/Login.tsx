@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { resolvePostLoginPath } from '../utils/postLoginRedirect';
+import type { FromLocation } from '../utils/postLoginRedirect';
 
 export function Login() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const location = useLocation();
+  // Tela que o usuário tentou abrir antes de cair no login (ex.: /portal/veiculos)
+  const from = (location.state as { from?: FromLocation } | null)?.from;
+  const { login, isAuthenticated, isLoading, user } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   // Portal do Gestor de Frota: CNPJ com acesso em mais de uma oficina
@@ -38,7 +43,7 @@ export function Login() {
       // Primeiro acesso: troca obrigatória de senha
       if (response.status === 403 && data.error === 'REQUIRE_PASSWORD_CHANGE' && data.tempToken) {
         sessionStorage.setItem('tempToken', data.tempToken);
-        navigate('/force-password-change');
+        navigate('/force-password-change', { state: { from } });
         return;
       }
 
@@ -54,7 +59,7 @@ export function Login() {
 
       if (isCnpjLogin) {
         login(data.token, data.user);
-        navigate('/portal');
+        navigate(resolvePostLoginPath(data.user, from), { replace: true });
         return;
       }
 
@@ -67,12 +72,17 @@ export function Login() {
 
       login(data.token, mappedUser);
       
-      // Navigate safely
-      navigate('/');
+      navigate(resolvePostLoginPath(mappedUser, from), { replace: true });
     } catch (err: any) {
       setError(err.message);
     }
   };
+
+  // Sessão válida (ex.: cliente do portal que digitou /login ou voltou pelo histórico):
+  // não pede login de novo, leva direto para a área do usuário.
+  if (!isLoading && isAuthenticated && user) {
+    return <Navigate to={resolvePostLoginPath(user, from)} replace />;
+  }
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-[#121212] bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-[#3a3a3a] via-[#1a1a1a] to-[#0a0a0a]">
