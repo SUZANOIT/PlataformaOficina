@@ -815,9 +815,12 @@ export const fleetController = {
           _count: {
             select: {
               quotes: true,
-              events: true,
+              // Eventos automáticos (KM do cadastro/atualização e ALTERACAO de status) não são
+              // histórico de manutenção: todo veículo recebe um evento KM ao ser cadastrado.
+              events: { where: { tipo: { notIn: ['KM', 'ALTERACAO'] } } },
               trocasOleoMotor: true,
-              trocasOleoCambio: true
+              trocasOleoCambio: true,
+              ordensServico: true
             }
           }
         }
@@ -831,7 +834,8 @@ export const fleetController = {
         vehicle._count.quotes + 
         vehicle._count.events + 
         vehicle._count.trocasOleoMotor + 
-        vehicle._count.trocasOleoCambio;
+        vehicle._count.trocasOleoCambio +
+        vehicle._count.ordensServico;
 
       if (totalHistory > 0) {
         return res.status(400).json({ 

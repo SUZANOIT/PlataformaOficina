@@ -447,7 +447,8 @@ export default function FleetVehicles() {
         fetchTreeClients();
         fetchFleetCounts();
       } else {
-        toast.error('Erro ao excluir veículo.');
+        const body = await res.json().catch(() => null);
+        toast.error(body?.error || 'Erro ao excluir veículo.');
       }
     } catch (err) {
       console.error(err);
