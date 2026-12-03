@@ -33,7 +33,7 @@ function Liberacao({ veiculo }: { veiculo: Veiculo }) {
       : cod === 'AGUARDANDO_AVALIACAO'
         ? { cor: cores.alerta, fundo: cores.alertaFundo, titulo: 'AGUARDANDO AVALIAÇÃO', texto: 'Aguarde o gestor avaliar o último checklist.' }
         : cod === 'EM_MANUTENCAO'
-          ? { cor: cores.alerta, fundo: cores.alertaFundo, titulo: 'EM MANUTENÇÃO', texto: 'Caminhão em manutenção na oficina.' }
+          ? { cor: cores.alerta, fundo: cores.alertaFundo, titulo: 'EM MANUTENÇÃO', texto: 'Caminhão em manutenção na oficina. Veja o andamento em MANUTENÇÃO.' }
           : { cor: cores.info, fundo: cores.infoFundo, titulo: 'FAÇA O CHECKLIST', texto: 'Antes de sair, faça o checklist pré-viagem.' };
   return (
     <View style={{ backgroundColor: v.fundo, borderLeftWidth: 8, borderLeftColor: v.cor, borderRadius: 14, padding: espaco.md, gap: 4 }} accessibilityRole="summary">
@@ -146,6 +146,9 @@ export default function Inicio() {
           desabilitado={!veiculo.viagemAberta} onPress={() => router.push({ pathname: '/checklist', params: { tipo: 'RETORNO' } })} />
         <Botao variante="secundario" titulo="REGISTRAR ABASTECIMENTO" subtitulo="Litros, valor, posto e comprovante"
           desabilitado={!podeChecklist} onPress={() => router.push('/abastecimento')} />
+        <Botao variante="secundario" titulo="MANUTENÇÃO"
+          subtitulo={veiculo.situacao.codigo === 'EM_MANUTENCAO' ? `Na oficina: ${veiculo.situacao.descricao}` : 'Status do caminhão e OS na oficina'}
+          onPress={() => router.push('/manutencao')} />
         <View style={{ flexDirection: 'row', gap: espaco.md }}>
           <Botao style={{ flex: 1 }} variante="secundario" titulo="HISTÓRICO" subtitulo="Meus checklists" onPress={() => router.push('/inspecoes')} />
           <Botao style={{ flex: 1 }} variante="secundario" titulo="OCORRÊNCIAS" subtitulo="Em breve" desabilitado onPress={() => undefined} />

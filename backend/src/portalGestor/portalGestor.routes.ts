@@ -78,6 +78,7 @@ portalGestorRoutes.post('/notificacoes/:id/lida', M.marcarLida);
 // Gestão de Veículos: checklists, abastecimentos e histórico enviados pelo App Motorista (somente leitura)
 portalGestorRoutes.get('/gestao-veiculos/veiculos', GV.veiculos);
 portalGestorRoutes.get('/gestao-veiculos/veiculos/:id', GV.veiculo);
+portalGestorRoutes.get('/gestao-veiculos/veiculos/:id/manutencao', GV.manutencao);
 portalGestorRoutes.get('/gestao-veiculos/motoristas', GV.motoristas);
 portalGestorRoutes.get('/gestao-veiculos/checklists', GV.checklists);
 portalGestorRoutes.get('/gestao-veiculos/checklists/:id', GV.checklist);

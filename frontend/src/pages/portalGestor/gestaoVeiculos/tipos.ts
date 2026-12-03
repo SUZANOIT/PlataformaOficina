@@ -69,3 +69,30 @@ export interface EventoHistorico {
 }
 
 export interface RegistroRef { tipo: 'CHECKLIST' | 'ABASTECIMENTO' | 'OCORRENCIA'; id: string }
+
+/** GET /gestao-veiculos/veiculos/:id/manutencao — os mesmos dados do App Motorista, mais o status da OS. */
+export interface AtendimentoManutencao {
+  id: string;
+  tipo: 'SOLICITACAO' | 'ORCAMENTO' | 'OS';
+  numero: number;
+  rotulo: string;
+  etapa: { codigo: string; descricao: string };
+  concluido: boolean;
+  abertoEm: string;
+  atualizadoEm: string;
+  problema: string | null;
+  servicos: string[];
+  oficina: string | null;
+  prazoExecucao: string | null;
+  statusOs: string | null;
+  andamento: { data: string; descricao: string }[];
+}
+
+export interface ManutencaoVeiculo {
+  veiculo: { id: string; placa: string; status: string; statusAtualizadoEm: string | null; naOficina: boolean };
+  situacao: { codigo: string; descricao: string };
+  atendimentos: AtendimentoManutencao[];
+  ocorrenciasAbertas: { id: string; item: string; categoria: string; gravidade: string; impeditiva: boolean; observacao: string | null; criadaEm: string }[];
+  historicoStatus: { data: string; statusAnterior: string | null; status: string }[];
+  atualizadoEm: string;
+}

@@ -4,6 +4,7 @@ import { basePrisma } from '../lib/prisma';
 import { AppError, DriverScope, getDriverScope, handleAppError } from './appMotorista.scope';
 import { situacaoSelect, situacaoVeiculo } from '../checklist/checklist.service';
 import { VEHICLE_INACTIVE_STATUSES } from '../services/vehicleStatus.service';
+import { manutencaoDoVeiculo } from '../gestaoVeiculos/manutencaoVeiculo';
 
 /** Status do Veículo em que o caminhão não aparece no app (Indisponível, Baixado e os códigos antigos). */
 export const STATUS_VEICULO_FORA_DE_USO: string[] = [...VEHICLE_INACTIVE_STATUSES, 'INATIVO', 'VENDIDO'];
@@ -76,6 +77,17 @@ export const AppMotoristaVeiculosController = {
       return res.json(veiculoView(await buscarVeiculoAutorizado(scope, req.params.id as string)));
     } catch (error) {
       return handleAppError(res, error, 'veiculos.detalhe');
+    }
+  },
+
+  /** GET /app-motorista/veiculos/:id/manutencao — status do caminhão e OS na oficina (sem valores). */
+  async manutencao(req: Request, res: Response) {
+    try {
+      const scope = getDriverScope(req);
+      const v = await buscarVeiculoAutorizado(scope, req.params.id as string);
+      return res.json(await manutencaoDoVeiculo(scope.companyId, v.id));
+    } catch (error) {
+      return handleAppError(res, error, 'veiculos.manutencao');
     }
   },
 };

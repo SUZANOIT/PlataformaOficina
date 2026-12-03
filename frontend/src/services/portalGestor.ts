@@ -56,6 +56,7 @@ export const portalGestorApi = {
   gestaoVeiculos: {
     veiculos: (params?: { busca?: string; motoristaId?: string }) => get<GV.VeiculoGestao[]>('/gestao-veiculos/veiculos', params),
     veiculo: (id: string) => get<GV.VeiculoDetalhe>(`/gestao-veiculos/veiculos/${id}`),
+    manutencao: (id: string) => get<GV.ManutencaoVeiculo>(`/gestao-veiculos/veiculos/${id}/manutencao`),
     motoristas: () => get<GV.MotoristaOpcao[]>('/gestao-veiculos/motoristas'),
     checklists: (params: GestaoFiltros) => get<GV.ChecklistResumo[]>('/gestao-veiculos/checklists', params),
     checklist: (id: string) => get<GV.ChecklistCompleto>(`/gestao-veiculos/checklists/${id}`),

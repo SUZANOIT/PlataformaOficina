@@ -1,3 +1,4 @@
+import { orientacaoDaEtapa, tomDaEtapa } from '../lib/manutencao';
 import { cpfValido, formatarCpf, somenteDigitos } from '../lib/cpf';
 import { formatarKm, lerKm, validarKm, KM_SALTO_ALERTA } from '../lib/km';
 import { erroNovaSenha } from '../lib/senha';
@@ -53,5 +54,21 @@ describe('Senha pessoal', () => {
     expect(erroNovaSenha('a52998224725', 'a52998224725', '529.982.247-25')).toMatch(/CPF/);
     expect(erroNovaSenha('Caminhao2026', 'Caminhao2025')).toMatch(/não conferem/);
     expect(erroNovaSenha('Caminhao2026', 'Caminhao2026', '52998224725')).toBeNull();
+  });
+});
+
+describe('Manutenção', () => {
+  it('pronto é verde e parado na oficina é amarelo', () => {
+    expect(tomDaEtapa('PRONTO')).toBe('sucesso');
+    expect(tomDaEtapa('AGUARDANDO_PECA')).toBe('alerta');
+    expect(tomDaEtapa('DIAGNOSTICO')).toBe('alerta');
+    expect(tomDaEtapa('RECUSADA')).toBe('erro');
+    expect(tomDaEtapa('SEM_MANUTENCAO')).toBe('neutro');
+    expect(tomDaEtapa('OS_ABERTA')).toBe('info');
+  });
+  it('tem orientação para todas as etapas', () => {
+    for (const e of ['SOLICITADA', 'ORCAMENTO', 'OS_ABERTA', 'DIAGNOSTICO', 'AGUARDANDO_PECA', 'MANUTENCAO', 'PRONTO', 'RECUSADA', 'SEM_MANUTENCAO'] as const) {
+      expect(orientacaoDaEtapa(e).length).toBeGreaterThan(10);
+    }
   });
 });

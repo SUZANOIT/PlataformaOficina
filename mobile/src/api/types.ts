@@ -236,3 +236,33 @@ export interface EnvioArquivo {
   uri: string; // arquivo local (pasta do app)
   mimeType: string;
 }
+
+/** Etapa do caminhão na oficina, calculada pelo servidor a partir do sistema da oficina. */
+export type EtapaManutencao =
+  | 'SOLICITADA' | 'ORCAMENTO' | 'OS_ABERTA' | 'DIAGNOSTICO' | 'AGUARDANDO_PECA' | 'MANUTENCAO' | 'PRONTO' | 'RECUSADA' | 'SEM_MANUTENCAO';
+
+export interface AtendimentoManutencao {
+  id: string;
+  tipo: 'SOLICITACAO' | 'ORCAMENTO' | 'OS';
+  numero: number;
+  rotulo: string;
+  etapa: { codigo: EtapaManutencao; descricao: string };
+  concluido: boolean;
+  abertoEm: string;
+  atualizadoEm: string;
+  problema: string | null;
+  servicos: string[];
+  oficina: string | null;
+  prazoExecucao: string | null;
+  andamento: { data: string; descricao: string }[];
+}
+
+/** GET /app-motorista/veiculos/:id/manutencao — sem valores. */
+export interface ManutencaoVeiculo {
+  veiculo: { id: string; placa: string; marca: string; modelo: string; numeroFrota: string | null; status: string; statusAtualizadoEm: string | null; naOficina: boolean };
+  situacao: { codigo: EtapaManutencao; descricao: string };
+  atendimentos: AtendimentoManutencao[];
+  ocorrenciasAbertas: { id: string; item: string; categoria: string; gravidade: Gravidade; impeditiva: boolean; observacao: string | null; criadaEm: string }[];
+  historicoStatus: { data: string; statusAnterior: string | null; status: string }[];
+  atualizadoEm: string;
+}

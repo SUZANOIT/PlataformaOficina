@@ -26,6 +26,7 @@ appMotoristaRoutes.post('/conta/senha', A.alterarSenha);
 // Caminhões vinculados ao motorista pelo gestor
 appMotoristaRoutes.get('/veiculos', V.listar);
 appMotoristaRoutes.get('/veiculos/:id', V.detalhe);
+appMotoristaRoutes.get('/veiculos/:id/manutencao', V.manutencao);
 
 // Checklist pré-viagem (Fase 5)
 appMotoristaRoutes.get('/checklist/modelo', I.modelo);

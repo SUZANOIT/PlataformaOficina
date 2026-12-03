@@ -1,4 +1,4 @@
-import type { AbastecimentoResposta, EnvioAbastecimento, EnvioArquivo, ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ModeloChecklist, Motorista, TipoChecklist, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
+import type { AbastecimentoResposta, EnvioAbastecimento, EnvioArquivo, ClienteOpcao, EmpresaOpcao, EnvioInspecao, InspecaoDetalhe, InspecaoResumo, ManutencaoVeiculo, ModeloChecklist, Motorista, TipoChecklist, SessaoResposta, Tokens, VeiculosResposta, Veiculo } from './types';
 import { sessaoDeTokens, type TokenStore } from '../auth/tokenStore';
 
 /** Erro padronizado da API (status 0 = sem conexão / tempo esgotado). */
@@ -242,5 +242,10 @@ export class ApiClient {
 
   veiculo(id: string) {
     return this.autenticado<Veiculo>('GET', `/app-motorista/veiculos/${encodeURIComponent(id)}`);
+  }
+
+  /** Status do caminhão e OS na oficina (os mesmos dados que o gestor vê no portal). */
+  manutencao(vehicleId: string) {
+    return this.autenticado<ManutencaoVeiculo>('GET', `/app-motorista/veiculos/${encodeURIComponent(vehicleId)}/manutencao`);
   }
 }

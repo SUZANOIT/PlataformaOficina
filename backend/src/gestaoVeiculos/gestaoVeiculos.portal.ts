@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { basePrisma } from '../lib/prisma';
+import { manutencaoDoVeiculo } from './manutencaoVeiculo';
 import { getPortalScope, handlePortalError, PortalScope, vehicleWhere } from '../portalGestor/portalGestor.scope';
 import { VALOR_ROTULO } from '../checklist/checklist.padrao';
 import { nomeCategoria, ordenarRespostas, situacaoSelect, situacaoVeiculo, STATUS_DESCRICAO } from '../checklist/checklist.service';
@@ -178,6 +179,18 @@ export const GestaoVeiculosPortalController = {
       });
     } catch (error) {
       return handlePortalError(res, error, 'gestaoVeiculos.veiculo');
+    }
+  },
+
+  /** GET /gestao-veiculos/veiculos/:id/manutencao — status e OS do veículo, os mesmos dados do App Motorista. */
+  async manutencao(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const v = await basePrisma.vehicle.findFirst({ where: vehicleWhere(scope, { id: String(req.params.id) }), select: { id: true } });
+      if (!v) throw naoEncontrado('Veículo não encontrado');
+      return res.json(await manutencaoDoVeiculo(scope.companyId, v.id, { incluirStatusOs: true }));
+    } catch (error) {
+      return handlePortalError(res, error, 'gestaoVeiculos.manutencao');
     }
   },
 
