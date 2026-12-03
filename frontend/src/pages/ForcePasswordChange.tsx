@@ -2,10 +2,14 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Lock, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '../hooks/useAuth';
+import { resolvePostLoginPath } from '../utils/postLoginRedirect';
+import type { FromLocation } from '../utils/postLoginRedirect';
 
 export const ForcePasswordChange = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { login } = useAuth();
   // Token temporário fica só na aba atual (sessionStorage) e sai da barra de endereço,
   // para não ficar no histórico do navegador nem em logs de acesso.
   const [tempToken] = useState<string | null>(() => {
@@ -49,6 +53,13 @@ export const ForcePasswordChange = () => {
 
       toast.success('Senha atualizada com sucesso!');
       try { sessionStorage.removeItem('tempToken'); } catch { /* ignore */ }
+      // Portal do Gestor: o backend já devolve a sessão; o cliente segue direto para o portal
+      if (data.token && data.user) {
+        login(data.token, data.user);
+        const from = (location.state as { from?: FromLocation } | null)?.from;
+        navigate(resolvePostLoginPath(data.user, from), { replace: true });
+        return;
+      }
       navigate('/login');
     } catch (error: any) {
       toast.error(error.message);

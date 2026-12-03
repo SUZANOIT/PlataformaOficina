@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AuditLogger } from '../utils/audit.logger';
 import { REVOKE_SESSIONS, signUserToken } from '../lib/security/session';
 import { clearLoginBlock } from '../lib/security/loginRateLimiter';
+import { portalSessionAfterPasswordChange } from '../portalGestor/portalGestor.auth.controller';
 
 // Hash fictício: mantém o mesmo tempo de resposta quando o e-mail não existe (evita enumeração)
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-not-used', 10);
@@ -694,6 +695,12 @@ export const AuthController = {
           where: { id: collaborator.id },
           data: { mustChangePassword: false }
         });
+      }
+
+      // Cliente do Portal do Gestor: já entra no portal com a senha nova
+      if (user.clientId) {
+        const session = await portalSessionAfterPasswordChange(user.id);
+        if (session) return res.json({ message: 'Senha redefinida com sucesso.', ...session });
       }
 
       return res.json({ message: 'Senha redefinida com sucesso. Faça o login novamente.' });

@@ -61,6 +61,36 @@ async function findPortalUsersByCnpj(cnpjDigits: string) {
   });
 }
 
+type PortalAccessUser = {
+  status?: string | null;
+  companyId?: string | null;
+  client?: { companyId?: string | null; status?: string | null } | null;
+};
+
+/** Motivo pelo qual o usuário não pode entrar no portal (null = acesso liberado). */
+export function portalAccessError(user: PortalAccessUser): string | null {
+  if (user.status !== 'ATIVO' || !user.client || user.client.status === 'INATIVO') {
+    return 'Acesso ao portal bloqueado. Entre em contato com a oficina.';
+  }
+  if (!user.companyId || user.client.companyId !== user.companyId) {
+    return 'Cadastro de acesso inconsistente. Entre em contato com a oficina.';
+  }
+  return null;
+}
+
+/**
+ * Sessão do portal logo após a troca de senha obrigatória do primeiro acesso:
+ * o cliente segue direto para /portal em vez de voltar para a tela de login.
+ * Retorna null se o usuário não for do portal ou estiver sem acesso.
+ */
+export async function portalSessionAfterPasswordChange(userId: string) {
+  const user = await basePrisma.user.findUnique({ where: { id: userId }, include: { client: true, company: true } });
+  if (!user?.clientId || portalAccessError(user)) return null;
+  const token = signUserToken(user, { portal: true }, '1d');
+  AuditLogger.log(user.id, user.companyId, 'PORTAL_GESTOR_LOGIN', `Primeiro acesso do gestor do cliente ${user.clientId}`, 'SUCCESS');
+  return { token, user: portalUserPayload(user) };
+}
+
 export const PortalGestorAuthController = {
   /** POST /auth/portal-login  { cnpj, password, companyId? } */
   async login(req: Request, res: Response) {
@@ -96,12 +126,8 @@ export const PortalGestorAuthController = {
         user = chosen;
       }
 
-      if (user.status !== 'ATIVO' || !user.client || user.client.status === 'INATIVO') {
-        return res.status(403).json({ error: 'Acesso ao portal bloqueado. Entre em contato com a oficina.' });
-      }
-      if (!user.companyId || user.client.companyId !== user.companyId) {
-        return res.status(403).json({ error: 'Cadastro de acesso inconsistente. Entre em contato com a oficina.' });
-      }
+      const blocked = portalAccessError(user);
+      if (blocked) return res.status(403).json({ error: blocked });
 
       if (user.mustChangePassword) {
         const tempToken = signUserToken(user, { requirePasswordChange: true }, '1h');
