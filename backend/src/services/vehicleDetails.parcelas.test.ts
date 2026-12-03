@@ -8,7 +8,7 @@ import { buildVehicleSections } from './vehicleDetails.service';
 let n = 0;
 const t = (name: string, fn: () => void) => { fn(); n++; console.log(`✔ ${name}`); };
 
-// PARC-00001 de produção: #218 (FWU3B39) 5.418,00 + #222 2.770,20 + #223 5.785,00 em 3x de 4.657,73/74
+// PAG-00001 (antigo PARC-00001) de produção: #218 (FWU3B39) 5.418,00 + #222 2.770,20 + #223 5.785,00 em 3x de 4.657,73/74
 const rec = (id: string, numero: number, valor: number, parcela: number, venc: string) => ({
   id, numeroRecebimento: numero, valor, status: 'PENDENTE', vencimento: new Date(venc), dataRecebimento: null,
   descricao: `Parcelamento PARC-00001 - Parcela ${parcela}/3 - Orç. #218, #222, #223 - MERCADAO DA CHAPA`, attachments: [],
@@ -27,14 +27,14 @@ t('DRE do veículo: uma linha com o valor da OS, não as parcelas do pagamento',
   assert.strictEqual(financeiro.length, 1);
   const os = financeiro[0];
   assert.deepStrictEqual([os.titulo, os.numero, os.valor, os.status], ['OS #218', 218, 5418, 'PENDENTE']);
-  assert.strictEqual(os.descricao, 'Pagamento PARC-00001 em 3 parcelas · 0 de 3 pagas');
+  assert.strictEqual(os.descricao, 'Pagamento PAG-00001 em 3 parcelas · 0 de 3 pagas');
   assert.strictEqual(new Date(os.vencimento).toISOString().slice(0, 10), '2026-12-15', 'próximo vencimento em aberto');
 });
 
 t('Parcela paga: continua o valor da OS, andamento e próximo vencimento mudam; tudo pago vira Recebida', () => {
   const pago = (r: any, d: string) => ({ ...r, status: 'RECEBIDA', dataRecebimento: new Date(d) });
   let { financeiro } = buildVehicleSections({}, [quote(218, [[pago(r72, '2026-12-15'), 1806], [r73, 1806], [r74, 1806]])], 'portal');
-  assert.deepStrictEqual([financeiro[0].valor, financeiro[0].descricao, financeiro[0].status], [5418, 'Pagamento PARC-00001 em 3 parcelas · 1 de 3 paga', 'PENDENTE']);
+  assert.deepStrictEqual([financeiro[0].valor, financeiro[0].descricao, financeiro[0].status], [5418, 'Pagamento PAG-00001 em 3 parcelas · 1 de 3 paga', 'PENDENTE']);
   assert.strictEqual(new Date(financeiro[0].vencimento).toISOString().slice(0, 10), '2027-01-15');
   ({ financeiro } = buildVehicleSections({}, [quote(218, [[pago(r72, '2026-12-15'), 1806], [pago(r73, '2027-01-15'), 1806], [pago(r74, '2027-02-14'), 1806]])], 'portal'));
   assert.deepStrictEqual([financeiro[0].valor, financeiro[0].status], [5418, 'RECEBIDA']);

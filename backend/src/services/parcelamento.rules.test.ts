@@ -14,8 +14,8 @@ const d = (s: string) => parseDueDate(s)!;
 const somaCents = (l: { valor: number }[]) => l.reduce((s, x) => s + toCents(x.valor), 0);
 
 t('Código do parcelamento', () => {
-  assert.strictEqual(codigoParcelamento(1), 'PARC-00001');
-  assert.strictEqual(codigoParcelamento(123456), 'PARC-123456');
+  assert.strictEqual(codigoParcelamento(1), 'PAG-00001');
+  assert.strictEqual(codigoParcelamento(123456), 'PAG-123456');
 });
 
 t('Um orçamento em 3 parcelas: centavos na última e soma exata', () => {

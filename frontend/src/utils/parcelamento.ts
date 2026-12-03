@@ -139,5 +139,5 @@ export function boletoInvalido(file: File) {
   return null;
 }
 
-/** Código exibido do parcelamento (PARC-00001). */
-export const codigoParcelamento = (numero: number) => `PARC-${String(numero).padStart(5, '0')}`;
+/** Código exibido do parcelamento (PAG-00001). */
+export const codigoParcelamento = (numero: number) => `PAG-${String(numero).padStart(5, '0')}`;

@@ -168,7 +168,7 @@ async function main() {
     const r = await http('POST', '/financial/parcelamentos', R, fd);
     assert.strictEqual(r.status, 201, JSON.stringify(r.body));
     parc1 = r.body;
-    assert.match(parc1.codigo, /^PARC-\d{5,}$/);
+    assert.match(parc1.codigo, /^PAG-\d{5,}$/);
     assert.strictEqual(parc1.valorTotal, 1500.5);
     assert.deepStrictEqual(parc1.parcelas.map((p: any) => p.valor), [500.16, 500.16, 500.18]);
     assert.deepStrictEqual(parc1.parcelas.map((p: any) => p.vencimento.slice(0, 10)), ['2099-01-31', '2099-02-28', '2099-03-31']);

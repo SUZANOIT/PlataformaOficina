@@ -40,7 +40,7 @@ export const ORIGEM_PARCELAMENTO = 'PARCELAMENTO';
 export const condicaoPagamentoLabel = (quantidadeParcelas: number): 'À vista' | 'Parcelado' =>
   Number(quantidadeParcelas) >= 2 ? 'Parcelado' : 'À vista';
 
-export const codigoParcelamento = (numero: number) => `PARC-${String(numero).padStart(5, '0')}`;
+export const codigoParcelamento = (numero: number) => `PAG-${String(numero).padStart(5, '0')}`;
 
 export const toCents = (v: number) => Math.round(Number(v) * 100);
 export const fromCents = (c: number) => c / 100;

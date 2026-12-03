@@ -69,7 +69,7 @@ export class S3Service {
     quoteNumber: string | number,
     /** Pasta de destino (ex.: clientes/<cliente>/notas-fiscais/). Sem ela, usa nf/ como antes. */
     folderPrefix?: string,
-    /** Subpasta do documento (padrão: OS-<número>; parcelamentos usam PARC-<código>). */
+    /** Subpasta do documento (padrão: OS-<número>; parcelamentos usam PAG-<código>). */
     pathSegment?: string
   ): Promise<{ bucket: string; key: string; contentType: string; size: number; etag?: string }> {
     const uuid = uuidv4();
