@@ -109,3 +109,52 @@ export interface ResumoAbastecimentos {
 }
 
 export interface CombustivelOpcao { codigo: string; nome: string; familia: string; ativo: boolean }
+
+/** GET /gestao-veiculos/combustivel/dashboard — consumo pelo método de tanque cheio. */
+export type GranularidadeDashboard = 'dia' | 'semana' | 'mes';
+
+export interface ResumoCombustivel {
+  /** Abastecimentos feitos no período (litros ABASTECIDOS) */
+  quantidade: number; litros: number; valorTotal: number; valorMedioLitro: number | null; veiculosAbastecidos: number;
+  /** Intervalos válidos de tanque cheio a tanque cheio que fecham no período (litros CONSUMIDOS) */
+  distancia: number; litrosConsumidos: number; valorConsumido: number; kml: number | null; custoKm: number | null;
+  intervalosValidos: number; intervalosInconsistentes: number;
+}
+
+export interface PontoSerieCombustivel {
+  rotulo: string; inicio: string;
+  abastecimentos: number; litrosAbastecidos: number; valor: number;
+  distancia: number; litrosConsumidos: number; kml: number | null; custoKm: number | null;
+}
+
+export interface VeiculoCombustivel {
+  id: string; placa: string; descricao: string; numeroFrota: string | null;
+  abastecimentos: number; litros: number; valor: number; valorMedioLitro: number | null;
+  distancia: number; litrosConsumidos: number; kml: number | null; custoKm: number | null;
+  intervalosValidos: number; intervalosInconsistentes: number;
+  abastecimentosPor30Dias: number; diasEntreAbastecimentos: number | null;
+  situacao: { codigo: string; descricao: string };
+}
+
+export interface IntervaloCombustivel {
+  referencia: { id: string; km: number; data: string };
+  fechamento: { id: string; km: number; data: string };
+  abastecimentos: number; abastecimentoIds: string[];
+  distancia: number; litros: number; valor: number; kml: number | null; custoKm: number | null;
+  familia: string; valido: boolean; motivo: string | null;
+}
+
+export interface DashboardCombustivel {
+  periodo: { de: string; ate: string; granularidade: GranularidadeDashboard };
+  periodoAnterior: { de: string; ate: string };
+  filtros: { vehicleIds: string[]; placa: string | null; motoristaId: string | null; combustivel: string | null; combustivelNome: string | null };
+  situacao: { codigo: 'CALCULADO' | 'AGUARDANDO'; descricao: string };
+  resumo: ResumoCombustivel;
+  anterior: ResumoCombustivel;
+  variacao: Record<'litros' | 'valorTotal' | 'kml' | 'custoKm' | 'distancia' | 'quantidade', number | null>;
+  serie: PontoSerieCombustivel[];
+  porVeiculo: VeiculoCombustivel[];
+  /** Só quando um único veículo é escolhido */
+  intervalos?: IntervaloCombustivel[];
+  familiasForaDoConsumo: string[];
+}

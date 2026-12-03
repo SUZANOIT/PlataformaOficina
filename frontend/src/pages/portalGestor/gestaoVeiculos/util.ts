@@ -10,6 +10,7 @@ export const GESTAO_VEICULOS_SUBMENU = [
   { to: BASE_GESTAO, label: 'Veículos', end: true },
   { to: `${BASE_GESTAO}/checklists`, label: 'Checklist de Veículos' },
   { to: `${BASE_GESTAO}/abastecimentos`, label: 'Histórico de Abastecimento' },
+  { to: `${BASE_GESTAO}/dashboard-combustivel`, label: 'Dashboard de Combustível' },
   { to: `${BASE_GESTAO}/historico`, label: 'Histórico de Veículos' },
   { to: `${BASE_GESTAO}/gestao-checklist`, label: 'Gestão de Checklist' },
 ];

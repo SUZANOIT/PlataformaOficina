@@ -60,6 +60,7 @@ import { PortalEmpresa } from './pages/portalGestor/PortalEmpresa';
 import { PortalVeiculos, PortalVeiculoDetalhe } from './pages/portalGestor/PortalVeiculos';
 import { PortalOrdensServico, PortalDocumentos } from './pages/portalGestor/PortalAcompanhamento';
 import { PortalMotoristas } from './pages/portalGestor/PortalMotoristas';
+import { DashboardCombustivel } from './pages/portalGestor/gestaoVeiculos/DashboardCombustivel';
 import { GestaoAbastecimentos, GestaoChecklists, GestaoHistorico, GestaoVeiculoDetalhe, GestaoVeiculosLista } from './pages/portalGestor/gestaoVeiculos/PortalGestaoVeiculos';
 import { PortalChecklist } from './pages/portalGestor/checklist/PortalChecklist';
 import { PortalMeuAcesso } from './pages/portalGestor/PortalMeuAcesso';
@@ -159,6 +160,7 @@ function App() {
               <Route path="gestao-veiculos/veiculos/:id" element={<GestaoVeiculoDetalhe />} />
               <Route path="gestao-veiculos/checklists" element={<GestaoChecklists />} />
               <Route path="gestao-veiculos/abastecimentos" element={<GestaoAbastecimentos />} />
+              <Route path="gestao-veiculos/dashboard-combustivel" element={<DashboardCombustivel />} />
               <Route path="gestao-veiculos/historico" element={<GestaoHistorico />} />
               <Route path="gestao-veiculos/gestao-checklist" element={<PortalChecklist />} />
               {/* Orçamentos foi unificada em Ordens de Serviço: links antigos (inclusive ?abrir=) continuam funcionando */}

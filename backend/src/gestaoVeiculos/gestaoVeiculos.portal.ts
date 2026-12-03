@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { basePrisma } from '../lib/prisma';
 import { manutencaoDoVeiculo } from './manutencaoVeiculo';
+import { dashboardCombustivel, Granularidade, GRANULARIDADES, lerPeriodo } from './combustivelDashboard';
 import { getPortalScope, handlePortalError, PortalScope, vehicleWhere } from '../portalGestor/portalGestor.scope';
 import { VALOR_ROTULO } from '../checklist/checklist.padrao';
 import { nomeCategoria, ordenarRespostas, situacaoSelect, situacaoVeiculo, STATUS_DESCRICAO } from '../checklist/checklist.service';
@@ -200,6 +201,30 @@ export const GestaoVeiculosPortalController = {
       return res.json(await manutencaoDoVeiculo(scope.companyId, v.id, { incluirStatusOs: true }));
     } catch (error) {
       return handlePortalError(res, error, 'gestaoVeiculos.manutencao');
+    }
+  },
+
+  /**
+   * GET /gestao-veiculos/combustivel/dashboard?de=&ate=&granularidade=dia|semana|mes&veiculos=id,id&placa=&motoristaId=&combustivel=
+   * Dashboard de Combustível: abastecimentos e consumo pelo método de tanque cheio.
+   */
+  async dashboardCombustivel(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const periodo = lerPeriodo(req.query.de, req.query.ate);
+      if (!periodo) return res.status(400).json({ error: 'Período inválido: a data inicial deve ser antes da final, em até 2 anos.', code: 'PERIODO_INVALIDO' });
+      const g = texto(req.query.granularidade, 10) as Granularidade | undefined;
+      const veiculos = (texto(req.query.veiculos, 4000) || '').split(',').map(v => v.trim()).filter(Boolean).slice(0, 200);
+      return res.json(await dashboardCombustivel(scope, {
+        ...periodo,
+        granularidade: g && GRANULARIDADES.includes(g) ? g : 'semana',
+        vehicleIds: veiculos.length ? veiculos : undefined,
+        placa: texto(req.query.placa, 10)?.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || undefined,
+        motoristaId: texto(req.query.motoristaId),
+        combustivel: texto(req.query.combustivel, 40)?.toUpperCase(),
+      }));
+    } catch (error) {
+      return handlePortalError(res, error, 'gestaoVeiculos.dashboardCombustivel');
     }
   },
 

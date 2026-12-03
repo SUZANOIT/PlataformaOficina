@@ -81,6 +81,7 @@ portalGestorRoutes.get('/gestao-veiculos/veiculos/:id', GV.veiculo);
 portalGestorRoutes.get('/gestao-veiculos/veiculos/:id/manutencao', GV.manutencao);
 portalGestorRoutes.get('/gestao-veiculos/motoristas', GV.motoristas);
 portalGestorRoutes.get('/gestao-veiculos/combustiveis', GV.combustiveis);
+portalGestorRoutes.get('/gestao-veiculos/combustivel/dashboard', GV.dashboardCombustivel);
 portalGestorRoutes.get('/gestao-veiculos/checklists', GV.checklists);
 portalGestorRoutes.get('/gestao-veiculos/checklists/:id', GV.checklist);
 portalGestorRoutes.get('/gestao-veiculos/abastecimentos', GV.abastecimentos);

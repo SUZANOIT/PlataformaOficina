@@ -92,6 +92,11 @@ Os indicadores consideram todos os abastecimentos do filtro, mesmo quando a tabe
 
 Os abastecimentos aparecem com "(tanque cheio)" quando é o caso.
 
+## Consumo médio
+
+O consumo (km/l, custo/km) pelo método de tanque cheio e o Dashboard de Combustível estão em
+[CONSUMO-COMBUSTIVEL.md](CONSUMO-COMBUSTIVEL.md).
+
 ## API
 
 | Método | Rota | Observação |

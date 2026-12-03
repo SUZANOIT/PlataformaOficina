@@ -63,6 +63,9 @@ export const portalGestorApi = {
     abastecimentos: (params: GestaoFiltros & { ordem?: 'asc' | 'desc' }) =>
       get<{ abastecimentos: GV.Abastecimento[]; resumo: GV.ResumoAbastecimentos; temMais: boolean }>('/gestao-veiculos/abastecimentos', params),
     combustiveis: () => get<GV.CombustivelOpcao[]>('/gestao-veiculos/combustiveis'),
+    /** Dashboard de Combustível: datas AAAA-MM-DD; veiculos = ids separados por vírgula. */
+    dashboardCombustivel: (params: { de?: string; ate?: string; granularidade?: GV.GranularidadeDashboard; veiculos?: string; placa?: string; motoristaId?: string; combustivel?: string }) =>
+      get<GV.DashboardCombustivel>('/gestao-veiculos/combustivel/dashboard', params),
     abastecimento: (id: string) => get<GV.Abastecimento>(`/gestao-veiculos/abastecimentos/${id}`),
     ocorrencia: (id: string) => get<GV.Ocorrencia>(`/gestao-veiculos/ocorrencias/${id}`),
     historico: (params: GestaoFiltros & { tipo?: string }) => get<{ eventos: GV.EventoHistorico[]; temMais: boolean }>('/gestao-veiculos/historico', params),
