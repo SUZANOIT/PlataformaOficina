@@ -503,13 +503,14 @@ export const fleetController = {
         return res.status(404).json({ error: 'Veículo não encontrado' });
       }
 
-      // Fetch all quotes related to this vehicle's plate
+      // Orçamentos vinculados ao veículo (veiculoId) ou com a mesma placa. O vínculo cobre placas
+      // gravadas com espaço/hífen no orçamento (ex.: "ENU 4F62"), que a comparação exata não encontra.
       const quotes = await prisma.quote.findMany({
         where: {
-          veiculoPlaca: {
-            equals: vehicle.placa,
-            mode: 'insensitive'
-          }
+          OR: [
+            { veiculoId: vehicle.id },
+            { veiculoPlaca: { equals: vehicle.placa, mode: 'insensitive' } }
+          ]
         },
         include: {
           items: true,
