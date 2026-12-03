@@ -70,6 +70,23 @@ export function previewCronograma(quotes: QuotePreview[], quantidade: number, pr
 }
 
 /** Número da parcela com dois dígitos: 01/05. */
+/** Condição do pagamento: 1 parcela é à vista; "Parcelado" só a partir de 2 (mesma regra do backend). */
+export const condicaoPagamentoLabel = (quantidadeParcelas: number): 'À vista' | 'Parcelado' =>
+  Number(quantidadeParcelas) >= 2 ? 'Parcelado' : 'À vista';
+
+/** "À vista" (1 parcela) ou "Parcelado em Nx" (2 ou mais). */
+export const formatCondicaoPagamento = (quantidadeParcelas: number) =>
+  condicaoPagamentoLabel(quantidadeParcelas) === 'Parcelado' ? `Parcelado em ${quantidadeParcelas}x` : 'À vista';
+
+/**
+ * Forma de pagamento do orçamento: "Parcelado" com 1 parcela é "À vista";
+ * com 2 ou mais, "Parcelado em Nx". Outras condições aparecem como gravadas.
+ */
+export function formatCondicaoOrcamento(condicao?: string | null, parcelas?: number | null) {
+  if (condicao === 'Parcelado') return formatCondicaoPagamento(Number(parcelas) || 1);
+  return condicao || '';
+}
+
 export const rotuloParcela = (numero: number, total: number) => `${String(numero).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
 
 /** DD/MM/AAAA de uma data gravada como dia (vencimentos ao meio-dia UTC). */
@@ -122,5 +139,5 @@ export function boletoInvalido(file: File) {
   return null;
 }
 
-/** Código exibido do parcelamento (PARC-00001). */
-export const codigoParcelamento = (numero: number) => `PARC-${String(numero).padStart(5, '0')}`;
+/** Código exibido do parcelamento (PAG-00001). */
+export const codigoParcelamento = (numero: number) => `PAG-${String(numero).padStart(5, '0')}`;

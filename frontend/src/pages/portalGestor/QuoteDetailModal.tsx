@@ -12,6 +12,7 @@ import { splitOsItems } from './osFilters';
 import { WarrantyDetails } from '../../components/WarrantyInfo';
 import { VehicleStatusBadge, VehicleStatusTimeline } from '../../components/VehicleStatus';
 import { formatDateTime } from '../../utils/vehicleStatus';
+import { formatCondicaoOrcamento } from '../../utils/parcelamento';
 
 /**
  * Detalhe do orçamento/OS no portal: visualizar, imprimir (PDF), aprovar ou recusar.
@@ -113,7 +114,7 @@ export function QuoteDetailModal({ id, onClose, onChanged, initialMode = 'view' 
                   </div>
                 </div>
                 <p className="flex flex-wrap items-baseline justify-between gap-2 border-t border-primary/20 pt-3">
-                  <span className="text-muted-foreground">Valor total{q.condicaoPagamento ? ` · ${q.condicaoPagamento}` : ''}</span>
+                  <span className="text-muted-foreground">Valor total{q.condicaoPagamento ? ` · ${formatCondicaoOrcamento(q.condicaoPagamento, q.parcelas)}` : ''}</span>
                   <strong className="text-lg text-foreground">{formatCurrency(q.total)}</strong>
                 </p>
                 <label className="flex items-start gap-2 rounded-md bg-card p-3">
@@ -134,7 +135,7 @@ export function QuoteDetailModal({ id, onClose, onChanged, initialMode = 'view' 
             <div><p className="text-xs text-muted-foreground">Data</p><p className="mt-1 font-medium">{formatDate(q.createdAt)}</p></div>
             <div><p className="text-xs text-muted-foreground">Veículo</p><p className="mt-1 font-medium">{q.veiculoPlaca || '—'} {q.veiculoModelo ? `· ${q.veiculoMarca || ''} ${q.veiculoModelo}` : ''}</p></div>
             <div><p className="text-xs text-muted-foreground">Validade</p><p className="mt-1 font-medium">{q.validade || '—'}</p></div>
-            <div><p className="text-xs text-muted-foreground">Pagamento</p><p className="mt-1 font-medium">{q.condicaoPagamento}{q.parcelas ? ` · ${q.parcelas}x` : ''}</p></div>
+            <div><p className="text-xs text-muted-foreground">Pagamento</p><p className="mt-1 font-medium">{formatCondicaoOrcamento(q.condicaoPagamento, q.parcelas)}</p></div>
             <div><p className="text-xs text-muted-foreground">Prazo de execução</p><p className="mt-1 font-medium">{q.prazoExecucao || '—'}</p></div>
             <div><p className="text-xs text-muted-foreground">Oficina executora</p><p className="mt-1 font-medium">{q.oficina?.nome || '—'}</p></div>
           </div>

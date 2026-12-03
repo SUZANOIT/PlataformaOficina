@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AuditLogger } from '../utils/audit.logger';
 import { QuoteHistoryHelper } from '../utils/quoteHistory.helper';
 import { buildApprovalReceivables, resolveQuoteStatus } from '../utils/quoteReceivables.helper';
+import { codigoParcelamento } from '../services/parcelamento.rules';
 
 const createQuoteSchema = z.object({
   companyId: z.string(),
@@ -1083,7 +1084,7 @@ export const QuoteController = {
       // Orçamento que já entrou em parcelamento fica preservado (histórico financeiro)
       const parcelamento = await prisma.parcelamentoOrcamento.findFirst({ where: { quoteId: id }, select: { parcelamento: { select: { numero: true } } } });
       if (parcelamento) {
-        return res.status(409).json({ error: `Este orçamento faz parte do pagamento PARC-${String(parcelamento.parcelamento.numero).padStart(5, '0')} e não pode ser excluído.`, code: 'ORCAMENTO_PARCELADO' });
+        return res.status(409).json({ error: `Este orçamento faz parte do pagamento ${codigoParcelamento(parcelamento.parcelamento.numero)} e não pode ser excluído.`, code: 'ORCAMENTO_PARCELADO' });
       }
 
       await prisma.quote.delete({

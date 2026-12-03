@@ -13,7 +13,7 @@
  *    "Registrar pagamento" do parcelamento, que faz a mesma baixa); a parcela e o
  *    parcelamento acompanham o status da conta (syncFromReceivable);
  *  - os orçamentos não têm valor nem status alterados (no portal aparecem como
- *    "Parcelado"); o histórico de cada orçamento recebe o vínculo e o cancelamento.
+ *    "Parcelado", ou "À vista" quando o pagamento tem 1 parcela); o histórico de cada orçamento recebe o vínculo e o cancelamento.
  *
  * Todas as consultas usam basePrisma com o companyId explícito do usuário.
  */
@@ -24,7 +24,7 @@ import { S3Service } from './s3.service';
 import { ensureClientStorageFolder, CLIENT_SUBFOLDERS } from './clientStorageFolder.service';
 import {
   FORMA_RECEBIMENTO, MAX_PARCELAS, MODALIDADES, ORIGEM_PARCELAMENTO, QUOTE_STATUS_NAO_PARCELAVEIS,
-  buildCronograma, codigoParcelamento, dateOnly, fromCents, isModalidade, parcelaStatusFromReceivable,
+  buildCronograma, codigoParcelamento, condicaoPagamentoLabel, dateOnly, fromCents, isModalidade, parcelaStatusFromReceivable,
   parseDueDate, resumoParcelas, conferirCronograma, rotuloParcela, round2, situacaoParcela, statusParcelamento, toCents, todaySaoPaulo,
   SITUACAO_PARCELA_LABEL, type Modalidade,
 } from './parcelamento.rules';
@@ -75,7 +75,7 @@ export const s3ParcelamentoStorage: ParcelamentoStorage = {
   },
 };
 
-/** Subpasta dos boletos de um parcelamento (o id já existe antes do código PARC-xxxxx). */
+/** Subpasta dos boletos de um parcelamento (o id já existe antes do código PAG-xxxxx). */
 export const pastaParcelamento = (id: string) => `parcelamento-${id.replace(/-/g, '').slice(0, 12)}`;
 
 let storage: ParcelamentoStorage = s3ParcelamentoStorage;
@@ -430,6 +430,16 @@ const detalheInclude = {
 
 type ParcelamentoDetalhe = Prisma.ParcelamentoGetPayload<{ include: typeof detalheInclude }>;
 
+/**
+ * Orçamento quitado dentro do pagamento: todas as parcelas que cobram parte dele
+ * (alocação com valor) estão pagas. Sem alocação gravada, vale o pagamento concluído.
+ */
+function orcamentoQuitado(p: { status: string; parcelas: { status: string; alocacao: unknown }[] }, quoteId: string) {
+  if (p.status === 'CONCLUIDO') return true;
+  const cobram = p.parcelas.filter(x => ((x.alocacao as any[]) || []).some(a => a?.quoteId === quoteId && Number(a.valor) > 0));
+  return cobram.length > 0 && cobram.every(x => x.status === 'PAGO');
+}
+
 /** Formata o parcelamento para as telas (admin e portal). */
 export function serializeParcelamento(p: ParcelamentoDetalhe, opts: { portal?: boolean; today?: string } = {}) {
   const today = opts.today || todaySaoPaulo();
@@ -442,8 +452,11 @@ export function serializeParcelamento(p: ParcelamentoDetalhe, opts: { portal?: b
       placa: o.quote.veiculoPlaca,
       data: o.quote.createdAt,
       valor: o.valor,
-      // No portal o orçamento aparece como "Parcelado"; na oficina, o status real
-      status: opts.portal ? (p.status === 'CANCELADO' ? o.quote.status : 'Parcelado') : o.quote.status,
+      // No portal: "Pago" quando todas as parcelas que cobram o orçamento foram pagas;
+      // senão "Parcelado" (2+ parcelas) ou "À vista" (1 parcela). Na oficina, o status real.
+      status: opts.portal
+        ? (p.status === 'CANCELADO' ? o.quote.status : orcamentoQuitado(p, o.quote.id) ? 'Pago' : condicaoPagamentoLabel(p.quantidadeParcelas))
+        : o.quote.status,
     }));
   const parcelas = p.parcelas.map(x => {
     const situacao = situacaoParcela(x, today);
@@ -513,7 +526,7 @@ export async function listParcelamentos(companyId: string, f: ListFilters) {
   }
   const s = (f.search || '').trim();
   if (s) {
-    const n = Number(s.replace(/^PARC-?/i, ''));
+    const n = Number(s.replace(/^(PAG|PARC)-?/i, ''));
     where.OR = [
       ...(Number.isInteger(n) && n > 0 ? [{ numero: n }, { orcamentos: { some: { quote: { numeroOrcamento: n } } } }] : []),
       { client: { nome: { contains: s, mode: 'insensitive' } } },
