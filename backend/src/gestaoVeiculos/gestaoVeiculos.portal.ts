@@ -131,6 +131,7 @@ export const GestaoVeiculosPortalController = {
         }),
         select: {
           id: true, placa: true, marca: true, modelo: true, prefixo: true, frota: true, subfrota: true, kmAtual: true,
+          anoFabricacao: true, anoModelo: true,
           ...situacaoSelect,
           motoristasVinculados: {
             where: { driver: { status: 'ATIVO' } },
@@ -145,11 +146,12 @@ export const GestaoVeiculosPortalController = {
         const s = situacaoVeiculo(v);
         return {
           id: v.id, placa: v.placa, marca: v.marca, modelo: v.modelo, prefixo: v.prefixo, frota: v.frota, subfrota: v.subfrota,
-          numeroFrota: v.prefixo || v.frota || null, kmAtual: v.kmAtual,
+          numeroFrota: v.prefixo || v.frota || null, kmAtual: v.kmAtual, anoFabricacao: v.anoFabricacao, anoModelo: v.anoModelo,
           status: normalizeVehicleStatus(v.status) || v.status,
           situacao: s.situacao,
           motoristas: v.motoristasVinculados.map(m => m.driver),
           ultimoChecklist: s.ultimoChecklist,
+          viagemAberta: s.viagemAberta,
           ultimoAbastecimento: v.abastecimentos[0] || null,
         };
       }));

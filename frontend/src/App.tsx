@@ -57,11 +57,10 @@ import { PortalManutencao } from './pages/portalGestor/PortalManutencao';
 import { PortalLayout } from './pages/portalGestor/PortalLayout';
 import { PortalDashboard } from './pages/portalGestor/PortalDashboard';
 import { PortalEmpresa } from './pages/portalGestor/PortalEmpresa';
-import { PortalVeiculos, PortalVeiculoDetalhe } from './pages/portalGestor/PortalVeiculos';
 import { PortalOrdensServico, PortalDocumentos } from './pages/portalGestor/PortalAcompanhamento';
 import { PortalMotoristas } from './pages/portalGestor/PortalMotoristas';
 import { DashboardCombustivel } from './pages/portalGestor/gestaoVeiculos/DashboardCombustivel';
-import { GestaoAbastecimentos, GestaoChecklists, GestaoHistorico, GestaoVeiculoDetalhe, GestaoVeiculosLista } from './pages/portalGestor/gestaoVeiculos/PortalGestaoVeiculos';
+import { GestaoAbastecimentos, GestaoChecklists, GestaoHistorico, GestaoVeiculoDetalhe, GestaoVeiculosLista, RedirectVeiculoAntigo } from './pages/portalGestor/gestaoVeiculos/PortalGestaoVeiculos';
 import { PortalChecklist } from './pages/portalGestor/checklist/PortalChecklist';
 import { PortalMeuAcesso } from './pages/portalGestor/PortalMeuAcesso';
 import { PortalFinanceiro } from './pages/portalGestor/PortalFinanceiro';
@@ -153,9 +152,10 @@ function App() {
             <Route path="/portal" element={<PortalGestorRoute><PortalLayout /></PortalGestorRoute>}>
               <Route index element={<PortalDashboard />} />
               <Route path="empresa" element={<PortalEmpresa />} />
-              <Route path="veiculos" element={<PortalVeiculos />} />
-              <Route path="veiculos/:id" element={<PortalVeiculoDetalhe />} />
-              {/* Gestão de Veículos: registros do App Motorista */}
+              {/* "Meus Veículos" foi unificada em Gestão de Veículos: favoritos e links antigos continuam funcionando */}
+              <Route path="veiculos" element={<RedirectKeepingQuery to="/portal/gestao-veiculos" />} />
+              <Route path="veiculos/:id" element={<RedirectVeiculoAntigo />} />
+              {/* Gestão de Veículos: cadastro, status, motoristas e registros do App Motorista */}
               <Route path="gestao-veiculos" element={<GestaoVeiculosLista />} />
               <Route path="gestao-veiculos/veiculos/:id" element={<GestaoVeiculoDetalhe />} />
               <Route path="gestao-veiculos/checklists" element={<GestaoChecklists />} />

@@ -14,7 +14,6 @@ type ItemMenu = { to: string; label: string; icon: typeof Truck; end?: boolean; 
 const MENU: ItemMenu[] = [
   { to: '/portal', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/portal/empresa', label: 'Cadastro da Empresa', icon: Building2 },
-  { to: '/portal/veiculos', label: 'Meus Veículos', icon: Truck },
   { to: '/portal/gestao-veiculos', label: 'Gestão de Veículos', icon: Gauge, filhos: GESTAO_VEICULOS_SUBMENU },
   { to: '/portal/ordens-servico', label: 'Ordens de Serviço', icon: CheckSquare },
   { to: '/portal/manutencao', label: 'Manutenção', icon: Wrench },

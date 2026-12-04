@@ -20,7 +20,7 @@ function vehicleStatusFilter(status?: string): Prisma.StringFilter | string | un
 }
 
 // Formats for Zod validation
-const createVehicleSchema = z.object({
+export const createVehicleSchema = z.object({
   clienteId: z.string(),
   placa: z.string().transform((val) => val.toUpperCase().replace(/[\s-]/g, "")),
   renavam: z.string().optional().nullable(),

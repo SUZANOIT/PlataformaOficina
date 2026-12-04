@@ -14,6 +14,9 @@ export interface ArquivoInfo {
 export interface VeiculoGestao {
   id: string; placa: string; marca: string; modelo: string; prefixo: string | null; frota: string | null; subfrota: string | null;
   numeroFrota: string | null; kmAtual: number; status: string; situacao: Situacao;
+  anoFabricacao?: number; anoModelo?: number;
+  /** Saída (check-out) do App Motorista ainda sem retorno (check-in) */
+  viagemAberta?: { inspecaoSaidaId: string; kmSaida: number; saidaEm: string; autor: string } | null;
   motoristas: { id: string; nome: string }[];
   ultimoChecklist: { id: string; tipo: string; status: string; descricao: string; finalizadaEm: string; recebidaEm: string; autor: string } | null;
   ultimoAbastecimento: { id: string; abastecidoEm: string; autorNome: string } | null;
@@ -157,4 +160,26 @@ export interface DashboardCombustivel {
   /** Só quando um único veículo é escolhido */
   intervalos?: IntervaloCombustivel[];
   familiasForaDoConsumo: string[];
+}
+
+/** Cadastro do veículo (POST/PUT /portal-gestor/veiculos). Status pelo endpoint próprio. */
+export interface VeiculoCadastro {
+  placa: string; prefixo: string; marca: string; modelo: string; versao?: string | null;
+  anoFabricacao: number; anoModelo: number; kmAtual?: number;
+  frota?: string | null; subfrota?: string | null; chassi?: string | null; renavam?: string | null; vin?: string | null;
+  cor?: string | null; combustivel?: string | null; tipoVeiculo?: string | null; observacoes?: string | null;
+}
+
+/** GET /portal-gestor/veiculos/:id (cockpit do portal): cadastro completo + eventos do veículo. */
+export interface CadastroCompleto extends VeiculoCadastro {
+  id: string; kmAtual: number; status: string; statusAtualizadoEm: string | null;
+  motoristas: { id: string; nome: string }[];
+}
+export interface EventoVeiculo { id: string; tipo: string; data: string; km: number | null; descricao: string; valor: number | null }
+export interface CockpitVeiculo { infoCadastral: CadastroCompleto; manutencoes: EventoVeiculo[]; [secao: string]: unknown }
+
+/** GET /portal-gestor/motoristas */
+export interface MotoristaPortal {
+  id: string; nome: string; cpf: string; telefone: string | null; cnh: string | null; categoriaCnh: string | null; status: string;
+  vehicleIds: string[]; veiculos: { id: string; placa: string; vinculadoEm?: string }[];
 }

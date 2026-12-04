@@ -22,7 +22,9 @@ portalGestorRoutes.get('/empresa', C.getEmpresa);
 portalGestorRoutes.put('/empresa', C.updateEmpresa);
 
 portalGestorRoutes.get('/veiculos', C.listVehicles);
+portalGestorRoutes.post('/veiculos', C.createVehicle);
 portalGestorRoutes.get('/veiculos/:id', C.getVehicle);
+portalGestorRoutes.put('/veiculos/:id', C.updateVehicle);
 portalGestorRoutes.put('/veiculos/:id/status', C.updateVehicleStatus);
 
 portalGestorRoutes.get('/orcamentos', C.listQuotes);
