@@ -9,6 +9,30 @@ import { AuditLogger } from '../utils/audit.logger';
 import { QuoteHistoryHelper } from '../utils/quoteHistory.helper';
 import { buildApprovalReceivables, resolveQuoteStatus } from '../utils/quoteReceivables.helper';
 import { codigoParcelamento } from '../services/parcelamento.rules';
+import { PrevisaoEntregaResult, isoToBr, resolvePrevisaoEntrega } from '../utils/previsaoEntrega';
+
+/** Nome do usuário para o histórico do orçamento (o token traz só o id). */
+async function historyUserName(req: Request): Promise<string> {
+  if ((req as any).userName) return (req as any).userName;
+  const uid = (req as any).userId as string | undefined;
+  const u = uid ? await basePrisma.user.findUnique({ where: { id: uid }, select: { name: true } }).catch(() => null) : null;
+  return u?.name || 'Sistema';
+}
+
+/** Histórico (auditoria existente): previsão de entrega informada/alterada, com usuário e data. */
+function previsaoEntregaHistoryEvent(
+  previsao: PrevisaoEntregaResult,
+  anterior: string | null,
+  params: { quoteId: string; companyId: string; userId?: string; userName: string }
+) {
+  if (!previsao.ok || !previsao.changed) return null;
+  return QuoteHistoryHelper.createEvent(
+    params,
+    'PREVISAO_ENTREGA_ALTERADA',
+    previsao.aprovacao ? 'PREVISÃO DE ENTREGA INFORMADA NA APROVAÇÃO DA OS' : 'PREVISÃO DE ENTREGA ALTERADA',
+    { de: anterior ? isoToBr(anterior) : 'Não informada', para: isoToBr(previsao.iso) }
+  );
+}
 
 const createQuoteSchema = z.object({
   companyId: z.string(),
@@ -88,6 +112,8 @@ const createQuoteSchema = z.object({
   subtotal: z.number(),
   total: z.number(),
   status: z.string().optional().default("Aguardando Aprovação"),
+  // Previsão de Entrega (AAAA-MM-DD): obrigatória na aprovação da OS (utils/previsaoEntrega.ts)
+  previsaoEntrega: z.string().nullish(),
 });
 
 async function resolveClientForQuote(
@@ -429,6 +455,10 @@ export const QuoteController = {
         return res.status(400).json({ error: 'Quote must contain at least one item' });
       }
 
+      // Orçamento criado já aprovado (status de OS): previsão de entrega obrigatória
+      const previsao = resolvePrevisaoEntrega(data.previsaoEntrega, { previousStatus: null, nextStatus: data.status, isCurio: !!isCurio });
+      if (!previsao.ok) return res.status(400).json({ error: previsao.error, code: previsao.code });
+
       // Cliente (da plataforma ou escolhido) e veículo do cadastro: obrigatórios em todo orçamento novo
       const resolved = await resolveCadastro(data);
       if ('error' in resolved) return res.status(400).json({ error: resolved.error });
@@ -584,6 +614,7 @@ export const QuoteController = {
           validade: data.validade,
           garantia: data.garantia,
           prazoExecucao: data.prazoExecucao,
+          previsaoEntrega: previsao.value ?? null,
           observacao: data.observacao,
           veiculoMarca: data.veiculoMarca,
           veiculoModelo: data.veiculoModelo,
@@ -646,7 +677,7 @@ export const QuoteController = {
 
       try {
         const userId = (req as any).userId || undefined;
-        const userName = (req as any).userName || 'Sistema';
+        const userName = await historyUserName(req);
         await prisma.quoteHistory.create({
           data: QuoteHistoryHelper.createEvent({
             quoteId: quote.id,
@@ -655,6 +686,8 @@ export const QuoteController = {
             userName
           }, 'CRIADO', 'ORÇAMENTO CRIADO')
         });
+        const previsaoEvent = previsaoEntregaHistoryEvent(previsao, null, { quoteId: quote.id, companyId: finalCompanyId, userId, userName });
+        if (previsaoEvent) await prisma.quoteHistory.create({ data: previsaoEvent });
       } catch (err) {
         console.error('Failed to log quote history on create:', err);
       }
@@ -773,6 +806,15 @@ export const QuoteController = {
         (company.nomeFantasia || '').toLowerCase().includes('curió')
       );
 
+      // Aprovação da OS (status pendente → status de OS): previsão de entrega obrigatória
+      const previsao = resolvePrevisaoEntrega(data.previsaoEntrega, {
+        previousStatus: existingQuote.status,
+        nextStatus: data.status,
+        existing: existingQuote.previsaoEntrega,
+        isCurio: !!isCurio,
+      });
+      if (!previsao.ok) return res.status(400).json({ error: previsao.error, code: previsao.code });
+
       // Cliente e veículo do cadastro. Só orçamentos antigos sem veículo vinculado podem continuar
       // no fluxo anterior (dados digitados); quem já tem veículo não pode perdê-lo.
       let manual: { client: Awaited<ReturnType<typeof resolveClientForQuote>>; vehicle: { id: string } | null } | null = null;
@@ -879,6 +921,7 @@ export const QuoteController = {
           })()
         : null;
 
+      const historyUser = await historyUserName(req);
       let quote = await prisma.$transaction(async (tx) => {
         const existingReceivablesCount = await tx.financialReceivable.count({ where: { quoteId: id } });
         const financialReceivablesData = buildApprovalReceivables({
@@ -902,6 +945,7 @@ export const QuoteController = {
             validade: data.validade,
             garantia: data.garantia,
             prazoExecucao: data.prazoExecucao,
+            previsaoEntrega: previsao.value,
             observacao: data.observacao,
             veiculoMarca: data.veiculoMarca,
             veiculoModelo: data.veiculoModelo,
@@ -973,13 +1017,20 @@ export const QuoteController = {
 
         try {
           const userId = (req as any).userId || undefined;
-          const userName = (req as any).userName || 'Sistema';
+          const userName = historyUser;
 
           const historyEvents = QuoteHistoryHelper.generateDiff(
             existingQuote as any,
             { ...data, items: quoteItems } as any,
             { quoteId: id, companyId: existingQuote.companyId, userId, userName }
           );
+
+          const previsaoEvent = previsaoEntregaHistoryEvent(
+            previsao,
+            existingQuote.previsaoEntrega ? existingQuote.previsaoEntrega.toISOString().slice(0, 10) : null,
+            { quoteId: id, companyId: existingQuote.companyId, userId, userName }
+          );
+          if (previsaoEvent) historyEvents.push(previsaoEvent);
 
           if (historyEvents.length > 0) {
             await tx.quoteHistory.createMany({

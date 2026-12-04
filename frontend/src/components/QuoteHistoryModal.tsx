@@ -30,6 +30,7 @@ const actionColors: Record<string, string> = {
   'SERVICO_REMOVIDO': 'bg-rose-100 text-rose-800 border-rose-200',
   'SERVICO_MODIFICADO': 'bg-violet-100 text-violet-800 border-violet-200',
   'OBSERVACAO_ALTERADA': 'bg-slate-100 text-slate-800 border-slate-200',
+  'PREVISAO_ENTREGA_ALTERADA': 'bg-teal-100 text-teal-800 border-teal-200',
   'VALOR_ALTERADO': 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200',
   'EDITADO': 'bg-gray-100 text-gray-800 border-gray-200',
 };
@@ -45,6 +46,7 @@ const actionIcons: Record<string, any> = {
   'SERVICO_REMOVIDO': <FileDown className="w-4 h-4 text-rose-600" />,
   'SERVICO_MODIFICADO': <History className="w-4 h-4 text-violet-600" />,
   'OBSERVACAO_ALTERADA': <Info className="w-4 h-4 text-slate-600" />,
+  'PREVISAO_ENTREGA_ALTERADA': <Clock className="w-4 h-4 text-teal-600" />,
   'VALOR_ALTERADO': <DollarSign className="w-4 h-4 text-fuchsia-600" />,
   'EDITADO': <History className="w-4 h-4 text-gray-600" />,
 };
@@ -117,7 +119,7 @@ export const QuoteHistoryModal: React.FC<QuoteHistoryModalProps> = ({ isOpen, on
     try {
       const details = JSON.parse(event.details);
       
-      if (event.action === 'STATUS_ALTERADO' || event.action === 'STATUS_VEICULO_ALTERADO') {
+      if (event.action === 'STATUS_ALTERADO' || event.action === 'STATUS_VEICULO_ALTERADO' || event.action === 'PREVISAO_ENTREGA_ALTERADA') {
         return (
           <div className="mt-2 text-sm bg-white p-3 rounded border border-slate-100 shadow-sm">
             <div className="flex items-center gap-2 text-slate-500 mb-1">
@@ -214,6 +216,7 @@ export const QuoteHistoryModal: React.FC<QuoteHistoryModalProps> = ({ isOpen, on
               <option value="CRIADO">Criação</option>
               <option value="STATUS_ALTERADO">Status</option>
               <option value="STATUS_VEICULO_ALTERADO">Status do Veículo</option>
+              <option value="PREVISAO_ENTREGA_ALTERADA">Previsão de Entrega</option>
               <option value="PECA_ADICIONADA">Peças (+)</option>
               <option value="PECA_REMOVIDA">Peças (-)</option>
               <option value="SERVICO_ADICIONADO">Serviços (+)</option>
