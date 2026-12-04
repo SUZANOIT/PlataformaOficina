@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { apiErrorMessage, portalGestorApi } from '../../../services/portalGestor';
-import { Field, Modal, btnPrimary, btnSecondary, inputClass } from '../ui';
+import { Trash2 } from 'lucide-react';
+import { Field, Modal, btnDanger, btnPrimary, btnSecondary, inputClass } from '../ui';
 import type { VeiculoCadastro } from './tipos';
 
 /** Mesmas opções do cadastro da Gestão de Frota. */
@@ -28,18 +29,22 @@ function paraApi(f: Form, original?: Form): Partial<VeiculoCadastro> {
 /**
  * Cadastro e edição do veículo na Gestão de Veículos. Mesmas regras da Gestão de Frota
  * (placa única, prefixo obrigatório); o Status do Veículo é alterado à parte (fonte única).
+ * Na edição, com onDeleted, oferece "Excluir veículo" com confirmação; a API recusa veículos com histórico.
  */
-export function VeiculoFormModal({ veiculo, contratos, onClose, onSaved }: {
+export function VeiculoFormModal({ veiculo, contratos, onClose, onSaved, onDeleted }: {
   veiculo?: ({ id: string } & Partial<Record<keyof VeiculoCadastro, unknown>>) | null;
   contratos: string[];
   onClose: () => void;
   onSaved: (id: string) => void;
+  onDeleted?: () => void;
 }) {
   const editando = !!veiculo?.id;
   const [original] = useState(() => paraForm(veiculo));
   const [form, setForm] = useState<Form>(() => ({ ...paraForm(veiculo), combustivel: (veiculo?.combustivel as string) || (editando ? '' : 'Diesel') }));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
+  const [excluindo, setExcluindo] = useState(false);
   const set = (k: keyof VeiculoCadastro) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const salvar = async (e: React.FormEvent) => {
@@ -63,16 +68,46 @@ export function VeiculoFormModal({ veiculo, contratos, onClose, onSaved }: {
     }
   };
 
+  const excluir = async () => {
+    setErro('');
+    setExcluindo(true);
+    try {
+      await portalGestorApi.excluirVeiculo(veiculo!.id);
+      toast.success(`Veículo ${original.placa} excluído.`);
+      onDeleted?.();
+    } catch (err) {
+      setConfirmandoExclusao(false);
+      setErro(apiErrorMessage(err, 'Não foi possível excluir o veículo.'));
+    } finally {
+      setExcluindo(false);
+    }
+  };
+
+  const rodape = confirmandoExclusao ? (
+    <>
+      <p className="mr-auto self-center text-sm text-rose-700">Excluir o veículo <span className="font-mono">{original.placa}</span>? Esta ação não pode ser desfeita.</p>
+      <button type="button" className={btnSecondary} onClick={() => setConfirmandoExclusao(false)} disabled={excluindo}>Cancelar</button>
+      <button type="button" className={btnDanger} onClick={excluir} disabled={excluindo}>{excluindo ? 'Excluindo...' : 'Sim, excluir veículo'}</button>
+    </>
+  ) : (
+    <>
+      {editando && onDeleted && (
+        <button type="button" className={`${btnDanger} mr-auto`} onClick={() => { setErro(''); setConfirmandoExclusao(true); }} disabled={salvando}>
+          <Trash2 size={15} aria-hidden="true" /> Excluir veículo
+        </button>
+      )}
+      <button type="button" className={btnSecondary} onClick={onClose}>Cancelar</button>
+      <button type="submit" form="form-veiculo" className={btnPrimary} disabled={salvando}>{salvando ? 'Salvando...' : editando ? 'Salvar alterações' : 'Cadastrar veículo'}</button>
+    </>
+  );
+
   const input = (k: keyof VeiculoCadastro, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input id={`veiculo-${k}`} className={inputClass} value={form[k]} onChange={set(k)} {...props} />
   );
 
   return (
     <Modal wide title={editando ? `Editar cadastro · ${original.placa}` : 'Cadastrar veículo'} onClose={onClose}
-      footer={<>
-        <button type="button" className={btnSecondary} onClick={onClose}>Cancelar</button>
-        <button type="submit" form="form-veiculo" className={btnPrimary} disabled={salvando}>{salvando ? 'Salvando...' : editando ? 'Salvar alterações' : 'Cadastrar veículo'}</button>
-      </>}>
+      footer={rodape}>
       <form id="form-veiculo" onSubmit={salvar} className="space-y-5" noValidate>
         {erro && <p className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-sm text-rose-700" role="alert">{erro}</p>}
         <fieldset className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

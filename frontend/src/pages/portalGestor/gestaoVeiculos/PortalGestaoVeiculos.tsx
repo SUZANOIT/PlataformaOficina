@@ -31,11 +31,11 @@ function Cabecalho({ titulo, descricao }: { titulo: string; descricao: string })
 
 // ================================================================== tela principal
 /** Cadastro: novo veículo, ou edição (carrega o cadastro completo antes de abrir o formulário). */
-function CadastroVeiculo({ vehicleId, contratos, onClose, onSaved }: { vehicleId: string | null; contratos: string[]; onClose: () => void; onSaved: (id: string) => void }) {
+function CadastroVeiculo({ vehicleId, contratos, onClose, onSaved, onDeleted }: { vehicleId: string | null; contratos: string[]; onClose: () => void; onSaved: (id: string) => void; onDeleted: () => void }) {
   const state = useLoad<CockpitVeiculo | null>(() => (vehicleId ? portalGestorApi.veiculo(vehicleId) : Promise.resolve(null)), [vehicleId]);
   if (!vehicleId) return <VeiculoFormModal contratos={contratos} onClose={onClose} onSaved={onSaved} />;
   if (!state.data) return null;
-  return <VeiculoFormModal veiculo={state.data.infoCadastral} contratos={contratos} onClose={onClose} onSaved={onSaved} />;
+  return <VeiculoFormModal veiculo={state.data.infoCadastral} contratos={contratos} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted} />;
 }
 
 const CARDS: { chave: keyof Indicadores; filtro: string; rotulo: string; icone: typeof Truck; tom: string }[] = [
@@ -219,7 +219,8 @@ export function GestaoVeiculosLista() {
       </Card>
       {cadastro && (
         <CadastroVeiculo vehicleId={cadastro.id} contratos={listaContratos} onClose={() => setCadastro(null)}
-          onSaved={id => { setCadastro(null); if (cadastro.id) state.reload(); else navigate(`${BASE}/veiculos/${id}?aba=dados`); }} />
+          onSaved={id => { setCadastro(null); if (cadastro.id) state.reload(); else navigate(`${BASE}/veiculos/${id}?aba=dados`); }}
+          onDeleted={() => { setCadastro(null); state.reload(); }} />
       )}
     </>
   );
@@ -427,6 +428,7 @@ function lerAba(params: URLSearchParams): { aba: Aba; secao: SecaoHistorico } {
 
 export function GestaoVeiculoDetalhe() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { aba, secao } = lerAba(params);
   const irPara = (novaAba: Aba, novaSecao?: SecaoHistorico) => setParams(p => {
@@ -500,7 +502,8 @@ export function GestaoVeiculoDetalhe() {
       <RegistroModal registro={atual} onClose={fechar} abrir={abrir} />
       {editando && cockpit.data && (
         <VeiculoFormModal veiculo={cockpit.data.infoCadastral} contratos={[]} onClose={() => setEditando(false)}
-          onSaved={() => { setEditando(false); recarregar(); }} />
+          onSaved={() => { setEditando(false); recarregar(); }}
+          onDeleted={() => navigate(BASE, { replace: true })} />
       )}
     </>
   );

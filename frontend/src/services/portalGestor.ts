@@ -19,6 +19,7 @@ export const portalGestorApi = {
   /** Gestão de Veículos: cadastro e edição pelo cliente (sempre da própria empresa). */
   criarVeiculo: async (data: GV.VeiculoCadastro) => (await api.post('/portal-gestor/veiculos', data)).data,
   atualizarVeiculo: async (id: string, data: Partial<GV.VeiculoCadastro>) => (await api.put(`/portal-gestor/veiculos/${id}`, data)).data,
+  excluirVeiculo: async (id: string) => api.delete(`/portal-gestor/veiculos/${id}`),
   atualizarStatusVeiculo: async (id: string, status: string) => (await api.put(`/portal-gestor/veiculos/${id}/status`, { status })).data,
 
   orcamento: (id: string) => get(`/orcamentos/${id}`),

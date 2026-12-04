@@ -16,6 +16,8 @@ export interface ModalFooterActionsProps {
   embedded?: boolean;
   className?: string;
   formId?: string;
+  /** Ação extra à esquerda (ex.: excluir o registro em edição). */
+  secondaryAction?: ReactNode;
 }
 
 const cancelBtnClass =
@@ -47,6 +49,7 @@ export function ModalFooterActions({
   embedded = false,
   className = '',
   formId,
+  secondaryAction,
 }: ModalFooterActionsProps) {
   const isPrimaryDisabled = disabled || loading;
 
@@ -66,6 +69,7 @@ export function ModalFooterActions({
         .filter(Boolean)
         .join(' ')}
     >
+      {secondaryAction && <div className="flex sm:mr-auto [&>*]:w-full sm:[&>*]:w-auto">{secondaryAction}</div>}
       <button type="button" onClick={onCancel} className={cancelBtnClass}>
         {cancelLabel}
       </button>

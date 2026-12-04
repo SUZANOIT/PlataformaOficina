@@ -11,6 +11,7 @@ import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections, sanitizeQuoteItemForP
 import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_STATUS_TODAS, isCancelledStatus, isReceivedStatus, isServiceOrderStatus, itemCategories, partItemWhere, computeVehicleMonthlySpend, spendMonths, parseMonthRange, type SpendPeriod, type FinPeriod } from './portalGestor.financials';
 import { S3Service } from '../services/s3.service';
 import { describeVehicleChanges, portalVehicleSchema, portalVehicleUpdateSchema } from './portalGestor.vehicle';
+import { CANNOT_DELETE_WITH_HISTORY, VEHICLE_HISTORY_COUNT_SELECT, vehicleDeletionBlock } from '../services/vehicleDeletion.service';
 import { ensureVehicleStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { summarizeBoleto } from './portalGestor.boletos';
 import { PARCELAMENTO_GARANTIA_SELECT, withWarranty } from '../services/warranty.service';
@@ -522,6 +523,31 @@ export const PortalGestorController = {
       return res.json(vehicleCard(vehicle));
     } catch (error) {
       return handlePortalError(res, error, 'updateVehicle');
+    }
+  },
+
+  /**
+   * Gestão de Veículos: cliente exclui um veículo da sua empresa. Mesma regra da Gestão de Frota
+   * (vehicleDeletionBlock): só sem histórico de orçamentos, OS, manutenções, checklists etc.
+   */
+  async deleteVehicle(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const vehicle = await basePrisma.vehicle.findFirst({
+        where: vehicleWhere(scope, { id: req.params.id as string }),
+        select: { id: true, placa: true, _count: { select: VEHICLE_HISTORY_COUNT_SELECT } },
+      });
+      if (!vehicle) return res.status(404).json({ error: 'Veículo não encontrado' });
+      const bloqueio = vehicleDeletionBlock(vehicle._count);
+      if (bloqueio) {
+        AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_DELETE_VEHICLE', `Veículo ${vehicle.placa} (${vehicle.id}) com histórico: exclusão bloqueada`, 'ERROR');
+        return res.status(400).json({ error: bloqueio, code: CANNOT_DELETE_WITH_HISTORY });
+      }
+      await basePrisma.vehicle.delete({ where: { id: vehicle.id } });
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_DELETE_VEHICLE', `Veículo ${vehicle.placa} (${vehicle.id}) excluído`, 'SUCCESS');
+      return res.status(204).send();
+    } catch (error) {
+      return handlePortalError(res, error, 'deleteVehicle');
     }
   },
 
