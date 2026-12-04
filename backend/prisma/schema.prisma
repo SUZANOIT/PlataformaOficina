@@ -2817,21 +2817,27 @@ model ParcelamentoOrcamento {
 }
 
 model ParcelamentoParcela {
-  id             String               @id @default(uuid())
-  parcelamentoId String               @map("parcelamento_id")
-  parcelamento   Parcelamento         @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
-  numero         Int
-  valor          Float
-  vencimento     DateTime
+  id                  String               @id @default(uuid())
+  parcelamentoId      String               @map("parcelamento_id")
+  parcelamento        Parcelamento         @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
+  numero              Int
+  valor               Float
+  vencimento          DateTime
   // AGUARDANDO, PAGO, CANCELADO (Vencido é calculado: AGUARDANDO com vencimento passado)
-  status         String               @default("AGUARDANDO") @db.VarChar(20)
-  dataPagamento  DateTime?            @map("data_pagamento")
+  status              String               @default("AGUARDANDO") @db.VarChar(20)
+  dataPagamento       DateTime?            @map("data_pagamento")
+  // Dados da baixa (registro do pagamento); editáveis depois de paga, com histórico
+  valorPago           Float?               @map("valor_pago")
+  // PIX, BOLETO, TRANSFERENCIA, DINHEIRO, CARTAO, CHEQUE, OUTRO
+  formaPagamento      String?              @map("forma_pagamento") @db.VarChar(20)
+  contaOrigem         String?              @map("conta_origem") @db.VarChar(160)
+  observacaoPagamento String?              @map("observacao_pagamento") @db.Text
   // Parte da parcela atribuída a cada orçamento: [{ quoteId, numeroOrcamento, valor }]
-  alocacao       Json                 @default("[]")
-  receivableId   String?              @unique @map("receivable_id")
-  receivable     FinancialReceivable? @relation(fields: [receivableId], references: [id], onDelete: SetNull)
-  createdAt      DateTime             @default(now()) @map("created_at")
-  updatedAt      DateTime             @updatedAt @map("updated_at")
+  alocacao            Json                 @default("[]")
+  receivableId        String?              @unique @map("receivable_id")
+  receivable          FinancialReceivable? @relation(fields: [receivableId], references: [id], onDelete: SetNull)
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
 
   anexos ParcelamentoAnexo[]
 
@@ -2840,9 +2846,11 @@ model ParcelamentoParcela {
   @@map("parcelamento_parcelas")
 }
 
-/// Boleto (PDF) de uma parcela. O arquivo fica no armazenamento (S3), nunca no banco.
+/// Boleto (PDF) ou comprovante de pagamento de uma parcela. O arquivo fica no armazenamento (S3), nunca no banco.
 model ParcelamentoAnexo {
   id             String              @id @default(uuid())
+  // BOLETO (um ativo por parcela, via parcelaAtivaId) ou COMPROVANTE (vários; ativo = removidoEm nulo)
+  tipo           String              @default("BOLETO") @db.VarChar(20)
   parcelamentoId String              @map("parcelamento_id")
   parcelamento   Parcelamento        @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
   parcelaId      String              @map("parcela_id")
@@ -2862,18 +2870,22 @@ model ParcelamentoAnexo {
 
   @@index([parcelamentoId])
   @@index([parcelaId])
+  @@index([parcelaId, tipo])
   @@map("parcelamento_anexos")
 }
 
 model ParcelamentoHistorico {
-  id             String       @id @default(uuid())
-  parcelamentoId String       @map("parcelamento_id")
-  parcelamento   Parcelamento @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
-  acao           String       @db.VarChar(50)
-  descricao      String       @db.Text
-  usuarioId      String?      @map("usuario_id")
-  usuarioNome    String       @map("usuario_nome") @db.VarChar(255)
-  createdAt      DateTime     @default(now()) @map("created_at")
+  id              String       @id @default(uuid())
+  parcelamentoId  String       @map("parcelamento_id")
+  parcelamento    Parcelamento @relation(fields: [parcelamentoId], references: [id], onDelete: Cascade)
+  acao            String       @db.VarChar(50)
+  descricao       String       @db.Text
+  usuarioId       String?      @map("usuario_id")
+  usuarioNome     String       @map("usuario_nome") @db.VarChar(255)
+  // Auditoria das edições: valores antes e depois da alteração
+  dadosAnteriores Json?        @map("dados_anteriores")
+  dadosNovos      Json?        @map("dados_novos")
+  createdAt       DateTime     @default(now()) @map("created_at")
 
   @@index([parcelamentoId])
   @@map("parcelamento_historico")

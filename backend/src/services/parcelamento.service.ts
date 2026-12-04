@@ -27,6 +27,8 @@ import {
   buildCronograma, codigoParcelamento, condicaoPagamentoLabel, dateOnly, fromCents, isModalidade, parcelaStatusFromReceivable,
   parseDueDate, resumoParcelas, conferirCronograma, rotuloParcela, round2, situacaoParcela, statusParcelamento, toCents, todaySaoPaulo,
   SITUACAO_PARCELA_LABEL, type Modalidade,
+  FORMAS_PAGAMENTO, FORMA_RECEBIMENTO_BAIXA, isFormaPagamento, formaPadraoDaModalidade, type FormaPagamento,
+  COMPROVANTE_MAX_BYTES, COMPROVANTE_MAX_ARQUIVOS, tipoComprovante, diaBr,
 } from './parcelamento.rules';
 
 type Tx = Prisma.TransactionClient;
@@ -41,25 +43,37 @@ export class ParcelamentoError extends Error {
 }
 const fail = (status: number, message: string, code?: string): never => { throw new ParcelamentoError(status, message, code); };
 
-export interface Ctx { companyId: string; userId?: string | null; userName: string }
+export interface Ctx {
+  companyId: string; userId?: string | null; userName: string;
+  /** Administrador: pode editar pagamentos já pagos/concluídos e substituir/excluir comprovantes de parcelas pagas. */
+  isAdmin?: boolean;
+}
+
+/** Edição de pagamento já pago exige o perfil Administrador. */
+const exigirAdmin = (ctx: Ctx, acao: string) => {
+  if (!ctx.isAdmin) fail(403, `Somente o administrador pode ${acao}.`, 'PAGAMENTO_PAGO_SEM_PERMISSAO');
+};
 
 export interface ArquivoBoleto { buffer: Buffer; originalname: string; mimetype: string; size: number }
 
 // --------------------------------------------------------------------------
 // Armazenamento (substituível nos testes)
 // --------------------------------------------------------------------------
+export type CategoriaArquivo = 'boletos' | 'comprovantes';
+
 export interface ParcelamentoStorage {
-  /** pasta: subpasta do parcelamento dentro de boletos/ do cliente (pastaParcelamento). */
-  upload(file: ArquivoBoleto, clientId: string, pasta: string): Promise<{ bucket: string; key: string; contentType: string; size: number; etag?: string }>;
+  /** pasta: subpasta do parcelamento dentro de boletos/ (ou comprovantes/) do cliente (pastaParcelamento). */
+  upload(file: ArquivoBoleto, clientId: string, pasta: string, categoria?: CategoriaArquivo): Promise<{ bucket: string; key: string; contentType: string; size: number; etag?: string }>;
   remove(key: string): Promise<void>;
   downloadUrl(key: string, bucket: string): Promise<string>;
 }
 
 export const s3ParcelamentoStorage: ParcelamentoStorage = {
-  async upload(file, clientId, pasta) {
+  async upload(file, clientId, pasta, categoria = 'boletos') {
     const folder = await ensureClientStorageFolder(clientId);
+    const sub = CLIENT_SUBFOLDERS[categoria];
     return S3Service.uploadFile(file.buffer, file.originalname, file.mimetype, pasta,
-      folder ? `${folder}${CLIENT_SUBFOLDERS.boletos}` : 'boletos/', pasta);
+      folder ? `${folder}${sub}` : sub, pasta);
   },
   async remove(key) {
     await S3Service.deleteFile(key);
@@ -68,7 +82,7 @@ export const s3ParcelamentoStorage: ParcelamentoStorage = {
     const located = await S3Service.locateObject(key, [bucket]);
     if (!located.ok) {
       fail(located.reason === 'not_found' ? 404 : 503, located.reason === 'not_found'
-        ? 'Arquivo do boleto indisponível no armazenamento.'
+        ? 'Arquivo indisponível no armazenamento.'
         : 'Download temporariamente indisponível. Tente novamente mais tarde.', `STORAGE_${located.reason.toUpperCase()}`);
     }
     return S3Service.getPresignedUrlInBucket((located as any).bucket, key, 300);
@@ -423,7 +437,13 @@ const detalheInclude = {
     orderBy: { numero: 'asc' },
     include: {
       receivable: { select: { id: true, numeroRecebimento: true, status: true, dataRecebimento: true } },
-      anexos: { where: { parcelaAtivaId: { not: null } }, select: { id: true, nomeOriginal: true, tamanho: true, createdAt: true, usuarioUpload: true } },
+      anexos: {
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true, tipo: true, nomeOriginal: true, contentType: true, tamanho: true, createdAt: true, usuarioUpload: true,
+          parcelaAtivaId: true, removidoEm: true, removidoPor: true,
+        },
+      },
     },
   },
 } satisfies Prisma.ParcelamentoInclude;
@@ -460,7 +480,13 @@ export function serializeParcelamento(p: ParcelamentoDetalhe, opts: { portal?: b
     }));
   const parcelas = p.parcelas.map(x => {
     const situacao = situacaoParcela(x, today);
-    const anexo = x.anexos[0];
+    const anexo = x.anexos.find(a => (a.tipo || 'BOLETO') === 'BOLETO' && a.parcelaAtivaId);
+    const comprovante = (a: typeof x.anexos[number]) => ({
+      id: a.id, nome: a.nomeOriginal, tamanho: a.tamanho, contentType: a.contentType, enviadoEm: a.createdAt, enviadoPor: a.usuarioUpload,
+      ...(a.removidoEm ? { removidoEm: a.removidoEm, removidoPor: a.removidoPor } : {}),
+    });
+    const comprovantes = x.anexos.filter(a => a.tipo === 'COMPROVANTE');
+    const forma = (x.formaPagamento || null) as FormaPagamento | null;
     return {
       id: x.id,
       numero: x.numero,
@@ -469,12 +495,23 @@ export function serializeParcelamento(p: ParcelamentoDetalhe, opts: { portal?: b
       status: situacao,
       statusLabel: SITUACAO_PARCELA_LABEL[situacao],
       dataPagamento: x.dataPagamento,
+      // Valor efetivamente pago (sem registro: o valor da parcela)
+      valorPago: situacao === 'PAGO' ? (x.valorPago ?? x.valor) : null,
+      formaPagamento: situacao === 'PAGO' ? forma : null,
+      formaPagamentoLabel: situacao === 'PAGO' && forma ? (FORMAS_PAGAMENTO[forma] || forma) : null,
       orcamentos: (x.alocacao as any[] || []).map(a => ({ quoteId: a.quoteId, numeroOrcamento: a.numeroOrcamento, valor: a.valor })),
       boleto: anexo ? {
         id: anexo.id, nome: anexo.nomeOriginal, tamanho: anexo.tamanho,
         ...(opts.portal ? {} : { enviadoEm: anexo.createdAt, enviadoPor: anexo.usuarioUpload }),
       } : null,
-      ...(opts.portal ? {} : { receivable: x.receivable }),
+      ...(opts.portal ? {} : {
+        receivable: x.receivable,
+        contaOrigem: x.contaOrigem,
+        observacaoPagamento: x.observacaoPagamento,
+        comprovantes: comprovantes.filter(a => !a.removidoEm).map(comprovante),
+        // Substituídos/excluídos: o arquivo é mantido para auditoria
+        comprovantesRemovidos: comprovantes.filter(a => a.removidoEm).map(comprovante),
+      }),
     };
   });
   return {
@@ -576,14 +613,16 @@ async function findParcelamento(companyId: string, id: string) {
   return p!;
 }
 
+const EMPRESA_PDF_SELECT = { razaoSocial: true, nomeFantasia: true, cnpj: true, inscricaoEstadual: true, endereco: true, telefone: true, email: true, logo: true } as const;
+
 /** Dados da empresa para o cabeçalho do PDF (inclusive na prévia do cadastro). */
 export const empresaPdf = (companyId: string) =>
-  basePrisma.company.findUnique({ where: { id: companyId }, select: { razaoSocial: true, nomeFantasia: true, cnpj: true, endereco: true, telefone: true, email: true, logo: true } });
+  basePrisma.company.findUnique({ where: { id: companyId }, select: EMPRESA_PDF_SELECT });
 
 export async function getParcelamento(companyId: string, id: string) {
   const p = await findParcelamento(companyId, id);
   const [company, historico] = await Promise.all([
-    basePrisma.company.findUnique({ where: { id: companyId }, select: { razaoSocial: true, nomeFantasia: true, cnpj: true, endereco: true, telefone: true, email: true, logo: true } }),
+    basePrisma.company.findUnique({ where: { id: companyId }, select: EMPRESA_PDF_SELECT }),
     basePrisma.parcelamentoHistorico.findMany({ where: { parcelamentoId: id }, orderBy: { createdAt: 'desc' } }),
   ]);
   return { ...serializeParcelamento(p), empresa: company, historico };
@@ -661,33 +700,155 @@ export async function receivableBloqueadoParaExclusao(receivableId: string) {
   return parcela && parcela.parcelamento.status !== 'CANCELADO' ? codigoParcelamento(parcela.parcelamento.numero) : null;
 }
 
+export interface DadosPagamentoInput {
+  dataPagamento?: string;
+  valorPago?: number | string | null;
+  formaPagamento?: string | null;
+  contaOrigem?: string | null;
+  observacao?: string | null;
+}
+
+/** Confere e normaliza os dados da baixa (data, valor, forma, conta de origem e observação). */
+function validarDadosPagamento(body: DadosPagamentoInput, padrao: { valor: number; forma: FormaPagamento }) {
+  const data = body.dataPagamento ? parseDueDate(body.dataPagamento) : parseDueDate(todaySaoPaulo());
+  if (!data) fail(400, 'Data de pagamento inválida.');
+  if (dateOnly(data!) > todaySaoPaulo()) fail(400, 'A data de pagamento não pode ser futura.');
+  const valorBruto = body.valorPago === undefined || body.valorPago === null || body.valorPago === '' ? padrao.valor : Number(body.valorPago);
+  if (!Number.isFinite(valorBruto) || !(toCents(valorBruto) > 0)) fail(400, 'Informe um valor pago maior que zero.');
+  if (toCents(valorBruto) > 100_000_000_000) fail(400, 'Valor pago inválido.');
+  const forma = body.formaPagamento ? String(body.formaPagamento) : padrao.forma;
+  if (!isFormaPagamento(forma)) fail(400, 'Forma de pagamento inválida.');
+  return {
+    dataPagamento: data!,
+    valorPago: round2(valorBruto),
+    formaPagamento: forma as FormaPagamento,
+    contaOrigem: (body.contaOrigem || '').trim().slice(0, 160) || null,
+    observacaoPagamento: (body.observacao || '').trim().slice(0, 1000) || null,
+  };
+}
+
+type DadosPagamento = ReturnType<typeof validarDadosPagamento>;
+
+/** Dados da baixa como ficam gravados no histórico (dadosAnteriores/dadosNovos). */
+const snapshotPagamento = (d: { dataPagamento: Date | null; valorPago: number | null; formaPagamento: string | null; contaOrigem: string | null; observacaoPagamento: string | null }) => ({
+  dataPagamento: d.dataPagamento ? dateOnly(d.dataPagamento) : null,
+  valorPago: d.valorPago,
+  formaPagamento: d.formaPagamento,
+  contaOrigem: d.contaOrigem,
+  observacao: d.observacaoPagamento,
+});
+
+const formaLabel = (f?: string | null) => (f ? FORMAS_PAGAMENTO[f as FormaPagamento] || f : '—');
+
 /**
  * Registra o pagamento de uma parcela: faz a baixa da conta a receber (mesmo
- * efeito de marcar "Recebida" em Contas a Receber, com auditoria) e sincroniza.
+ * efeito de marcar "Recebida" em Contas a Receber, com auditoria), grava os dados
+ * da baixa (valor, forma, conta de origem, observação) e sincroniza.
  */
-export async function registrarPagamento(ctx: Ctx, id: string, parcelaId: string, body: { dataPagamento?: string; observacao?: string }) {
+export async function registrarPagamento(ctx: Ctx, id: string, parcelaId: string, body: DadosPagamentoInput) {
   const p = await findParcelamento(ctx.companyId, id);
   if (p.status === 'CANCELADO') fail(400, 'Pagamento cancelado.');
   const parcela = p.parcelas.find(x => x.id === parcelaId);
   if (!parcela) fail(404, 'Parcela não encontrada.');
-  if (parcela!.status === 'PAGO') fail(400, 'Esta parcela já está paga.');
+  if (parcela!.status === 'PAGO') fail(400, 'Esta parcela já está paga. Para alterar os dados do pagamento, use "Editar pagamento".');
   if (parcela!.status === 'CANCELADO' || !parcela!.receivableId) fail(400, 'Esta parcela está cancelada.');
-  const data = body.dataPagamento ? parseDueDate(body.dataPagamento) : parseDueDate(todaySaoPaulo());
-  if (!data) fail(400, 'Data de pagamento inválida.');
-  if (dateOnly(data!) > todaySaoPaulo()) fail(400, 'A data de pagamento não pode ser futura.');
+  const d = validarDadosPagamento(body, { valor: parcela!.valor, forma: formaPadraoDaModalidade(p.modalidade) });
 
   const rec = await basePrisma.financialReceivable.findFirst({ where: { id: parcela!.receivableId!, companyId: ctx.companyId } });
   if (!rec) fail(404, 'Conta a receber da parcela não encontrada.');
+  const rotulo = rotuloParcela(parcela!.numero, p.quantidadeParcelas);
   await basePrisma.$transaction([
-    basePrisma.financialReceivable.update({ where: { id: rec!.id }, data: { status: 'RECEBIDA', dataRecebimento: data } }),
+    basePrisma.financialReceivable.update({
+      where: { id: rec!.id },
+      data: { status: 'RECEBIDA', dataRecebimento: d.dataPagamento, formaRecebimento: FORMA_RECEBIMENTO_BAIXA[d.formaPagamento] },
+    }),
+    basePrisma.parcelamentoParcela.update({
+      where: { id: parcela!.id },
+      data: { valorPago: d.valorPago, formaPagamento: d.formaPagamento, contaOrigem: d.contaOrigem, observacaoPagamento: d.observacaoPagamento },
+    }),
     basePrisma.financialAudit.create({
       data: {
         receivableId: rec!.id, action: 'STATUS_CHANGE', previousStatus: rec!.status, newStatus: 'RECEBIDA', user: ctx.userName,
-        changes: `Pagamento da parcela ${rotuloParcela(parcela!.numero, p.quantidadeParcelas)} do pagamento ${codigoParcelamento(p.numero)} registrado em ${dateOnly(data!).split('-').reverse().join('/')}.${body.observacao ? ` Obs.: ${String(body.observacao).slice(0, 500)}` : ''}`,
+        changes: `Pagamento da parcela ${rotulo} do pagamento ${codigoParcelamento(p.numero)} registrado em ${diaBr(d.dataPagamento)}: ${brl(d.valorPago)} via ${formaLabel(d.formaPagamento)}${d.contaOrigem ? ` (conta: ${d.contaOrigem})` : ''}.${d.observacaoPagamento ? ` Obs.: ${d.observacaoPagamento.slice(0, 500)}` : ''}`,
       },
     }),
   ]);
   await syncFromReceivable(rec!.id, ctx);
+  return getParcelamento(ctx.companyId, id);
+}
+
+/**
+ * Edita os dados de uma parcela JÁ PAGA (somente administrador): data, valor pago,
+ * forma, conta de origem e observação. O status não muda (a parcela continua paga e a
+ * conta a receber continua Recebida). Os valores anteriores ficam no histórico
+ * (dadosAnteriores/dadosNovos) e na auditoria da conta a receber.
+ */
+export async function editarPagamentoParcela(ctx: Ctx, id: string, parcelaId: string, body: DadosPagamentoInput & { motivo?: string | null }) {
+  exigirAdmin(ctx, 'editar um pagamento já pago');
+  const p = await findParcelamento(ctx.companyId, id);
+  const parcela = p.parcelas.find(x => x.id === parcelaId);
+  if (!parcela) fail(404, 'Parcela não encontrada.');
+  if (parcela!.status !== 'PAGO') fail(400, 'Só é possível editar o pagamento de uma parcela paga. Para pagar, use "Registrar pagamento".');
+
+  const atual: DadosPagamento = {
+    dataPagamento: parcela!.dataPagamento || parcela!.receivable?.dataRecebimento || new Date(),
+    valorPago: parcela!.valorPago ?? parcela!.valor,
+    formaPagamento: (isFormaPagamento(parcela!.formaPagamento) ? parcela!.formaPagamento : formaPadraoDaModalidade(p.modalidade)) as FormaPagamento,
+    contaOrigem: parcela!.contaOrigem,
+    observacaoPagamento: parcela!.observacaoPagamento,
+  };
+  // Campos não enviados mantêm o valor atual
+  const novo = validarDadosPagamento({
+    dataPagamento: body.dataPagamento ?? dateOnly(atual.dataPagamento),
+    valorPago: body.valorPago ?? atual.valorPago,
+    formaPagamento: body.formaPagamento ?? atual.formaPagamento,
+    contaOrigem: body.contaOrigem !== undefined ? body.contaOrigem : atual.contaOrigem,
+    observacao: body.observacao !== undefined ? body.observacao : atual.observacaoPagamento,
+  }, { valor: atual.valorPago, forma: atual.formaPagamento });
+  const motivo = (body.motivo || '').trim().slice(0, 500);
+
+  // Como era exibido antes (registros antigos sem forma/valor usam a modalidade e o valor da parcela)
+  const antes = snapshotPagamento(atual);
+  const depois = snapshotPagamento(novo);
+  const mudancas: string[] = [];
+  if (antes.dataPagamento !== depois.dataPagamento) mudancas.push(`data: ${diaBr(antes.dataPagamento)} → ${diaBr(depois.dataPagamento)}`);
+  if (toCents(antes.valorPago ?? 0) !== toCents(depois.valorPago ?? 0)) mudancas.push(`valor pago: ${brl(antes.valorPago ?? 0)} → ${brl(depois.valorPago ?? 0)}`);
+  if ((antes.formaPagamento || null) !== depois.formaPagamento) mudancas.push(`forma: ${formaLabel(antes.formaPagamento)} → ${formaLabel(depois.formaPagamento)}`);
+  if ((antes.contaOrigem || null) !== depois.contaOrigem) mudancas.push(`conta de origem: ${antes.contaOrigem || '—'} → ${depois.contaOrigem || '—'}`);
+  if ((antes.observacao || null) !== depois.observacao) mudancas.push('observação');
+  if (!mudancas.length) return getParcelamento(ctx.companyId, id);
+
+  const rotulo = rotuloParcela(parcela!.numero, p.quantidadeParcelas);
+  const descricao = `Pagamento da parcela ${rotulo} editado (parcela já paga): ${mudancas.join('; ')}.${motivo ? ` Motivo: ${motivo}` : ''}`;
+  await basePrisma.$transaction(async tx => {
+    await tx.parcelamentoParcela.update({
+      where: { id: parcela!.id },
+      data: {
+        dataPagamento: novo.dataPagamento, valorPago: novo.valorPago, formaPagamento: novo.formaPagamento,
+        contaOrigem: novo.contaOrigem, observacaoPagamento: novo.observacaoPagamento,
+      },
+    });
+    if (parcela!.receivableId) {
+      const rec = await tx.financialReceivable.findFirst({ where: { id: parcela!.receivableId, companyId: ctx.companyId }, select: { id: true, status: true } });
+      if (rec) {
+        // Só data e forma de recebimento: o status (Recebida) e o valor da conta não mudam
+        await tx.financialReceivable.update({
+          where: { id: rec.id },
+          data: { dataRecebimento: novo.dataPagamento, formaRecebimento: FORMA_RECEBIMENTO_BAIXA[novo.formaPagamento] },
+        });
+        await tx.financialAudit.create({
+          data: { receivableId: rec.id, action: 'UPDATE', previousStatus: rec.status, newStatus: rec.status, user: ctx.userName, changes: `${descricao} (pagamento ${codigoParcelamento(p.numero)})` },
+        });
+      }
+    }
+    await tx.parcelamentoHistorico.create({
+      data: {
+        parcelamentoId: id, acao: 'PAGAMENTO_EDITADO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName, descricao,
+        dadosAnteriores: { parcela: parcela!.numero, ...antes } as Prisma.InputJsonValue,
+        dadosNovos: { parcela: parcela!.numero, ...depois, ...(motivo ? { motivo } : {}) } as Prisma.InputJsonValue,
+      },
+    });
+  });
   return getParcelamento(ctx.companyId, id);
 }
 
@@ -703,13 +864,14 @@ export interface EditarInput {
 }
 
 /**
- * Edição permitida enquanto o parcelamento está ativo: modalidade, observações e
- * vencimento das parcelas em aberto. Orçamentos, quantidade e valores não mudam
+ * Edição do pagamento ativo (ou concluído, só pelo administrador): modalidade,
+ * observações e vencimento das parcelas em aberto. O status não muda. Orçamentos, quantidade e valores não mudam
  * (para isso: cancelar e criar outro parcelamento).
  */
 export async function editarParcelamento(ctx: Ctx, id: string, input: EditarInput) {
   const p = await findParcelamento(ctx.companyId, id);
-  if (p.status !== 'ATIVO') fail(400, 'Só é possível editar pagamentos ativos.');
+  if (p.status === 'CANCELADO') fail(400, 'Pagamento cancelado não pode ser editado.');
+  if (p.status === 'CONCLUIDO') exigirAdmin(ctx, 'editar um pagamento já pago (concluído)');
   const mudancas: string[] = [];
   const data: Prisma.ParcelamentoUpdateInput = {};
 
@@ -753,7 +915,20 @@ export async function editarParcelamento(ctx: Ctx, id: string, input: EditarInpu
       if (ids.length) await tx.financialReceivable.updateMany({ where: { id: { in: ids } }, data: { formaRecebimento: FORMA_RECEBIMENTO[modalidade] } });
     }
     await tx.parcelamentoHistorico.create({
-      data: { parcelamentoId: id, acao: 'EDITADO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName, descricao: `Alterado: ${mudancas.join('; ')}.` },
+      data: {
+        parcelamentoId: id, acao: 'EDITADO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName,
+        descricao: `Alterado${p.status === 'CONCLUIDO' ? ' (pagamento concluído)' : ''}: ${mudancas.join('; ')}.`,
+        dadosAnteriores: {
+          modalidade: p.modalidade, modalidadeDescricao: p.modalidadeDescricao, observacoes: p.observacoes,
+          ...(novasDatas.length ? { vencimentos: novasDatas.map(n => ({ parcela: n.parcela.numero, vencimento: dateOnly(n.parcela.vencimento) })) } : {}),
+        } as Prisma.InputJsonValue,
+        dadosNovos: {
+          modalidade: data.modalidade ?? p.modalidade,
+          modalidadeDescricao: data.modalidadeDescricao !== undefined ? data.modalidadeDescricao : p.modalidadeDescricao,
+          observacoes: data.observacoes !== undefined ? data.observacoes : p.observacoes,
+          ...(novasDatas.length ? { vencimentos: novasDatas.map(n => ({ parcela: n.parcela.numero, vencimento: dateOnly(n.data) })) } : {}),
+        } as Prisma.InputJsonValue,
+      },
     });
   });
   return getParcelamento(ctx.companyId, id);
@@ -825,7 +1000,7 @@ export async function enviarBoleto(ctx: Ctx, id: string, parcelaId: string, file
   const parcela = p.parcelas.find(x => x.id === parcelaId);
   if (!parcela) fail(404, 'Parcela não encontrada.');
   if (parcela!.status === 'CANCELADO') fail(400, 'Parcela cancelada.');
-  const anterior = await basePrisma.parcelamentoAnexo.findFirst({ where: { parcelaAtivaId: parcelaId } });
+  const anterior = await basePrisma.parcelamentoAnexo.findFirst({ where: { parcelaAtivaId: parcelaId, tipo: 'BOLETO' } });
 
   const up = await storage.upload(file!, p.clientId, pastaParcelamento(p.id));
   try {
@@ -861,7 +1036,7 @@ export async function excluirBoleto(ctx: Ctx, id: string, parcelaId: string) {
   const p = await findParcelamento(ctx.companyId, id);
   const parcela = p.parcelas.find(x => x.id === parcelaId);
   if (!parcela) fail(404, 'Parcela não encontrada.');
-  const anexo = await basePrisma.parcelamentoAnexo.findFirst({ where: { parcelaAtivaId: parcelaId, parcelamentoId: id } });
+  const anexo = await basePrisma.parcelamentoAnexo.findFirst({ where: { parcelaAtivaId: parcelaId, parcelamentoId: id, tipo: 'BOLETO' } });
   if (!anexo) fail(404, 'Esta parcela não tem boleto.');
   await basePrisma.$transaction([
     basePrisma.parcelamentoAnexo.update({ where: { id: anexo!.id }, data: { parcelaAtivaId: null, removidoEm: new Date(), removidoPor: ctx.userName } }),
@@ -873,9 +1048,147 @@ export async function excluirBoleto(ctx: Ctx, id: string, parcelaId: string) {
   return getParcelamento(ctx.companyId, id);
 }
 
+// --------------------------------------------------------------------------
+// Comprovantes de pagamento das parcelas
+// --------------------------------------------------------------------------
+
+/** Confere os comprovantes (PDF/JPG/PNG/WEBP pelo conteúdo, até 10 MB) e fixa o tipo real. */
+export function assertComprovantes(files: ArquivoBoleto[]) {
+  if (!files.length) fail(400, 'Selecione ao menos um comprovante (PDF ou imagem).');
+  if (files.length > COMPROVANTE_MAX_ARQUIVOS) fail(400, `Envie no máximo ${COMPROVANTE_MAX_ARQUIVOS} comprovantes por vez.`);
+  return files.map(f => {
+    if (f.size > COMPROVANTE_MAX_BYTES) fail(400, `O comprovante "${f.originalname}" passa de 10 MB.`, 'COMPROVANTE_TAMANHO');
+    const tipo = tipoComprovante(f.buffer);
+    if (!tipo) fail(400, `O comprovante "${f.originalname}" deve ser PDF, JPG, PNG ou WEBP.`, 'COMPROVANTE_TIPO');
+    return { ...f, mimetype: tipo! };
+  });
+}
+
+/** Carrega o pagamento e a parcela que vão receber/alterar comprovantes. */
+async function parcelaParaComprovante(ctx: Ctx, id: string, parcelaId: string) {
+  const p = await findParcelamento(ctx.companyId, id);
+  const parcela = p.parcelas.find(x => x.id === parcelaId);
+  if (!parcela) fail(404, 'Parcela não encontrada.');
+  if (parcela!.status === 'CANCELADO') fail(400, 'Parcela cancelada: não recebe comprovantes.');
+  if (p.status === 'CANCELADO' && parcela!.status !== 'PAGO') fail(400, 'Pagamento cancelado.');
+  return { p, parcela: parcela! };
+}
+
+async function comprovanteAtivo(id: string, parcelaId: string, anexoId: string) {
+  const anexo = await basePrisma.parcelamentoAnexo.findFirst({ where: { id: anexoId, parcelamentoId: id, parcelaId, tipo: 'COMPROVANTE', removidoEm: null } });
+  if (!anexo) fail(404, 'Comprovante não encontrado.');
+  return anexo!;
+}
+
+/** Envia os arquivos e devolve os enviados; se um falhar, apaga os já enviados. */
+async function enviarArquivos(files: ArquivoBoleto[], clientId: string, pasta: string) {
+  const enviados: { file: ArquivoBoleto; up: Awaited<ReturnType<ParcelamentoStorage['upload']>> }[] = [];
+  try {
+    for (const file of files) enviados.push({ file, up: await storage.upload(file, clientId, pasta, 'comprovantes') });
+  } catch (e) {
+    for (const { up } of enviados) await storage.remove(up.key).catch(() => undefined);
+    throw e;
+  }
+  return enviados;
+}
+
+/** Inclui um ou mais comprovantes na parcela (Contas a Receber ou administrador). */
+export async function enviarComprovantes(ctx: Ctx, id: string, parcelaId: string, files: ArquivoBoleto[]) {
+  const validos = assertComprovantes(files);
+  const { p, parcela } = await parcelaParaComprovante(ctx, id, parcelaId);
+  const enviados = await enviarArquivos(validos, p.clientId, pastaParcelamento(p.id));
+  try {
+    await basePrisma.$transaction(async tx => {
+      for (const { file, up } of enviados) {
+        await tx.parcelamentoAnexo.create({
+          data: {
+            tipo: 'COMPROVANTE', parcelamentoId: id, parcelaId, parcelaAtivaId: null, nomeOriginal: file.originalname,
+            arquivo: up.key, bucket: up.bucket, contentType: up.contentType, tamanho: up.size, etag: up.etag || null, usuarioUpload: ctx.userName,
+          },
+        });
+      }
+      await tx.parcelamentoHistorico.create({
+        data: {
+          parcelamentoId: id, acao: 'COMPROVANTE_ANEXADO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName,
+          descricao: `Comprovante${enviados.length > 1 ? 's' : ''} anexado${enviados.length > 1 ? 's' : ''} à parcela ${rotuloParcela(parcela.numero, p.quantidadeParcelas)}: ${enviados.map(e => e.file.originalname).join(', ')}.`,
+          dadosNovos: { parcela: parcela.numero, comprovantes: enviados.map(e => e.file.originalname) } as Prisma.InputJsonValue,
+        },
+      });
+    });
+  } catch (e) {
+    for (const { up } of enviados) await storage.remove(up.key).catch(() => undefined);
+    throw e;
+  }
+  return getParcelamento(ctx.companyId, id);
+}
+
+/**
+ * Substitui um comprovante. O anterior sai da lista, mas o arquivo e o registro são
+ * mantidos (auditoria). Em parcela paga, só o administrador substitui.
+ */
+export async function substituirComprovante(ctx: Ctx, id: string, parcelaId: string, anexoId: string, file: ArquivoBoleto | undefined) {
+  if (!file) fail(400, 'Selecione o novo comprovante.');
+  const [valido] = assertComprovantes([file!]);
+  const { p, parcela } = await parcelaParaComprovante(ctx, id, parcelaId);
+  if (parcela.status === 'PAGO') exigirAdmin(ctx, 'substituir comprovante de parcela já paga');
+  const anterior = await comprovanteAtivo(id, parcelaId, anexoId);
+  const [{ up }] = await enviarArquivos([valido], p.clientId, pastaParcelamento(p.id));
+  try {
+    await basePrisma.$transaction(async tx => {
+      await tx.parcelamentoAnexo.update({ where: { id: anterior.id }, data: { removidoEm: new Date(), removidoPor: ctx.userName } });
+      await tx.parcelamentoAnexo.create({
+        data: {
+          tipo: 'COMPROVANTE', parcelamentoId: id, parcelaId, parcelaAtivaId: null, nomeOriginal: valido.originalname,
+          arquivo: up.key, bucket: up.bucket, contentType: up.contentType, tamanho: up.size, etag: up.etag || null, usuarioUpload: ctx.userName,
+        },
+      });
+      await tx.parcelamentoHistorico.create({
+        data: {
+          parcelamentoId: id, acao: 'COMPROVANTE_SUBSTITUIDO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName,
+          descricao: `Comprovante da parcela ${rotuloParcela(parcela.numero, p.quantidadeParcelas)} substituído: ${anterior.nomeOriginal} → ${valido.originalname}. O arquivo anterior foi mantido.`,
+          dadosAnteriores: { parcela: parcela.numero, comprovante: anterior.nomeOriginal, anexoId: anterior.id } as Prisma.InputJsonValue,
+          dadosNovos: { parcela: parcela.numero, comprovante: valido.originalname } as Prisma.InputJsonValue,
+        },
+      });
+    });
+  } catch (e) {
+    await storage.remove(up.key).catch(() => undefined);
+    throw e;
+  }
+  return getParcelamento(ctx.companyId, id);
+}
+
+/** Exclui um comprovante da lista (o arquivo é mantido para auditoria). Em parcela paga, só o administrador. */
+export async function excluirComprovante(ctx: Ctx, id: string, parcelaId: string, anexoId: string) {
+  const { p, parcela } = await parcelaParaComprovante(ctx, id, parcelaId);
+  if (parcela.status === 'PAGO') exigirAdmin(ctx, 'excluir comprovante de parcela já paga');
+  const anexo = await comprovanteAtivo(id, parcelaId, anexoId);
+  await basePrisma.$transaction([
+    basePrisma.parcelamentoAnexo.update({ where: { id: anexo.id }, data: { removidoEm: new Date(), removidoPor: ctx.userName } }),
+    basePrisma.parcelamentoHistorico.create({
+      data: {
+        parcelamentoId: id, acao: 'COMPROVANTE_EXCLUIDO', usuarioId: ctx.userId || null, usuarioNome: ctx.userName,
+        descricao: `Comprovante da parcela ${rotuloParcela(parcela.numero, p.quantidadeParcelas)} excluído: ${anexo.nomeOriginal}. O arquivo foi mantido para auditoria.`,
+        dadosAnteriores: { parcela: parcela.numero, comprovante: anexo.nomeOriginal, anexoId: anexo.id } as Prisma.InputJsonValue,
+      },
+    }),
+  ]);
+  return getParcelamento(ctx.companyId, id);
+}
+
+/** Link temporário de um comprovante (atual ou já substituído/excluído, para consulta). */
+export async function comprovanteUrlAdmin(companyId: string, id: string, parcelaId: string, anexoId: string) {
+  const anexo = await basePrisma.parcelamentoAnexo.findFirst({
+    where: { id: anexoId, parcelaId, parcelamentoId: id, tipo: 'COMPROVANTE', parcelamento: { companyId } },
+  });
+  if (!anexo) fail(404, 'Comprovante não encontrado.');
+  const url = await storage.downloadUrl(anexo!.arquivo, anexo!.bucket);
+  return { url, nome: anexo!.nomeOriginal, contentType: anexo!.contentType };
+}
+
 /** Link temporário do boleto atual da parcela, com o escopo já conferido. */
 async function boletoUrl(where: Prisma.ParcelamentoAnexoWhereInput) {
-  const anexo = await basePrisma.parcelamentoAnexo.findFirst({ where: { ...where, parcelaAtivaId: { not: null } } });
+  const anexo = await basePrisma.parcelamentoAnexo.findFirst({ where: { ...where, tipo: 'BOLETO', parcelaAtivaId: { not: null } } });
   if (!anexo) fail(404, 'Boleto não encontrado.');
   const url = await storage.downloadUrl(anexo!.arquivo, anexo!.bucket);
   return { url, nome: anexo!.nomeOriginal, anexoId: anexo!.id };
@@ -898,7 +1211,7 @@ export async function listParcelamentosPortal(scope: { companyId: string; client
   const parcelamentos = rows.map(p => serializeParcelamento(p, { portal: true, today }));
   const soma = (f: (x: typeof parcelamentos[number]) => number) => round2(parcelamentos.reduce((s, x) => s + f(x), 0));
   const empresa = parcelamentos.length
-    ? await basePrisma.company.findUnique({ where: { id: scope.companyId }, select: { razaoSocial: true, nomeFantasia: true, cnpj: true, endereco: true, telefone: true, email: true, logo: true } })
+    ? await basePrisma.company.findUnique({ where: { id: scope.companyId }, select: EMPRESA_PDF_SELECT })
     : null;
   return {
     parcelamentos,

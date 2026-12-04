@@ -11,6 +11,31 @@ export const MODALIDADES: { value: Modalidade; label: string }[] = [
   { value: 'TRANSFERENCIA', label: 'Transferência bancária' },
   { value: 'OUTRO', label: 'Outro' },
 ];
+/** Forma usada na baixa de uma parcela. */
+export type FormaPagamento = 'PIX' | 'BOLETO' | 'TRANSFERENCIA' | 'DINHEIRO' | 'CARTAO' | 'CHEQUE' | 'OUTRO';
+export const FORMAS_PAGAMENTO: { value: FormaPagamento; label: string }[] = [
+  { value: 'PIX', label: 'PIX' },
+  { value: 'BOLETO', label: 'Boleto bancário' },
+  { value: 'TRANSFERENCIA', label: 'Transferência bancária' },
+  { value: 'DINHEIRO', label: 'Dinheiro' },
+  { value: 'CARTAO', label: 'Cartão' },
+  { value: 'CHEQUE', label: 'Cheque' },
+  { value: 'OUTRO', label: 'Outro' },
+];
+export const formaPagamentoLabel = (f?: string | null) => FORMAS_PAGAMENTO.find(x => x.value === f)?.label || f || '—';
+/** Forma sugerida na baixa a partir da modalidade do pagamento. */
+export const formaPadrao = (m: Modalidade): FormaPagamento => (FORMAS_PAGAMENTO.some(f => f.value === m) ? m as FormaPagamento : 'OUTRO');
+
+export interface Comprovante {
+  id: string; nome: string; tamanho: number; contentType: string; enviadoEm: string; enviadoPor: string;
+  removidoEm?: string; removidoPor?: string | null;
+}
+
+/** Dados da baixa enviados ao registrar ou editar o pagamento de uma parcela. */
+export interface DadosPagamento {
+  dataPagamento: string; valorPago: number; formaPagamento: FormaPagamento; contaOrigem?: string | null; observacao?: string | null;
+}
+
 export const modalidadeLabel = (m?: string | null) => MODALIDADES.find(x => x.value === m)?.label || m || '—';
 
 export interface OrcamentoDisponivel {
@@ -21,6 +46,9 @@ export interface OrcamentoDisponivel {
 export interface ParcelaDetalhe {
   id: string; numero: number; valor: number; vencimento: string; status: StatusParcela; statusLabel: string;
   dataPagamento: string | null;
+  valorPago: number | null; formaPagamento: FormaPagamento | null; formaPagamentoLabel: string | null;
+  contaOrigem?: string | null; observacaoPagamento?: string | null;
+  comprovantes?: Comprovante[]; comprovantesRemovidos?: Comprovante[];
   orcamentos: { quoteId: string; numeroOrcamento: number; valor: number }[];
   boleto: { id: string; nome: string; tamanho: number; enviadoEm?: string; enviadoPor?: string } | null;
   receivable?: { id: string; numeroRecebimento: number; status: string; dataRecebimento: string | null } | null;
@@ -31,7 +59,7 @@ export interface Resumo {
 }
 
 export interface EmpresaPdf {
-  razaoSocial: string; nomeFantasia?: string | null; cnpj?: string | null; endereco?: string | null;
+  razaoSocial: string; nomeFantasia?: string | null; cnpj?: string | null; inscricaoEstadual?: string | null; endereco?: string | null;
   telefone?: string | null; email?: string | null; logo?: string | null;
 }
 
@@ -46,7 +74,7 @@ export interface ParcelamentoDetalhe {
   parcelas: ParcelaDetalhe[];
   resumo: Resumo;
   empresa?: EmpresaPdf | null;
-  historico?: { id: string; acao: string; descricao: string; usuarioNome: string; createdAt: string }[];
+  historico?: { id: string; acao: string; descricao: string; usuarioNome: string; createdAt: string; dadosAnteriores?: Record<string, unknown> | null; dadosNovos?: Record<string, unknown> | null }[];
 }
 
 export interface ParcelamentoListItem {
@@ -83,8 +111,25 @@ export const parcelamentoApi = {
   update: async (id: string, data: { modalidade?: Modalidade; modalidadeDescricao?: string | null; observacoes?: string | null; vencimentos?: { parcelaId: string; vencimento: string }[] }) =>
     (await api.put<ParcelamentoDetalhe>(`${BASE}/${id}`, data)).data,
   cancel: async (id: string, motivo: string) => (await api.post<ParcelamentoDetalhe>(`${BASE}/${id}/cancelar`, { motivo })).data,
-  pay: async (id: string, parcelaId: string, dataPagamento: string) =>
-    (await api.post<ParcelamentoDetalhe>(`${BASE}/${id}/parcelas/${parcelaId}/pagamento`, { dataPagamento })).data,
+  pay: async (id: string, parcelaId: string, dados: DadosPagamento) =>
+    (await api.post<ParcelamentoDetalhe>(`${BASE}/${id}/parcelas/${parcelaId}/pagamento`, dados)).data,
+  /** Edita os dados de uma parcela já paga (somente administrador). */
+  editPayment: async (id: string, parcelaId: string, dados: DadosPagamento & { motivo?: string }) =>
+    (await api.put<ParcelamentoDetalhe>(`${BASE}/${id}/parcelas/${parcelaId}/pagamento`, dados)).data,
+  uploadComprovantes: async (id: string, parcelaId: string, files: File[]) => {
+    const fd = new FormData();
+    files.forEach(f => fd.append('files', f));
+    return (await api.post<ParcelamentoDetalhe>(`${BASE}/${id}/parcelas/${parcelaId}/comprovantes`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+  },
+  replaceComprovante: async (id: string, parcelaId: string, anexoId: string, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return (await api.put<ParcelamentoDetalhe>(`${BASE}/${id}/parcelas/${parcelaId}/comprovantes/${anexoId}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+  },
+  deleteComprovante: async (id: string, parcelaId: string, anexoId: string) =>
+    (await api.delete<ParcelamentoDetalhe>(`${BASE}/${id}/parcelas/${parcelaId}/comprovantes/${anexoId}`)).data,
+  comprovanteUrl: async (id: string, parcelaId: string, anexoId: string) =>
+    (await api.get<{ url: string; nome: string; contentType: string }>(`${BASE}/${id}/parcelas/${parcelaId}/comprovantes/${anexoId}`)).data,
   uploadBoleto: async (id: string, parcelaId: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);

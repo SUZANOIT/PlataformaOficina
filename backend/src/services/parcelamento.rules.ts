@@ -22,6 +22,44 @@ export const FORMA_RECEBIMENTO: Record<Modalidade, string> = {
   OUTRO: 'Outro',
 };
 
+/** Forma usada na baixa de uma parcela (pode ser diferente da modalidade do pagamento). */
+export const FORMAS_PAGAMENTO = {
+  PIX: 'PIX',
+  BOLETO: 'Boleto bancário',
+  TRANSFERENCIA: 'Transferência bancária',
+  DINHEIRO: 'Dinheiro',
+  CARTAO: 'Cartão',
+  CHEQUE: 'Cheque',
+  OUTRO: 'Outro',
+} as const;
+export type FormaPagamento = keyof typeof FORMAS_PAGAMENTO;
+export const isFormaPagamento = (v: unknown): v is FormaPagamento => typeof v === 'string' && v in FORMAS_PAGAMENTO;
+
+/** Forma de recebimento gravada em Contas a Receber para cada forma de pagamento da baixa. */
+export const FORMA_RECEBIMENTO_BAIXA: Record<FormaPagamento, string> = {
+  PIX: 'PIX', BOLETO: 'Boleto', TRANSFERENCIA: 'Transferência', DINHEIRO: 'Dinheiro', CARTAO: 'Cartão', CHEQUE: 'Cheque', OUTRO: 'Outro',
+};
+
+/** Forma padrão da baixa a partir da modalidade do pagamento. */
+export const formaPadraoDaModalidade = (m: string): FormaPagamento => (isFormaPagamento(m) ? m : 'OUTRO');
+
+/** Comprovantes: PDF ou imagem (JPG/PNG/WEBP), até 10 MB cada, até 10 por envio. */
+export const COMPROVANTE_MAX_BYTES = 10 * 1024 * 1024;
+export const COMPROVANTE_MAX_ARQUIVOS = 10;
+export const COMPROVANTE_TIPOS: Record<string, (b: Buffer) => boolean> = {
+  'application/pdf': b => b.subarray(0, 5).toString('latin1') === '%PDF-',
+  'image/jpeg': b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': b => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/webp': b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+};
+/** Tipo real do comprovante pela assinatura do arquivo (o tipo informado pode vir errado do navegador). */
+export function tipoComprovante(buffer: Buffer): string | null {
+  return Object.keys(COMPROVANTE_TIPOS).find(t => COMPROVANTE_TIPOS[t](buffer)) || null;
+}
+
+/** Data AAAA-MM-DD -> DD/MM/AAAA. */
+export const diaBr = (d: Date | string | null | undefined) => (d ? dateOnly(d).split('-').reverse().join('/') : '—');
+
 export const MAX_PARCELAS = 48;
 
 export const PARCELAMENTO_STATUS = ['ATIVO', 'CONCLUIDO', 'CANCELADO'] as const;

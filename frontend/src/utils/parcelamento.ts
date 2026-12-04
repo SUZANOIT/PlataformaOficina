@@ -125,12 +125,27 @@ export function toPdfData(p: ParcelamentoDetalhe): ParcelamentoPdfData {
     createdAt: p.createdAt,
     cliente: { nome: p.cliente.empresa || p.cliente.nome, documento: p.cliente.documento, email: p.cliente.email, telefone: p.cliente.telefone, cidade: p.cliente.cidade, estado: p.cliente.estado },
     orcamentos: p.orcamentos,
-    parcelas: p.parcelas.map(x => ({ numero: x.numero, valor: x.valor, vencimento: x.vencimento, status: x.status, orcamentos: p.orcamentos.map(o => ({ numeroOrcamento: o.numeroOrcamento, valor: x.orcamentos.find(a => a.numeroOrcamento === o.numeroOrcamento)?.valor || 0 })), boletoNome: x.boleto?.nome || null })),
+    parcelas: p.parcelas.map(x => ({ numero: x.numero, valor: x.valor, vencimento: x.vencimento, status: x.status, orcamentos: p.orcamentos.map(o => ({ numeroOrcamento: o.numeroOrcamento, valor: x.orcamentos.find(a => a.numeroOrcamento === o.numeroOrcamento)?.valor || 0 })), boletoNome: x.boleto?.nome || null,
+      dataPagamento: x.dataPagamento, valorPago: x.valorPago, formaPagamentoLabel: x.formaPagamentoLabel,
+      comprovantes: (x.comprovantes || []).map(c => c.nome) })),
     resumo: p.resumo,
   };
 }
 
 export const MAX_BOLETO_MB = 10;
+export const MAX_COMPROVANTE_MB = 10;
+export const MAX_COMPROVANTES_POR_ENVIO = 10;
+export const ACCEPT_COMPROVANTE = 'application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp';
+
+/** Confere o comprovante antes de enviar (o servidor confere o conteúdo de novo). */
+export function comprovanteInvalido(file: File) {
+  const okTipo = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type) || /\.(pdf|jpe?g|png|webp)$/i.test(file.name);
+  if (!okTipo) return `"${file.name}": o comprovante deve ser PDF, JPG, PNG ou WEBP.`;
+  if (file.size > MAX_COMPROVANTE_MB * 1024 * 1024) return `"${file.name}": o comprovante pode ter no máximo ${MAX_COMPROVANTE_MB} MB.`;
+  return null;
+}
+
+export const formatTamanho = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
 /** Confere o arquivo do boleto antes de enviar (o servidor confere de novo). */
 export function boletoInvalido(file: File) {
