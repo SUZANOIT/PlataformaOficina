@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Printer, XCircle } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Printer, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage, portalGestorApi } from '../../services/portalGestor';
 import { QuotePdfTemplate } from '../../components/QuotePdfTemplate';
@@ -13,6 +13,7 @@ import { WarrantyDetails } from '../../components/WarrantyInfo';
 import { VehicleStatusBadge, VehicleStatusTimeline } from '../../components/VehicleStatus';
 import { formatDateTime } from '../../utils/vehicleStatus';
 import { formatCondicaoOrcamento } from '../../utils/parcelamento';
+import { formatPrevisaoEntrega } from '../../utils/previsaoEntrega';
 
 /**
  * Detalhe do orçamento/OS no portal: visualizar, imprimir (PDF), aprovar ou recusar.
@@ -128,6 +129,17 @@ export function QuoteDetailModal({ id, onClose, onChanged, initialMode = 'view' 
             <Field label="Motivo da recusa" hint="O motivo fica registrado no histórico do orçamento para a oficina.">
               <textarea autoFocus rows={3} className={`${inputClass} h-auto py-2`} value={motivo} onChange={e => setMotivo(e.target.value)} />
             </Field>
+          )}
+
+          {/* Previsão de entrega informada pela oficina na aprovação da OS */}
+          {!q.aguardandoAprovacao && formatPrevisaoEntrega(q.previsaoEntrega) && (
+            <div className="flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
+              <CalendarClock size={22} className="shrink-0 text-primary" aria-hidden="true" />
+              <div>
+                <p className="text-xs text-muted-foreground">Previsão de entrega do veículo</p>
+                <p className="text-base font-semibold text-foreground">{formatPrevisaoEntrega(q.previsaoEntrega)}</p>
+              </div>
+            </div>
           )}
 
           <div className="grid gap-4 text-sm sm:grid-cols-4">

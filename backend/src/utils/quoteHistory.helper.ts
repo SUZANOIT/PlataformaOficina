@@ -12,6 +12,7 @@ export type QuoteHistoryAction =
   | 'DESCONTO_ALTERADO'
   | 'VALOR_ALTERADO'
   | 'OBSERVACAO_ALTERADA'
+  | 'PREVISAO_ENTREGA_ALTERADA'
   | 'EDITADO';
 
 interface DiffParams {

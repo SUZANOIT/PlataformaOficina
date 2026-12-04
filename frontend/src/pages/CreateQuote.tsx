@@ -17,6 +17,7 @@ import { api } from '../services/api';
 import { WarrantyDetails, type GarantiaInfo } from '../components/WarrantyInfo';
 import { VehicleStatusCard } from '../components/VehicleStatus';
 import { QuickVehicleModal } from '../components/QuickVehicleModal';
+import { PREVISAO_ENTREGA_OBRIGATORIA, PREVISAO_ENTREGA_PASSADA, isApprovalTransition, isServiceOrderStatus, previsaoToInput, todayIso } from '../utils/previsaoEntrega';
 
 type QuoteFormValues = {
   companyId: string;
@@ -44,6 +45,8 @@ type QuoteFormValues = {
   validade: string;
   garantia: string;
   prazoExecucao: string;
+  /** Previsão de Entrega (AAAA-MM-DD): obrigatória ao aprovar a OS */
+  previsaoEntrega?: string;
   plataformaGestaoId?: string;
   osExterna?: string;
   items: {
@@ -151,6 +154,7 @@ export function CreateQuote() {
       validade: 'Proposta válida por 7 dias',
       garantia: 'Garantia de 90 dias',
       prazoExecucao: '5 dias úteis',
+      previsaoEntrega: '',
       observacao: '',
       veiculoMarca: '',
       veiculoModelo: '',
@@ -446,6 +450,9 @@ export function CreateQuote() {
   }, [solicitacaoId, isEditing, isViewing, cloneId]);
 
   const isInitialStatusEffect = useRef(true);
+  // Status gravado do orçamento (null = novo/clone): define se salvar agora é a aprovação da OS
+  const [originalStatus, setOriginalStatus] = useState<string | null>(null);
+  const originalPrevisao = useRef('');
 
   const buildFormDataFromQuote = (data: any) => {
     let targetCompanyId = '';
@@ -490,6 +497,8 @@ export function CreateQuote() {
     validade: data.validade,
     garantia: data.garantia,
     prazoExecucao: data.prazoExecucao,
+    // Clone começa sem previsão de entrega (é um novo orçamento)
+    previsaoEntrega: (isEditing || isViewing) ? previsaoToInput(data.previsaoEntrega) : '',
     observacao: data.observacao || '',
     veiculoMarca: data.veiculoMarca || '',
     veiculoModelo: data.veiculoModelo || '',
@@ -551,6 +560,8 @@ export function CreateQuote() {
         }
 
         reset(buildFormDataFromQuote(data));
+        setOriginalStatus(isEditing || isViewing ? data.status || null : null);
+        originalPrevisao.current = isEditing || isViewing ? previsaoToInput(data.previsaoEntrega) : '';
         isInitialStatusEffect.current = true;
         setGarantiaInfo(isEditing || isViewing ? data.garantiaInfo || null : null);
         setPendingStatusVeiculo(null);
@@ -721,10 +732,20 @@ ${bankingText}`;
   };
 
   const watchStatus = watch('status');
+  const watchPrevisaoEntrega = watch('previsaoEntrega');
 
   const watchOficinaId = watch('oficinaId');
 
   const watchCompanyId = watch('companyId');
+
+  // Curió: status fixo "Cobertura" (fora da regra da previsão de entrega, como no backend)
+  const isCurioCompany = useMemo(() => {
+    const company = companies.find(c => c.id === watchCompanyId);
+    const companyName = (company?.razaoSocial || company?.nomeFantasia || '').toLowerCase();
+    return companyName.includes('curio') || companyName.includes('curió');
+  }, [companies, watchCompanyId]);
+  const previsaoObrigatoria = !isCurioCompany && isApprovalTransition(originalStatus, watchStatus);
+  const mostrarPrevisao = previsaoObrigatoria || (!isCurioCompany && isServiceOrderStatus(watchStatus)) || !!watchPrevisaoEntrega;
 
   // Automatically set companyId when an Oficina is selected
   useEffect(() => {
@@ -861,6 +882,20 @@ ${bankingText}`;
         return;
       }
 
+      // Aprovação da OS: previsão de entrega obrigatória e não pode ser data passada
+      const aprovandoOs = !isCurioCompany && isApprovalTransition(originalStatus, data.status);
+      const previsao = (data.previsaoEntrega || '').trim();
+      if (aprovandoOs && !previsao) {
+        toast.error(PREVISAO_ENTREGA_OBRIGATORIA);
+        document.getElementById('quote-previsao-entrega')?.focus();
+        return;
+      }
+      if (previsao && (aprovandoOs || previsao !== originalPrevisao.current) && previsao < todayIso()) {
+        toast.error(PREVISAO_ENTREGA_PASSADA);
+        document.getElementById('quote-previsao-entrega')?.focus();
+        return;
+      }
+
       const { plataformaGestao: _pg, oficina: _of, ...formData } = data as QuoteFormValues & { plataformaGestao?: unknown; oficina?: unknown };
 
       const payload = {
@@ -909,6 +944,8 @@ ${bankingText}`;
       if (isEditing && id) {
         savedData = await quoteService.updateQuote(id, payload);
         reset(buildFormDataFromQuote(savedData));
+        setOriginalStatus(savedData.status || null);
+        originalPrevisao.current = previsaoToInput(savedData.previsaoEntrega);
         setOriginalVeiculoId(savedData.veiculoId || null);
         // Status pode ter mudado para "Pago": recarrega a garantia calculada pelo backend
         quoteService.getQuote(id).then(d => {
@@ -2063,6 +2100,30 @@ ${bankingText}`;
                 })()}
               </select>
             </div>
+
+            {mostrarPrevisao && (
+              <div
+                className={`space-y-2 md:col-span-2 rounded-lg p-3 ${previsaoObrigatoria ? 'border border-primary/40 bg-primary/5' : ''}`}
+              >
+                <label htmlFor="quote-previsao-entrega" className="block text-sm font-medium">
+                  Previsão de Entrega {previsaoObrigatoria && <span className="text-red-500">*</span>}
+                </label>
+                <input
+                  id="quote-previsao-entrega"
+                  type="date"
+                  {...register('previsaoEntrega')}
+                  disabled={isViewing}
+                  min={previsaoObrigatoria || watchPrevisaoEntrega !== originalPrevisao.current ? todayIso() : undefined}
+                  aria-required={previsaoObrigatoria}
+                  className="w-full md:max-w-xs px-4 py-2 bg-input/50 border border-border rounded-lg disabled:opacity-85 disabled:cursor-not-allowed"
+                />
+                <p className="text-xs text-muted-foreground">
+                  {previsaoObrigatoria
+                    ? 'Obrigatória para aprovar a Ordem de Serviço. A data fica visível para o cliente no Portal.'
+                    : 'Data prevista para o cliente receber o veículo (exibida no Portal do Cliente).'}
+                </p>
+              </div>
+            )}
 
             {watchCondicao === 'Parcelado' && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 md:col-span-2">

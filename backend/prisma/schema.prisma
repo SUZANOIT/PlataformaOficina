@@ -248,6 +248,10 @@ model Quote {
   // Gravada por gatilho no banco (migração 20261204120000_quote_data_pagamento) em qualquer mudança de status.
   dataPagamento DateTime?
 
+  // Previsão de Entrega do veículo (só a data). Obrigatória quando a oficina aprova a OS
+  // (orçamento sai de "Aguardando Aprovação" para um status de OS); exibida no Portal do Cliente.
+  previsaoEntrega DateTime? @db.Date
+
   // LEGADO (sem uso): o Status do Veículo fica só no cadastro do veículo (Vehicle.status).
   // Estas colunas guardavam uma cópia por orçamento; não são mais lidas nem gravadas pelo sistema
   // e ficam só para conferência/rollback até a remoção (migração 20261216120000_vehicle_status_unico).
