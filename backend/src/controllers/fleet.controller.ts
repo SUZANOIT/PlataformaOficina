@@ -54,6 +54,17 @@ const createVehicleSchema = z.object({
   observacoes: z.string().optional().nullable(),
 });
 
+// Edição: tudo opcional. O zod 4 aplica o .default(0) de kmAtual mesmo dentro de .partial(),
+// então um PUT sem kmAtual zerava a quilometragem. A KM só muda quando informada.
+export const updateVehicleSchema = createVehicleSchema.partial().extend({
+  kmAtual: z.number().int().min(0).optional(),
+});
+
+// Cada mudança de KM gera um VehicleEvent tipo KM (inclusive para 0, se informado)
+export function kmMudou(novaKm: number | undefined, kmAnterior: number | null | undefined): novaKm is number {
+  return novaKm !== undefined && novaKm !== kmAnterior;
+}
+
 const createWorkshopSchema = z.object({
   nome: z.string(),
   cnpj: z.string().transform((val) => val.replace(/\D/g, "")),
@@ -744,7 +755,7 @@ export const fleetController = {
       const { id } = req.params as any;
       const companyId = (req as any).companyId || null;
       const userId = (req as any).userId || null;
-      const data = createVehicleSchema.partial().parse(req.body);
+      const data = updateVehicleSchema.parse(req.body);
 
       const oldVehicle = await prisma.vehicle.findUnique({ where: { id } });
       if (!oldVehicle) {
@@ -789,7 +800,7 @@ export const fleetController = {
       }
 
       // Register event if status or KM changed
-      if (data.kmAtual && data.kmAtual !== oldVehicle.kmAtual) {
+      if (kmMudou(data.kmAtual, oldVehicle.kmAtual)) {
         await prisma.vehicleEvent.create({
           data: {
             veiculoId: vehicle.id,
