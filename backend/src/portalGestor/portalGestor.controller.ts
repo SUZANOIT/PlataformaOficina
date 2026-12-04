@@ -10,6 +10,8 @@ import { buildApprovalReceivables, isPendingQuoteStatus, resolveQuoteStatus, PEN
 import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections, sanitizeQuoteItemForPortal } from '../services/vehicleDetails.service';
 import { computeFleetFinancials, parseOsStatusFilter, DASHBOARD_OS_STATUSES, OS_STATUS_TODAS, isCancelledStatus, isReceivedStatus, isServiceOrderStatus, itemCategories, partItemWhere, computeVehicleMonthlySpend, spendMonths, parseMonthRange, type SpendPeriod, type FinPeriod } from './portalGestor.financials';
 import { S3Service } from '../services/s3.service';
+import { describeVehicleChanges, portalVehicleSchema, portalVehicleUpdateSchema } from './portalGestor.vehicle';
+import { ensureVehicleStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { summarizeBoleto } from './portalGestor.boletos';
 import { PARCELAMENTO_GARANTIA_SELECT, withWarranty } from '../services/warranty.service';
 import { VEHICLE_STATUSES, VEHICLE_STATUS_HISTORY_ACTION, applyVehicleStatus, effectiveVehicleStatus, isVehicleInShop, isVehicleInactive, isVehicleStatus, QUOTE_VEHICLE_STATUS_SELECT, toVehicleStatusHistory, vehicleStatusHistoryFromEvents } from '../services/vehicleStatus.service';
@@ -269,7 +271,7 @@ async function aplicarVinculos(tx: Prisma.TransactionClient, scope: PortalScope,
 const driverInclude = {
   vehicle: { select: { id: true, placa: true, marca: true, modelo: true } },
   veiculosVinculados: {
-    select: { vehicle: { select: { id: true, placa: true, marca: true, modelo: true, frota: true, status: true } } },
+    select: { createdAt: true, vehicle: { select: { id: true, placa: true, marca: true, modelo: true, frota: true, status: true } } },
     orderBy: { createdAt: 'asc' as const },
   },
   // Situação do acesso ao App Motorista (nunca o hash da senha)
@@ -279,7 +281,8 @@ const driverInclude = {
 /** Motorista para o portal: sem ids internos e com a lista de caminhões vinculados. */
 function driverView(d: Prisma.FleetDriverGetPayload<{ include: typeof driverInclude }>) {
   const { companyId, clientId, veiculosVinculados, ...rest } = d;
-  const veiculos = veiculosVinculados.map(v => v.vehicle);
+  // vinculadoEm: data do vínculo motorista × veículo (Gestão de Veículos, aba Motorista)
+  const veiculos = veiculosVinculados.map(v => ({ ...v.vehicle, vinculadoEm: v.createdAt }));
   return { ...rest, veiculos, vehicleIds: veiculos.map(v => v.id) };
 }
 
@@ -454,6 +457,71 @@ export const PortalGestorController = {
       return res.json({ id: vehicle.id, status });
     } catch (error) {
       return handlePortalError(res, error, 'updateVehicleStatus');
+    }
+  },
+
+  /**
+   * Gestão de Veículos: cliente cadastra um veículo da própria empresa. Mesma validação da Gestão de
+   * Frota (createVehicleSchema): placa única no sistema, prefixo obrigatório, evento de KM inicial.
+   * O cliente e a oficina vêm sempre do escopo; o status começa no padrão e só muda pelo serviço oficial.
+   */
+  async createVehicle(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const data = portalVehicleSchema.parse(req.body);
+      if (await basePrisma.vehicle.findUnique({ where: { placa: data.placa }, select: { id: true } })) {
+        AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_CREATE_VEHICLE', `Placa duplicada: ${data.placa}`, 'DUPLICATE_ATTEMPT');
+        return res.status(409).json({ error: 'Já existe um veículo cadastrado com esta placa.', code: 'DUPLICATE_RECORD' });
+      }
+      const vehicle = await basePrisma.$transaction(async tx => {
+        const v = await tx.vehicle.create({ data: { ...data, clienteId: scope.clientId, companyId: scope.companyId } });
+        await tx.vehicleEvent.create({
+          data: { veiculoId: v.id, tipo: 'KM', data: new Date(), km: v.kmAtual, descricao: `Cadastro inicial do veículo com KM atual de ${v.kmAtual} (Portal do Cliente)` },
+        });
+        return v;
+      });
+      ensureVehicleStorageFolderInBackground(vehicle.id);
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_CREATE_VEHICLE', `Veículo ${vehicle.placa} (${vehicle.id}) cadastrado`, 'SUCCESS');
+      return res.status(201).json(vehicleCard(vehicle));
+    } catch (error) {
+      return handlePortalError(res, error, 'createVehicle');
+    }
+  },
+
+  /** Gestão de Veículos: cliente edita o cadastro de um veículo da sua empresa (status pelo endpoint próprio). */
+  async updateVehicle(req: Request, res: Response) {
+    try {
+      const scope = getPortalScope(req);
+      const data = portalVehicleUpdateSchema.parse(req.body);
+      const atual = await findScopedVehicle(scope, req.params.id as string);
+      if (!atual) return res.status(404).json({ error: 'Veículo não encontrado' });
+      if (data.placa && data.placa !== atual.placa
+        && await basePrisma.vehicle.findUnique({ where: { placa: data.placa }, select: { id: true } })) {
+        AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_UPDATE_VEHICLE', `Placa duplicada: ${data.placa}`, 'DUPLICATE_ATTEMPT');
+        return res.status(409).json({ error: 'Já existe um veículo cadastrado com esta placa.', code: 'DUPLICATE_RECORD' });
+      }
+      const alteracoes = describeVehicleChanges(atual, data);
+      const user = await basePrisma.user.findUnique({ where: { id: scope.userId }, select: { name: true } });
+      const vehicle = await basePrisma.$transaction(async tx => {
+        const v = await tx.vehicle.update({ where: { id: atual.id }, data });
+        const agora = new Date();
+        if (data.kmAtual !== undefined && data.kmAtual !== atual.kmAtual) {
+          await tx.vehicleEvent.create({
+            data: { veiculoId: v.id, tipo: 'KM', data: agora, km: data.kmAtual, descricao: `Atualização de quilometragem: de ${atual.kmAtual} para ${data.kmAtual} KM (Portal do Cliente)` },
+          });
+        }
+        // Alteração cadastral no histórico do veículo (sem o padrão de aspas do histórico de status)
+        if (alteracoes.length) {
+          await tx.vehicleEvent.create({
+            data: { veiculoId: v.id, tipo: 'ALTERACAO', data: agora, descricao: `Alteração cadastral (Portal do Cliente — ${user?.name || 'cliente'}): ${alteracoes.join('; ')}` },
+          });
+        }
+        return v;
+      });
+      AuditLogger.log(scope.userId, scope.companyId, 'PORTAL_GESTOR_UPDATE_VEHICLE', `Veículo ${vehicle.placa} (${vehicle.id}) atualizado`, 'SUCCESS');
+      return res.json(vehicleCard(vehicle));
+    } catch (error) {
+      return handlePortalError(res, error, 'updateVehicle');
     }
   },
 

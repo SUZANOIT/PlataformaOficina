@@ -95,7 +95,7 @@ export function PortalDashboard() {
                   <Table head={['Veículo', 'Serviço', 'Data prevista', 'KM previsto']}>
                     {d.proximasTrocas.map((t: any, i: number) => (
                       <tr key={i}>
-                        <td className="px-4 py-2.5"><Link to={`/portal/veiculos/${t.veiculoId}`} className="font-medium text-link hover:underline">{t.placa}</Link></td>
+                        <td className="px-4 py-2.5"><Link to={`/portal/gestao-veiculos/veiculos/${t.veiculoId}`} className="font-medium text-link hover:underline">{t.placa}</Link></td>
                         <td className="px-4 py-2.5">{t.tipo}</td>
                         <td className="px-4 py-2.5">{formatDate(t.data)}</td>
                         <td className="px-4 py-2.5 tabular-nums">{Number(t.km).toLocaleString('pt-BR')} km</td>

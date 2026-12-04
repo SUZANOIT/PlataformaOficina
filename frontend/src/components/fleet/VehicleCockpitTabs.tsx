@@ -33,6 +33,8 @@ interface Props {
   setDetailsTab: (tab: VehicleCockpitTab) => void;
   /** 'portal' = visão do cliente (Portal do Gestor de Frota): Finanças mostra o custo do veículo para a empresa. */
   audience?: 'admin' | 'portal';
+  /** Abas ocultas (ex.: 'info' na Gestão de Veículos, que já mostra os dados cadastrais). */
+  hiddenTabs?: VehicleCockpitTab[];
 }
 
 /** Finanças do veículo sob a ótica do cliente: o que a empresa gastou com o veículo. */
@@ -88,7 +90,7 @@ function PortalVehicleFinance({ financeiro, resumo }: { financeiro: any[]; resum
   );
 }
 
-export function VehicleCockpitTabs({ vehicleDetails, detailsTab, setDetailsTab, audience = 'admin' }: Props) {
+export function VehicleCockpitTabs({ vehicleDetails, detailsTab, setDetailsTab, audience = 'admin', hiddenTabs = [] }: Props) {
   const info = vehicleDetails?.infoCadastral;
   if (!vehicleDetails || !info) return null;
 
@@ -104,7 +106,7 @@ export function VehicleCockpitTabs({ vehicleDetails, detailsTab, setDetailsTab, 
             { id: 'parts', label: 'Peças Utilizadas', icon: <Package size={14} /> },
             { id: 'docs', label: 'Documentos', icon: <Paperclip size={14} /> },
             { id: 'finance', label: 'Finanças DRE', icon: <DollarSign size={14} /> }
-          ].map((tab) => (
+          ].filter((tab) => !hiddenTabs.includes(tab.id as VehicleCockpitTab)).map((tab) => (
             <button
               key={tab.id}
               type="button"

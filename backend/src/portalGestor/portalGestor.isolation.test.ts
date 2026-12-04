@@ -234,6 +234,36 @@ async function main() {
     assert.strictEqual((await http('GET', `/portal-gestor/veiculos/${vY.id}`, tokenX)).status, 404);
     assert.strictEqual((await http('GET', `/portal-gestor/veiculos/${vX.id}`, tokenY)).status, 404);
   });
+  await test('Gestão de Veículos: cadastro/edição presos à empresa, placa única e status inalterado', async () => {
+    const placa = `T${SFX.toUpperCase().slice(0, 3)}9Z${SFX.length}`.slice(0, 7);
+    const novo = await http('POST', '/portal-gestor/veiculos', tokenX, {
+      placa, prefixo: 'PX-1', marca: 'Volvo', modelo: 'FH', anoFabricacao: 2022, anoModelo: 2023, kmAtual: 1000,
+      clienteId: clientY.id, status: 'Baixado',
+    });
+    assert.strictEqual(novo.status, 201);
+    try {
+      const salvo = await db.vehicle.findUnique({ where: { id: novo.body.id } });
+      assert.strictEqual(salvo.clienteId, clientX.id, 'cliente vem do escopo, nunca do corpo');
+      assert.strictEqual(salvo.status, 'Disponível', 'status não é definido pelo cadastro');
+      assert.strictEqual((await http('GET', `/portal-gestor/veiculos/${novo.body.id}`, tokenY)).status, 404);
+      // Placa duplicada (inclusive de outra empresa) é recusada sem revelar o dono
+      const dup = await http('POST', '/portal-gestor/veiculos', tokenX, { placa: vY.placa, prefixo: 'PX-2', marca: 'A', modelo: 'B', anoFabricacao: 2020, anoModelo: 2020 });
+      assert.strictEqual(dup.status, 409);
+      // Edição: outra empresa não edita; edição parcial não zera a KM e fica no histórico
+      assert.strictEqual((await http('PUT', `/portal-gestor/veiculos/${novo.body.id}`, tokenY, { prefixo: 'HACK' })).status, 404);
+      assert.strictEqual((await http('PUT', `/portal-gestor/veiculos/${vY.id}`, tokenX, { prefixo: 'HACK' })).status, 404);
+      const ed = await http('PUT', `/portal-gestor/veiculos/${novo.body.id}`, tokenX, { prefixo: 'PX-9', status: 'Baixado' });
+      assert.strictEqual(ed.status, 200);
+      const depois = await db.vehicle.findUnique({ where: { id: novo.body.id } });
+      assert.strictEqual(depois.prefixo, 'PX-9');
+      assert.strictEqual(depois.kmAtual, 1000);
+      assert.strictEqual(depois.status, 'Disponível');
+      const ev = await db.vehicleEvent.findMany({ where: { veiculoId: novo.body.id, tipo: 'ALTERACAO' } });
+      assert.ok(ev.some((e: any) => e.descricao.includes('Prefixo: PX-1 → PX-9')));
+    } finally {
+      await db.vehicle.deleteMany({ where: { id: novo.body?.id } });
+    }
+  });
   await test('Orçamentos: lista só da empresa; acesso/aprovação/recusa de outra empresa retorna 404', async () => {
     const r = await http('GET', '/portal-gestor/orcamentos', tokenX);
     const ids = r.body.map((q: any) => q.id);
