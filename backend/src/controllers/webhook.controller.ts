@@ -1,89 +1,75 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
-import bcrypt from 'bcrypt';
+import { interpretAsaasEvent, isValidWebhookToken } from '../services/asaas.webhook';
+import { provisionPreTenant } from '../services/tenantProvisioning.service';
 
 const prisma = new PrismaClient();
 
-export class WebhookController {
-  
-  async handleMockPaymentSuccess(req: Request, res: Response) {
-    const { preTenantId } = req.body;
+/** Converte 'YYYY-MM-DD' do Asaas em Date (fim do dia em São Paulo). */
+function parseDueDate(value?: string): Date | undefined {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  return new Date(`${value}T23:59:59-03:00`);
+}
 
-    if (!preTenantId) {
-      return res.status(400).json({ error: 'preTenantId obrigatório.' });
+export class WebhookController {
+  /**
+   * Webhook do Asaas. Substitui o antigo `handleMockPaymentSuccess`, que era público e
+   * provisionava a oficina sem nenhum pagamento.
+   *
+   * - Pagamento confirmado/recebido da 1ª cobrança → cria a oficina (PreTenant → Company).
+   * - Pagamento confirmado nas renovações → mantém a assinatura Ativa e atualiza o vencimento.
+   * - Cobrança vencida → assinatura Atrasada.
+   * - Assinatura removida/inativada no Asaas → Cancelada.
+   */
+  async handleAsaasWebhook(req: Request, res: Response) {
+    if (!isValidWebhookToken(req.header('asaas-access-token'), process.env.ASAAS_WEBHOOK_TOKEN)) {
+      return res.status(401).json({ error: 'Token do webhook inválido.' });
+    }
+
+    const action = interpretAsaasEvent(req.body);
+    if (action.kind === 'IGNORE') {
+      return res.json({ received: true, ignored: action.reason });
     }
 
     try {
-      const preTenant = await prisma.preTenant.findUnique({
-        where: { id: preTenantId }
+      const company = await prisma.company.findFirst({
+        where: { asaasSubscriptionId: action.subscriptionId },
       });
 
-      if (!preTenant) {
-        return res.status(404).json({ error: 'PreTenant não encontrado.' });
+      if (action.kind === 'ACTIVATE') {
+        const nextDueDate = parseDueDate(action.nextDueDate);
+        if (company) {
+          await prisma.company.update({
+            where: { id: company.id },
+            data: { statusAssinatura: 'Ativa', ...(nextDueDate ? { dataVencimento: nextDueDate } : {}) },
+          });
+          return res.json({ received: true, companyId: company.id });
+        }
+
+        const preTenant = await prisma.preTenant.findFirst({
+          where: { asaasSubscriptionId: action.subscriptionId },
+        });
+        if (!preTenant) {
+          return res.json({ received: true, ignored: 'assinatura desconhecida' });
+        }
+        const result = await provisionPreTenant(prisma, preTenant.id, { nextDueDate });
+        console.log(
+          `Oficina provisionada pelo Asaas (preTenant=${preTenant.id}, company=${result.companyId}, pagamento=${action.paymentId}).`,
+        );
+        return res.json({ received: true, companyId: result.companyId });
       }
 
-      if (preTenant.status === 'PROVISIONED') {
-        return res.json({ message: 'Já provisionado', success: true }); // Idempotency
+      if (!company) {
+        return res.json({ received: true, ignored: 'assinatura sem empresa provisionada' });
       }
 
-      // Inicia a transação de criação
-      await prisma.$transaction(async (tx) => {
-        // 1. Criar a Company
-        const company = await tx.company.create({
-          data: {
-            cnpj: preTenant.cnpj, // Precisa estar formatado corretamente se houver máscara, mas usamos sem máscara no preTenant
-            cnpjSemMascara: preTenant.cnpj,
-            razaoSocial: preTenant.razaoSocial,
-            nomeFantasia: preTenant.nomeFantasia,
-            email: preTenant.email,
-            telefone: preTenant.telefone,
-            type: 'OFICINA'
-          }
-        });
-
-        // 2. Gerar senha temporária e hash
-        const tempPassword = `${preTenant.cnpj}@Suzano2026`;
-        const hashedPassword = await bcrypt.hash(tempPassword, 10);
-
-        // 3. Criar o Usuário Admin com mustChangePassword
-        await tx.user.create({
-          data: {
-            name: 'Administrador Padrão',
-            email: preTenant.email, // Garantir que email seja único ou usar CNPJ
-            password: hashedPassword,
-            role: 'ADMIN',
-            companyId: company.id,
-            status: 'ATIVO',
-            mustChangePassword: true
-          }
-        });
-
-        // Criar o Collaborator vinculado
-        await tx.collaborator.create({
-          data: {
-            nome: 'Administrador Padrão',
-            email: preTenant.email,
-            companyId: company.id,
-            status: 'ATIVO',
-            mustChangePassword: true
-          }
-        });
-
-        // 4. Atualizar o PreTenant
-        await tx.preTenant.update({
-          where: { id: preTenant.id },
-          data: { status: 'PROVISIONED' }
-        });
-      });
-
-      // Simulação do envio de e-mail aconteceria aqui
-      // Nunca registrar a senha gerada em log
-      console.log(`Oficina provisionada (preTenant=${preTenant.id}); credenciais de primeiro acesso enviadas ao e-mail cadastrado.`);
-
-      res.json({ success: true, message: 'Oficina ativada com sucesso.' });
+      const statusAssinatura = action.kind === 'OVERDUE' ? 'Atrasada' : 'Cancelada';
+      await prisma.company.update({ where: { id: company.id }, data: { statusAssinatura } });
+      return res.json({ received: true, companyId: company.id, statusAssinatura });
     } catch (error) {
-      console.error('Erro no Webhook de Pagamento:', error);
-      res.status(500).json({ error: 'Erro interno ao provisionar conta.' });
+      // 500 faz o Asaas reenviar o evento depois.
+      console.error('Erro no webhook do Asaas:', error);
+      return res.status(500).json({ error: 'Erro ao processar o evento.' });
     }
   }
 }

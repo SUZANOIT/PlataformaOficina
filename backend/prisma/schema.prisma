@@ -93,6 +93,8 @@ model Company {
   statusAssinatura String?         @default("Trial") @map("status_assinatura")
   dataContratacao  DateTime?       @default(now()) @map("data_contratacao")
   dataVencimento   DateTime?       @map("data_vencimento")
+  asaasCustomerId     String?      @map("asaas_customer_id")
+  asaasSubscriptionId String?      @unique @map("asaas_subscription_id")
   subscription     Subscription?
   moduleLicenses   ModuleLicense[]
   oficinas         Oficina[]
@@ -2051,6 +2053,12 @@ model PreTenant {
   status String  @default("PENDING_PAYMENT")
 
   paymentIntentId String?
+
+  // Gateway Asaas
+  asaasCustomerId     String?
+  asaasSubscriptionId String? @unique
+  invoiceUrl          String?
+  senhaHash           String? // senha escolhida no cadastro; apagada após o provisionamento
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

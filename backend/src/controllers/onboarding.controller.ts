@@ -1,5 +1,8 @@
 import { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcrypt';
+import { AsaasError, createSubscription, findOrCreateCustomer, isAsaasConfigured } from '../services/asaas.client';
+import { BillingCycle, subscriptionValue } from '../services/asaas.webhook';
 
 const prisma = new PrismaClient();
 
@@ -94,56 +97,103 @@ export class OnboardingController {
     }
   }
 
-  // 3. Checkout e Criação de PreTenant
+  // 3. Checkout: cria o PreTenant e a assinatura no Asaas, e devolve o link de pagamento
   async checkout(req: Request, res: Response) {
-    const { cnpj, razaoSocial, nomeFantasia, email, telefone, planId } = req.body;
-    
-    if (!cnpj || !email || !planId) {
+    const { cnpj, razaoSocial, nomeFantasia, email, telefone, planId, senha } = req.body;
+    const ciclo: BillingCycle = req.body.ciclo === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+
+    if (!cnpj || !email || !planId || !razaoSocial) {
       return res.status(400).json({ error: 'Dados obrigatórios faltando.' });
+    }
+    if (typeof senha !== 'string' || senha.length < 8) {
+      return res.status(400).json({ error: 'A senha precisa ter pelo menos 8 caracteres.' });
+    }
+    const cleanCnpj = String(cnpj).replace(/\D/g, '');
+    if (cleanCnpj.length !== 14) {
+      return res.status(400).json({ error: 'CNPJ inválido. Deve conter 14 dígitos.' });
+    }
+    if (!isAsaasConfigured()) {
+      console.error('Checkout recusado: ASAAS_API_KEY não configurada.');
+      return res.status(503).json({ error: 'Pagamento indisponível no momento. Tente novamente mais tarde.' });
     }
 
     try {
-      // Evita duplicação se o usuário tentar checkout várias vezes
-      let preTenant = await prisma.preTenant.findUnique({
-        where: { cnpj: cnpj.replace(/\D/g, '') }
-      });
+      const plan = await prisma.saaSPlan.findFirst({ where: { id: planId, ativo: true } });
+      if (!plan) {
+        return res.status(400).json({ error: 'Plano inválido.' });
+      }
+      const valor = subscriptionValue(plan, ciclo);
+      const senhaHash = await bcrypt.hash(senha, 10);
 
-      if (preTenant) {
-        if (preTenant.status === 'PROVISIONED') {
-          return res.status(400).json({ error: 'Esta conta já foi ativada.' });
-        }
-        // Atualiza os dados
-        preTenant = await prisma.preTenant.update({
-          where: { id: preTenant.id },
-          data: { razaoSocial, nomeFantasia, email, telefone, planId, status: 'PENDING_PAYMENT' }
-        });
-      } else {
-        // Cria novo
-        preTenant = await prisma.preTenant.create({
-          data: {
-            cnpj: cnpj.replace(/\D/g, ''),
-            razaoSocial,
-            nomeFantasia,
-            email,
-            telefone,
-            planId,
-            status: 'PENDING_PAYMENT'
-          }
-        });
+      // Evita duplicação se o usuário tentar checkout várias vezes
+      let preTenant = await prisma.preTenant.findUnique({ where: { cnpj: cleanCnpj } });
+      if (preTenant?.status === 'PROVISIONED') {
+        return res.status(400).json({ error: 'Esta conta já foi ativada.' });
       }
 
-      // Como o pagamento é "Mockado", vamos gerar um intent fake
-      const fakeClientSecret = `pi_mock_${preTenant.id}`;
-      
-      await prisma.preTenant.update({
-        where: { id: preTenant.id },
-        data: { paymentIntentId: fakeClientSecret }
+      // Nova tentativa com o mesmo plano reaproveita a fatura já aberta, para o cliente
+      // não pagar uma cobrança antiga que o sistema deixou de reconhecer.
+      if (preTenant?.asaasSubscriptionId && preTenant.invoiceUrl && preTenant.planId === planId) {
+        await prisma.preTenant.update({
+          where: { id: preTenant.id },
+          data: { razaoSocial, nomeFantasia, email, telefone, senhaHash },
+        });
+        return res.json({ preTenantId: preTenant.id, invoiceUrl: preTenant.invoiceUrl });
+      }
+
+      const dados = { razaoSocial, nomeFantasia, email, telefone, planId, senhaHash, status: 'PENDING_PAYMENT' };
+      preTenant = preTenant
+        ? await prisma.preTenant.update({ where: { id: preTenant.id }, data: dados })
+        : await prisma.preTenant.create({ data: { cnpj: cleanCnpj, ...dados } });
+
+      const customerId = await findOrCreateCustomer({
+        cnpj: cleanCnpj,
+        name: razaoSocial,
+        email,
+        phone: telefone,
+        externalReference: preTenant.id,
       });
 
-      res.json({ clientSecret: fakeClientSecret, preTenantId: preTenant.id });
+      // Troca de plano gera nova assinatura; o webhook só reconhece a última gravada no PreTenant.
+      const { subscriptionId, invoiceUrl } = await createSubscription({
+        customerId,
+        value: valor,
+        cycle: ciclo,
+        description: `Suzano IT - Plano ${plan.nome} (${ciclo === 'YEARLY' ? 'anual' : 'mensal'})`,
+        externalReference: preTenant.id,
+      });
+
+      await prisma.preTenant.update({
+        where: { id: preTenant.id },
+        data: {
+          asaasCustomerId: customerId,
+          asaasSubscriptionId: subscriptionId,
+          paymentIntentId: subscriptionId,
+          invoiceUrl,
+        },
+      });
+
+      res.json({ preTenantId: preTenant.id, invoiceUrl });
+    } catch (error) {
+      console.error('Erro ao gerar checkout no Asaas:', error);
+      const message = error instanceof AsaasError ? error.message : 'Erro ao gerar checkout.';
+      res.status(error instanceof AsaasError ? 502 : 500).json({ error: message });
+    }
+  }
+
+  // 4. Situação do cadastro, consultada pela tela enquanto o cliente paga
+  async status(req: Request, res: Response) {
+    const id = String(req.params.preTenantId || '');
+    try {
+      const preTenant = await prisma.preTenant.findUnique({
+        where: { id },
+        select: { status: true, invoiceUrl: true },
+      });
+      if (!preTenant) return res.status(404).json({ error: 'Cadastro não encontrado.' });
+      res.json({ status: preTenant.status, invoiceUrl: preTenant.invoiceUrl });
     } catch (error) {
       console.error(error);
-      res.status(500).json({ error: 'Erro ao gerar checkout.' });
+      res.status(500).json({ error: 'Erro ao consultar o cadastro.' });
     }
   }
 }

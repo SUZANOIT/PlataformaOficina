@@ -666,17 +666,21 @@ routes.post('/notifications/:id/read', authMiddleware, SaaSPortalController.mark
 // ==========================================
 routes.get('/api/onboarding/plans', onboardingController.getPlans);
 routes.post('/api/onboarding/validate-cnpj', onboardingController.validateCnpj);
-routes.post('/api/onboarding/checkout', onboardingController.checkout);
+routes.post('/api/onboarding/checkout', authRateLimit(null), onboardingController.checkout);
+routes.get('/api/onboarding/status/:preTenantId', onboardingController.status);
 
 routes.get('/onboarding/plans', onboardingController.getPlans);
 routes.post('/onboarding/validate-cnpj', onboardingController.validateCnpj);
-routes.post('/onboarding/checkout', onboardingController.checkout);
+routes.post('/onboarding/checkout', authRateLimit(null), onboardingController.checkout);
+routes.get('/onboarding/status/:preTenantId', onboardingController.status);
 
 // ==========================================
 // Rotas de Webhook (Recebem eventos externos)
 // ==========================================
-routes.post('/api/webhooks/payment', authRateLimit(null), webhookController.handleMockPaymentSuccess);
-routes.post('/webhooks/payment', authRateLimit(null), webhookController.handleMockPaymentSuccess);
+// Webhook do Asaas, validado pelo cabeçalho asaas-access-token (ASAAS_WEBHOOK_TOKEN).
+// A antiga rota /webhooks/payment, pública e simulada, foi removida.
+routes.post('/api/webhooks/asaas', webhookController.handleAsaasWebhook);
+routes.post('/webhooks/asaas', webhookController.handleAsaasWebhook);
 
 // ==========================================
 // Rotas de Recursos Humanos (HR)

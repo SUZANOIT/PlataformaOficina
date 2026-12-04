@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, CreditCard, Building, Building2, Mail, Phone, ArrowRight, Loader2, Lock } from 'lucide-react';
+import { Check, Building, Building2, Mail, Phone, ArrowRight, Loader2, Lock, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 
 
@@ -28,12 +28,10 @@ export const OnboardingWizard = () => {
     planId: ''
   });
 
-  const [paymentData, setPaymentData] = useState({
-    cardNumber: '',
-    expiry: '',
-    cvv: '',
-    name: ''
-  });
+  const [senha, setSenha] = useState('');
+  const [confirmacaoSenha, setConfirmacaoSenha] = useState('');
+  const [checkout, setCheckout] = useState<{ preTenantId: string; invoiceUrl: string } | null>(null);
+  const [pagamentoConfirmado, setPagamentoConfirmado] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
   const [lastQueriedCnpj, setLastQueriedCnpj] = useState('');
@@ -43,7 +41,12 @@ export const OnboardingWizard = () => {
     // Fetch plans on mount
     fetch(`${API_URL}/api/onboarding/plans`)
       .then(res => res.json())
-      .then(data => setPlans(data))
+      .then((data: any[]) => setPlans((Array.isArray(data) ? data : []).map(p => ({
+        id: p.id,
+        name: p.nome,
+        price: Number(p.valorMensal) || 0,
+        features: p.beneficios
+      }))))
       .catch(err => console.error(err));
   }, []);
 
@@ -141,26 +144,29 @@ export const OnboardingWizard = () => {
 
   const handleStep3Submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (senha.length < 8) {
+      toast.error('A senha precisa ter pelo menos 8 caracteres.');
+      return;
+    }
+    if (senha !== confirmacaoSenha) {
+      toast.error('As senhas não conferem.');
+      return;
+    }
     setLoading(true);
     try {
-      // 1. Cria o checkout
+      // Cria a assinatura no Asaas; o pagamento (Pix, boleto ou cartão) é feito na página do Asaas.
       const res = await fetch(`${API_URL}/api/onboarding/checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify({ ...formData, senha })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
 
-      // 2. Simula o Pagamento (Chamando o Webhook)
-      const webhookRes = await fetch(`${API_URL}/api/webhooks/payment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ preTenantId: data.preTenantId })
-      });
-      
-      if (!webhookRes.ok) throw new Error('Erro ao processar pagamento');
-
+      setCheckout({ preTenantId: data.preTenantId, invoiceUrl: data.invoiceUrl });
+      setSenha('');
+      setConfirmacaoSenha('');
+      window.open(data.invoiceUrl, '_blank', 'noopener');
       setStep(4);
     } catch (err: any) {
       toast.error(err.message);
@@ -168,6 +174,27 @@ export const OnboardingWizard = () => {
       setLoading(false);
     }
   };
+
+  // Enquanto o cliente paga no Asaas, consulta a confirmação (vem pelo webhook).
+  useEffect(() => {
+    if (step !== 4 || !checkout || pagamentoConfirmado) return;
+    let ativo = true;
+    const consultar = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/onboarding/status/${checkout.preTenantId}`);
+        const data = await res.json();
+        if (ativo && res.ok && data.status === 'PROVISIONED') setPagamentoConfirmado(true);
+      } catch {
+        // tenta de novo no próximo ciclo
+      }
+    };
+    consultar();
+    const timer = setInterval(consultar, 5000);
+    return () => {
+      ativo = false;
+      clearInterval(timer);
+    };
+  }, [step, checkout, pagamentoConfirmado]);
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -375,53 +402,40 @@ export const OnboardingWizard = () => {
                     Pagamento Seguro
                   </div>
                   <form onSubmit={handleStep3Submit} className="space-y-4">
+                    <p className="text-sm text-muted-foreground">
+                      Defina a senha do administrador. Depois você será levado à página de pagamento do Asaas,
+                      onde escolhe Pix, boleto ou cartão. Os dados do cartão não passam pelo nosso sistema.
+                    </p>
                     <div>
-                      <label className="block text-sm font-medium">Número do Cartão</label>
-                      <div className="relative mt-1">
-                        <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground w-4 h-4" />
-                        <input
-                          required
-                          value={paymentData.cardNumber}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPaymentData({...paymentData, cardNumber: e.target.value})}
-                          className="pl-10"
-                          placeholder="0000 0000 0000 0000"
-                        />
-                      </div>
+                      <label className="block text-sm font-medium">E-mail de acesso</label>
+                      <input value={formData.email} disabled className="mt-1" />
                     </div>
-                    
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium">Validade (MM/AA)</label>
+                        <label className="block text-sm font-medium">Senha</label>
                         <input
                           required
-                          value={paymentData.expiry}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPaymentData({...paymentData, expiry: e.target.value})}
+                          type="password"
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={senha}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSenha(e.target.value)}
                           className="mt-1"
-                          placeholder="12/29"
+                          placeholder="Mínimo de 8 caracteres"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium">CVV</label>
+                        <label className="block text-sm font-medium">Confirmar senha</label>
                         <input
                           required
-                          value={paymentData.cvv}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPaymentData({...paymentData, cvv: e.target.value})}
-                          className="mt-1"
-                          placeholder="123"
                           type="password"
-                          maxLength={4}
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={confirmacaoSenha}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setConfirmacaoSenha(e.target.value)}
+                          className="mt-1"
                         />
                       </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium">Nome Impresso no Cartão</label>
-                      <input
-                        required
-                        value={paymentData.name}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPaymentData({...paymentData, name: e.target.value})}
-                        className="mt-1"
-                      />
                     </div>
 
                     <div className="pt-6 flex gap-4">
@@ -430,7 +444,7 @@ export const OnboardingWizard = () => {
                       </button>
                       <button type="submit" className="flex-1" disabled={loading}>
                         {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                        Assinar e Criar Conta
+                        Ir para o pagamento
                       </button>
                     </div>
                   </form>
@@ -461,17 +475,39 @@ export const OnboardingWizard = () => {
         {/* Passo 4 */}
         {step === 4 && (
           <div className="animate-in zoom-in-95 duration-500 max-w-md mx-auto text-center py-12">
-            <div className="w-20 h-20 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Check className="w-10 h-10 text-green-600 dark:text-green-500" />
-            </div>
-            <h1 className="text-3xl font-bold mb-4">Tudo Pronto!</h1>
-            <p className="text-muted-foreground mb-8 text-lg">
-              Sua oficina foi criada com sucesso e seu pagamento foi aprovado. 
-              Nós enviamos um e-mail para <strong>{formData.email}</strong> com a sua senha de acesso inicial.
-            </p>
-            <button onClick={() => navigate('/login')}>
-              Ir para o Login
-            </button>
+            {pagamentoConfirmado ? (
+              <>
+                <div className="w-20 h-20 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <Check className="w-10 h-10 text-green-600 dark:text-green-500" />
+                </div>
+                <h1 className="text-3xl font-bold mb-4">Tudo Pronto!</h1>
+                <p className="text-muted-foreground mb-8 text-lg">
+                  Pagamento confirmado e oficina criada. Entre com <strong>{formData.email}</strong> e a senha que você definiu.
+                </p>
+                <button onClick={() => navigate('/login')}>
+                  Ir para o Login
+                </button>
+              </>
+            ) : (
+              <>
+                <Loader2 className="w-12 h-12 animate-spin text-primary mx-auto mb-6" />
+                <h1 className="text-3xl font-bold mb-4">Aguardando pagamento</h1>
+                <p className="text-muted-foreground mb-6 text-lg">
+                  Conclua o pagamento na página do Asaas. Com cartão ou Pix a confirmação costuma sair em instantes;
+                  boleto pode levar até 3 dias úteis. Esta tela atualiza sozinha.
+                </p>
+                {checkout?.invoiceUrl && (
+                  <a
+                    href={checkout.invoiceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-primary font-medium"
+                  >
+                    Abrir a página de pagamento <ExternalLink className="w-4 h-4" />
+                  </a>
+                )}
+              </>
+            )}
           </div>
         )}
 
