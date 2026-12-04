@@ -4,13 +4,20 @@ import { AuditLogger } from '../utils/audit.logger';
 import {
   ParcelamentoError, cancelarParcelamento, criarParcelamento, editarParcelamento, enviarBoleto, excluirBoleto,
   getParcelamento, listClientes, listOrcamentosDisponiveis, listParcelamentos, registrarPagamento, resolveUserName,
-  boletoUrlAdmin, empresaPdf, type ArquivoBoleto, type Ctx,
+  boletoUrlAdmin, empresaPdf, editarPagamentoParcela, enviarComprovantes, substituirComprovante, excluirComprovante,
+  comprovanteUrlAdmin, type ArquivoBoleto, type Ctx,
 } from '../services/parcelamento.service';
 
 /** Boletos: só PDF, até 10 MB cada (o conteúdo é conferido no serviço). */
 const uploadBoletos = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 48 },
+});
+
+/** Comprovantes: PDF ou imagem, até 10 MB cada, até 10 por envio (o conteúdo é conferido no serviço). */
+const uploadComprovantes = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 10 },
 });
 
 /** Parcelamento é do Contas a Receber: administrador ou perfil Contas a Receber. */
@@ -24,13 +31,16 @@ export function requireRecebiveis(req: Request, res: Response, next: NextFunctio
 
 async function ctxOf(req: Request): Promise<Ctx> {
   const userId = (req as any).userId as string | undefined;
-  return { companyId: (req as any).companyId as string, userId: userId || null, userName: await resolveUserName(userId) };
+  return {
+    companyId: (req as any).companyId as string, userId: userId || null, userName: await resolveUserName(userId),
+    isAdmin: !!(req as any).roles?.admin,
+  };
 }
 
 export function handleParcelamentoError(res: Response, error: any, context: string) {
   if (error instanceof ParcelamentoError) return res.status(error.status).json({ error: error.message, code: error.code });
   if (error instanceof multer.MulterError) {
-    return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Cada boleto pode ter no máximo 10 MB.' : 'Envio de arquivos inválido.' });
+    return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Cada arquivo pode ter no máximo 10 MB.' : error.code === 'LIMIT_FILE_COUNT' ? 'Arquivos demais em um único envio.' : 'Envio de arquivos inválido.' });
   }
   if (error?.name === 'StorageCredentialError') return res.status(503).json({ error: error.message, code: 'STORAGE_CREDENTIALS' });
   console.error(`[Pagamento] ${context}:`, error);
@@ -122,6 +132,27 @@ export const ParcelamentoController = {
   pay: run('pay', async (req, res) =>
     res.json(await registrarPagamento(await ctxOf(req), String(req.params.id), String(req.params.parcelaId), req.body || {}))),
 
+  /** Edição de parcela já paga (somente administrador; conferido também no serviço). */
+  editPayment: run('editPayment', async (req, res) => {
+    const ctx = await ctxOf(req);
+    const r = await editarPagamentoParcela(ctx, String(req.params.id), String(req.params.parcelaId), req.body || {});
+    AuditLogger.log(ctx.userId || 'Sistema', ctx.companyId, 'PAGAMENTO_EDITADO', `Pagamento ${r.codigo}: dados da parcela ${req.params.parcelaId} já paga editados`, 'SUCCESS');
+    return res.json(r);
+  }),
+
+  uploadComprovantes: run('uploadComprovantes', async (req, res) =>
+    res.json(await enviarComprovantes(await ctxOf(req), String(req.params.id), String(req.params.parcelaId),
+      ((req.files as Express.Multer.File[] | undefined) || []).map(f => asFile(f)!)))),
+
+  replaceComprovante: run('replaceComprovante', async (req, res) =>
+    res.json(await substituirComprovante(await ctxOf(req), String(req.params.id), String(req.params.parcelaId), String(req.params.anexoId), asFile(req.file)))),
+
+  deleteComprovante: run('deleteComprovante', async (req, res) =>
+    res.json(await excluirComprovante(await ctxOf(req), String(req.params.id), String(req.params.parcelaId), String(req.params.anexoId)))),
+
+  downloadComprovante: run('downloadComprovante', async (req, res) =>
+    res.json(await comprovanteUrlAdmin((req as any).companyId, String(req.params.id), String(req.params.parcelaId), String(req.params.anexoId)))),
+
   uploadBoleto: run('uploadBoleto', async (req, res) =>
     res.json(await enviarBoleto(await ctxOf(req), String(req.params.id), String(req.params.parcelaId), asFile(req.file)))),
 
@@ -146,6 +177,11 @@ parcelamentoRoutes.get('/:id', ParcelamentoController.show);
 parcelamentoRoutes.put('/:id', ParcelamentoController.update);
 parcelamentoRoutes.post('/:id/cancelar', ParcelamentoController.cancel);
 parcelamentoRoutes.post('/:id/parcelas/:parcelaId/pagamento', ParcelamentoController.pay);
+parcelamentoRoutes.put('/:id/parcelas/:parcelaId/pagamento', ParcelamentoController.editPayment);
+parcelamentoRoutes.post('/:id/parcelas/:parcelaId/comprovantes', withUpload(uploadComprovantes.array('files', 10)), ParcelamentoController.uploadComprovantes);
+parcelamentoRoutes.get('/:id/parcelas/:parcelaId/comprovantes/:anexoId', ParcelamentoController.downloadComprovante);
+parcelamentoRoutes.put('/:id/parcelas/:parcelaId/comprovantes/:anexoId', withUpload(uploadComprovantes.single('file')), ParcelamentoController.replaceComprovante);
+parcelamentoRoutes.delete('/:id/parcelas/:parcelaId/comprovantes/:anexoId', ParcelamentoController.deleteComprovante);
 parcelamentoRoutes.get('/:id/parcelas/:parcelaId/boleto', ParcelamentoController.downloadBoleto);
 parcelamentoRoutes.post('/:id/parcelas/:parcelaId/boleto', withUpload(uploadBoletos.single('file')), ParcelamentoController.uploadBoleto);
 parcelamentoRoutes.delete('/:id/parcelas/:parcelaId/boleto', ParcelamentoController.deleteBoleto);

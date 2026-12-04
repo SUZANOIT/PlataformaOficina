@@ -525,6 +525,132 @@ async function main() {
     assert.strictEqual(r.body.parcelas[0].status, 'AGUARDANDO', 'vence hoje: ainda não vencido');
   });
 
+  await test('Pagamento pago: registra dados da baixa; só o admin edita, com histórico, sem mudar status', async () => {
+    const qE = await mkQuote(compA.id, clientX.id, 250, 'Aprovado', 'EEE5E55');
+    let r = await http('POST', '/financial/parcelamentos', R, { clientId: clientX.id, quoteIds: [qE.id], modalidade: 'PIX', quantidadeParcelas: 1, dataPrimeiraParcela: today });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const pid = r.body.id;
+    const parcelaId = r.body.parcelas[0].id;
+    const ontem = addDays(today, -1);
+    r = await http('POST', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, R, { dataPagamento: ontem, valorPago: 249.9, formaPagamento: 'TRANSFERENCIA', contaOrigem: 'Itaú 1234-5', observacao: 'Desconto de 10 centavos' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.status, 'CONCLUIDO');
+    let x = r.body.parcelas[0];
+    assert.deepStrictEqual([x.status, x.valorPago, x.formaPagamento, x.contaOrigem, x.observacaoPagamento, x.dataPagamento.slice(0, 10)],
+      ['PAGO', 249.9, 'TRANSFERENCIA', 'Itaú 1234-5', 'Desconto de 10 centavos', ontem]);
+    let rec = await db.financialReceivable.findUnique({ where: { id: x.receivable.id } });
+    assert.deepStrictEqual([rec.status, rec.formaRecebimento, rec.valor], ['RECEBIDA', 'Transferência', 250]);
+
+    // Pagar de novo é recusado; Contas a Receber não edita parcela paga
+    r = await http('POST', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, R, {});
+    assert.strictEqual(r.status, 400);
+    r = await http('PUT', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, R, { valorPago: 250 });
+    assert.strictEqual(r.status, 403); assert.strictEqual(r.body.code, 'PAGAMENTO_PAGO_SEM_PERMISSAO');
+    // Validações
+    r = await http('PUT', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, A, { dataPagamento: addDays(today, 2) });
+    assert.strictEqual(r.status, 400);
+    r = await http('PUT', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, A, { valorPago: 0 });
+    assert.strictEqual(r.status, 400);
+    r = await http('PUT', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, A, { formaPagamento: 'BITCOIN' });
+    assert.strictEqual(r.status, 400);
+
+    // Admin edita: data, valor, forma, conta e observação
+    r = await http('PUT', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, A, { dataPagamento: today, valorPago: 250, formaPagamento: 'PIX', contaOrigem: '', observacao: 'Valor corrigido', motivo: 'Lançado errado' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.status, 'CONCLUIDO', 'status do pagamento não muda');
+    x = r.body.parcelas[0];
+    assert.deepStrictEqual([x.status, x.valorPago, x.formaPagamento, x.contaOrigem, x.observacaoPagamento, x.dataPagamento.slice(0, 10)],
+      ['PAGO', 250, 'PIX', null, 'Valor corrigido', today]);
+    rec = await db.financialReceivable.findUnique({ where: { id: x.receivable.id } });
+    assert.deepStrictEqual([rec.status, rec.formaRecebimento, rec.dataRecebimento.toISOString().slice(0, 10)], ['RECEBIDA', 'PIX', today]);
+    const h = await db.parcelamentoHistorico.findFirst({ where: { parcelamentoId: pid, acao: 'PAGAMENTO_EDITADO' } });
+    assert.ok(h, 'histórico registrado');
+    assert.strictEqual(h.usuarioNome, 'Admin A');
+    assert.deepStrictEqual([h.dadosAnteriores.valorPago, h.dadosAnteriores.formaPagamento, h.dadosAnteriores.contaOrigem, h.dadosAnteriores.dataPagamento],
+      [249.9, 'TRANSFERENCIA', 'Itaú 1234-5', ontem]);
+    assert.deepStrictEqual([h.dadosNovos.valorPago, h.dadosNovos.motivo], [250, 'Lançado errado']);
+    assert.match(h.descricao, /Motivo: Lançado errado/);
+    const audit = await db.financialAudit.findFirst({ where: { receivableId: rec.id, action: 'UPDATE' } });
+    assert.ok(audit && audit.newStatus === 'RECEBIDA');
+    // Sem mudanças: nada registrado
+    r = await http('PUT', `/financial/parcelamentos/${pid}/parcelas/${parcelaId}/pagamento`, A, { valorPago: 250 });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(await db.parcelamentoHistorico.count({ where: { parcelamentoId: pid, acao: 'PAGAMENTO_EDITADO' } }), 1);
+
+    // Pagamento concluído: observações só pelo admin; continua concluído
+    r = await http('PUT', `/financial/parcelamentos/${pid}`, R, { observacoes: 'nova' });
+    assert.strictEqual(r.status, 403);
+    r = await http('PUT', `/financial/parcelamentos/${pid}`, A, { observacoes: 'Quitado com ajuste', modalidade: 'TRANSFERENCIA' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual([r.body.status, r.body.observacoes, r.body.modalidade], ['CONCLUIDO', 'Quitado com ajuste', 'TRANSFERENCIA']);
+    const ed = await db.parcelamentoHistorico.findFirst({ where: { parcelamentoId: pid, acao: 'EDITADO' } });
+    assert.deepStrictEqual([ed.dadosAnteriores.modalidade, ed.dadosNovos.modalidade], ['PIX', 'TRANSFERENCIA']);
+  });
+
+  await test('Comprovantes: inclui vários (PDF/imagem), recusa outros tipos, substitui e exclui mantendo o arquivo', async () => {
+    const qC = await mkQuote(compA.id, clientX.id, 400, 'Aprovado', 'CCC3C33');
+    let r = await http('POST', '/financial/parcelamentos', R, { clientId: clientX.id, quoteIds: [qC.id], modalidade: 'PIX', quantidadeParcelas: 2, dataPrimeiraParcela: addDays(today, 30) });
+    assert.strictEqual(r.status, 201);
+    const pid = r.body.id;
+    const [p1] = r.body.parcelas;
+    const png = new File([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])], 'pix.png', { type: 'image/png' });
+    const url = `/financial/parcelamentos/${pid}/parcelas/${p1.id}/comprovantes`;
+
+    let fd = new FormData();
+    fd.append('files', new File([Buffer.from('texto')], 'nota.txt', { type: 'text/plain' }));
+    r = await http('POST', url, R, fd);
+    assert.strictEqual(r.status, 400); assert.strictEqual(r.body.code, 'COMPROVANTE_TIPO');
+
+    const antes = stored.size;
+    fd = new FormData();
+    fd.append('files', pdf('comprovante-ted.pdf'));
+    fd.append('files', png);
+    r = await http('POST', url, R, fd);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    let comp = r.body.parcelas[0].comprovantes;
+    assert.deepStrictEqual(comp.map((c: any) => [c.nome, c.contentType, c.enviadoPor]), [['comprovante-ted.pdf', 'application/pdf', 'Receber A'], ['pix.png', 'image/png', 'Receber A']]);
+    assert.strictEqual(r.body.parcelas[0].boleto, null, 'comprovante não vira boleto');
+    assert.strictEqual(stored.size, antes + 2);
+
+    const dl = await http('GET', `${url}/${comp[1].id}`, R);
+    assert.strictEqual(dl.status, 200); assert.match(dl.body.url, /^https:\/\/storage\.test\//); assert.strictEqual(dl.body.contentType, 'image/png');
+
+    // Parcela paga: Contas a Receber inclui, mas só o admin substitui/exclui
+    r = await http('POST', `/financial/parcelamentos/${pid}/parcelas/${p1.id}/pagamento`, R, {});
+    assert.strictEqual(r.body.parcelas[0].status, 'PAGO');
+    assert.strictEqual(r.body.status, 'ATIVO', 'falta a 2ª parcela');
+    r = await http('DELETE', `${url}/${comp[0].id}`, R);
+    assert.strictEqual(r.status, 403);
+    fd = new FormData(); fd.append('files', pdf('outro.pdf'));
+    r = await http('POST', url, R, fd);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.parcelas[0].comprovantes.length, 3);
+
+    fd = new FormData(); fd.append('file', pdf('ted-correto.pdf'));
+    r = await http('PUT', `${url}/${comp[0].id}`, A, fd);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    comp = r.body.parcelas[0].comprovantes;
+    assert.deepStrictEqual(comp.map((c: any) => c.nome).sort(), ['outro.pdf', 'pix.png', 'ted-correto.pdf']);
+    assert.deepStrictEqual(r.body.parcelas[0].comprovantesRemovidos.map((c: any) => [c.nome, c.removidoPor]), [['comprovante-ted.pdf', 'Admin A']]);
+    const removido = r.body.parcelas[0].comprovantesRemovidos[0];
+    assert.strictEqual((await http('GET', `${url}/${removido.id}`, A)).status, 200, 'arquivo anterior consultável');
+
+    const outro = comp.find((c: any) => c.nome === 'outro.pdf');
+    r = await http('DELETE', `${url}/${outro.id}`, A);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.parcelas[0].comprovantes.length, 2);
+    assert.strictEqual(r.body.parcelas[0].comprovantesRemovidos.length, 2);
+    assert.strictEqual((await http('DELETE', `${url}/${outro.id}`, A)).status, 404, 'já excluído');
+    const acoes = (await db.parcelamentoHistorico.findMany({ where: { parcelamentoId: pid }, select: { acao: true } })).map((h: any) => h.acao);
+    for (const a of ['COMPROVANTE_ANEXADO', 'COMPROVANTE_SUBSTITUIDO', 'COMPROVANTE_EXCLUIDO']) assert.ok(acoes.includes(a), a);
+    assert.strictEqual(stored.size, antes + 4, 'nenhum arquivo apagado do armazenamento');
+
+    // Outra oficina não acessa; portal não vê comprovantes
+    assert.strictEqual((await http("GET", `${url}/${comp[0].id}`, tok(adminB))).status, 404);
+    const portal = svc.serializeParcelamento(await db.parcelamento.findUnique({ where: { id: pid }, include: { client: true, orcamentos: { include: { quote: true } }, parcelas: { include: { receivable: true, anexos: true } } } }), { portal: true });
+    assert.strictEqual(portal.parcelas[0].comprovantes, undefined);
+  });
+
   // ---------------- Limpeza ----------------
   server.close();
   const companyIds = [compA.id, compB.id];
