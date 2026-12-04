@@ -264,6 +264,28 @@ async function main() {
       await db.vehicle.deleteMany({ where: { id: novo.body?.id } });
     }
   });
+  await test('Gestão de Veículos: exclusão presa à empresa e bloqueada com histórico', async () => {
+    const placa = `E${SFX.toUpperCase().slice(0, 3)}8Z${SFX.length}`.slice(0, 7);
+    const novo = await http('POST', '/portal-gestor/veiculos', tokenX, { placa, prefixo: 'PX-E', marca: 'Volvo', modelo: 'FH', anoFabricacao: 2022, anoModelo: 2023, kmAtual: 10 });
+    assert.strictEqual(novo.status, 201);
+    try {
+      // Outra empresa (ou outro cliente) não exclui e não descobre que o veículo existe
+      assert.strictEqual((await http('DELETE', `/portal-gestor/veiculos/${novo.body.id}`, tokenY)).status, 404);
+      assert.strictEqual((await http('DELETE', `/portal-gestor/veiculos/${vY.id}`, tokenX)).status, 404);
+      assert.ok(await db.vehicle.findUnique({ where: { id: vY.id } }));
+      // Veículo com histórico (vX tem orçamentos e manutenção) não é excluído; a API explica o motivo
+      const bloq = await http('DELETE', `/portal-gestor/veiculos/${vX.id}`, tokenX);
+      assert.strictEqual(bloq.status, 400);
+      assert.strictEqual(bloq.body.code, 'CANNOT_DELETE_WITH_HISTORY');
+      assert.ok(/não pode ser excluído/.test(bloq.body.error));
+      assert.ok(await db.vehicle.findUnique({ where: { id: vX.id } }));
+      // Sem histórico (só o evento KM automático do cadastro): exclui
+      assert.strictEqual((await http('DELETE', `/portal-gestor/veiculos/${novo.body.id}`, tokenX)).status, 204);
+      assert.strictEqual(await db.vehicle.findUnique({ where: { id: novo.body.id } }), null);
+    } finally {
+      await db.vehicle.deleteMany({ where: { id: novo.body?.id } });
+    }
+  });
   await test('Orçamentos: lista só da empresa; acesso/aprovação/recusa de outra empresa retorna 404', async () => {
     const r = await http('GET', '/portal-gestor/orcamentos', tokenX);
     const ids = r.body.map((q: any) => q.id);

@@ -25,6 +25,7 @@ portalGestorRoutes.get('/veiculos', C.listVehicles);
 portalGestorRoutes.post('/veiculos', C.createVehicle);
 portalGestorRoutes.get('/veiculos/:id', C.getVehicle);
 portalGestorRoutes.put('/veiculos/:id', C.updateVehicle);
+portalGestorRoutes.delete('/veiculos/:id', C.deleteVehicle);
 portalGestorRoutes.put('/veiculos/:id/status', C.updateVehicleStatus);
 
 portalGestorRoutes.get('/orcamentos', C.listQuotes);

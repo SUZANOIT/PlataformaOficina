@@ -6,6 +6,7 @@ import { AuditLogger } from '../utils/audit.logger';
 import { VEHICLE_RECEIVABLE_INCLUDE, buildVehicleSections } from '../services/vehicleDetails.service';
 import { MAINTENANCE_EVENT_TYPES, parsePeriodDays, summarizeMaintenance } from '../services/vehicleMaintenanceStatus';
 import { isServiceOrderStatus } from '../portalGestor/portalGestor.financials';
+import { CANNOT_DELETE_WITH_HISTORY, VEHICLE_HISTORY_COUNT_SELECT, vehicleDeletionBlock } from '../services/vehicleDeletion.service';
 import { costWindowStart, monthlyCostsByVehicle, parseCostMonths } from '../services/vehicleMonthlyCosts';
 import { ensureVehicleStorageFolderInBackground } from '../services/clientStorageFolder.service';
 import { VEHICLE_DEFAULT_STATUS, VEHICLE_INACTIVE_STATUSES, VEHICLE_IN_SHOP_STATUSES, VEHICLE_STATUSES, VehicleStatus, VehicleStatusConflictError, applyVehicleStatus, isVehicleInShop, isVehicleInactive, normalizeVehicleStatus } from '../services/vehicleStatus.service';
@@ -829,37 +830,16 @@ export const fleetController = {
       
       const vehicle = await prisma.vehicle.findUnique({
         where: { id },
-        include: {
-          _count: {
-            select: {
-              quotes: true,
-              // Eventos automáticos (KM do cadastro/atualização e ALTERACAO de status) não são
-              // histórico de manutenção: todo veículo recebe um evento KM ao ser cadastrado.
-              events: { where: { tipo: { notIn: ['KM', 'ALTERACAO'] } } },
-              trocasOleoMotor: true,
-              trocasOleoCambio: true,
-              ordensServico: true
-            }
-          }
-        }
+        select: { id: true, _count: { select: VEHICLE_HISTORY_COUNT_SELECT } }
       });
 
       if (!vehicle) {
         return res.status(404).json({ error: 'Veículo não encontrado' });
       }
 
-      const totalHistory = 
-        vehicle._count.quotes + 
-        vehicle._count.events + 
-        vehicle._count.trocasOleoMotor + 
-        vehicle._count.trocasOleoCambio +
-        vehicle._count.ordensServico;
-
-      if (totalHistory > 0) {
-        return res.status(400).json({ 
-          error: 'Este veículo possui histórico de orçamentos, ordens de serviço ou manutenções e não pode ser excluído. Você pode apenas inativá-lo.',
-          code: 'CANNOT_DELETE_WITH_HISTORY'
-        });
+      const bloqueio = vehicleDeletionBlock(vehicle._count);
+      if (bloqueio) {
+        return res.status(400).json({ error: bloqueio, code: CANNOT_DELETE_WITH_HISTORY });
       }
 
       await prisma.vehicle.delete({ where: { id } });

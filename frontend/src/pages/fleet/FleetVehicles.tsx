@@ -1357,6 +1357,20 @@ export default function FleetVehicles() {
               primaryLabel="Salvar Veículo"
               loading={isSubmitting}
               primaryType="button"
+              secondaryAction={editingVehicleId && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setDeleteTarget({ id: editingVehicleId, placa: form.placa });
+                    setIsModalOpen(false);
+                  }}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-rose-500/40 px-5 text-sm font-semibold text-rose-700 hover:bg-rose-500/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-rose-400"
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  Excluir veículo
+                </button>
+              )}
             />
           </div>
         </div>
@@ -1369,7 +1383,7 @@ export default function FleetVehicles() {
         }}
         onConfirm={handleDelete}
         title="Excluir veículo"
-        message={deleteTarget ? `Excluir o veículo ${deleteTarget.placa}? Todo o histórico de preventivas e manutenções será removido permanentemente.` : ''}
+        message={deleteTarget ? `Excluir o veículo ${deleteTarget.placa}? Esta ação não pode ser desfeita. Veículos com orçamentos, ordens de serviço, manutenções, checklists ou abastecimentos não podem ser excluídos: altere o status para Baixado.` : ''}
         confirmText={isDeleting ? 'Excluindo...' : 'Excluir'}
         cancelText="Cancelar"
         isDanger
